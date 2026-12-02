@@ -42,7 +42,7 @@ interface Atual {
 }
 
 function semAcento(texto: string): string {
-  return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+  return texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 }
 
 export default defineEventHandler(async (event) => {

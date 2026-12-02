@@ -69,7 +69,7 @@ export function baixarCsvAlunos(alunos: AlunoTurma[], nomeArquivo: string) {
   const arquivo = new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' })
   const link = document.createElement('a')
   link.href = URL.createObjectURL(arquivo)
-  link.download = `${nomeArquivo.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.csv`
+  link.download = `${nomeArquivo.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.csv`
   link.click()
   URL.revokeObjectURL(link.href)
 }

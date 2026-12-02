@@ -1,18 +1,14 @@
 <script setup lang="ts">
 import { origemDosFormularios } from '~/components/painel/formularios/LinkCurto.vue'
+import {
+  ERROS_DE_FALTA, errosDoRascunho, paraRascunho, rascunhoParaBanco, rascunhoVazio, previaDoRascunho
+} from '~/components/painel/formularios/EditorTextos.vue'
+import type { CampoRascunho, ErrosRascunho, Rascunho } from '~/components/painel/formularios/EditorTextos.vue'
 
 // Um formulário: Editor (campos com prévia ao lado, aparência, link curto,
 // "Ajustar com IA"), Respostas (leads) e Métricas (dashboard + resumo da IA).
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
 
-interface Rascunho {
-  nome: string
-  titulo: string
-  descricao: string
-  codigo: string
-  campos: CampoFormulario[]
-  aparencia: { cor: string, botao: string, sucessoTitulo: string, sucessoTexto: string, whatsapp: string, redirecionar: string }
-}
 interface GeradoIA {
   nome: string
   titulo: string
@@ -29,10 +25,6 @@ const ABAS: { valor: Aba, titulo: string, icone: string }[] = [
   { valor: 'respostas', titulo: 'Respostas', icone: 'fa-inbox' },
   { valor: 'metricas', titulo: 'Métricas', icone: 'fa-chart-simple' }
 ]
-const NOMES_CORES: Record<string, string> = {
-  '#7c3aed': 'Violeta', '#4f46e5': 'Índigo', '#2563eb': 'Azul', '#0891b2': 'Ciano',
-  '#059669': 'Verde', '#d97706': 'Âmbar', '#e11d48': 'Rosa', '#0f172a': 'Grafite'
-}
 
 const supabase = useSupabase()
 const { enviar } = useApiPainel()
@@ -52,34 +44,12 @@ watch(aba, (valor) => { visitadas.value = new Set(visitadas.value).add(valor) })
 // ---- Carregar -------------------------------------------------------------------
 const formulario = ref<Formulario | null>(null)
 /** O que está na tela (só vai para o banco ao salvar). Vazio até carregar. */
-const rascunho = ref<Rascunho>({
-  nome: '', titulo: '', descricao: '', codigo: '', campos: [],
-  aparencia: { cor: APARENCIA_PADRAO.cor, botao: '', sucessoTitulo: '', sucessoTexto: '', whatsapp: '', redirecionar: '' }
-})
+const rascunho = ref<Rascunho>(rascunhoVazio())
 const carregando = ref(true)
 const erroCarregar = ref('')
 const naoEncontrado = ref(false)
 
 useHead({ title: () => formulario.value?.nome ?? 'Formulário' })
-
-function paraRascunho(f: Pick<Formulario, 'nome' | 'titulo' | 'descricao' | 'codigo' | 'campos' | 'aparencia'>): Rascunho {
-  const a = normalizarAparencia(f.aparencia)
-  return {
-    nome: f.nome,
-    titulo: f.titulo,
-    descricao: f.descricao ?? '',
-    codigo: f.codigo,
-    campos: normalizarCampos(f.campos),
-    aparencia: {
-      cor: a.cor ?? APARENCIA_PADRAO.cor,
-      botao: a.botao ?? '',
-      sucessoTitulo: a.sucessoTitulo ?? '',
-      sucessoTexto: a.sucessoTexto ?? '',
-      whatsapp: a.whatsapp ? formatarTelefone(a.whatsapp) : '',
-      redirecionar: a.redirecionar ?? ''
-    }
-  }
-}
 
 async function carregar() {
   carregando.value = true
@@ -108,28 +78,9 @@ onMounted(carregar)
 // ---- O que vai para o banco ------------------------------------------------------
 const idsSalvos = computed(() => new Set((formulario.value?.campos ?? []).map(c => c.id)))
 
-/**
- * Rascunho no formato do banco. Campo novo ganha o id a partir da pergunta
- * (ex.: "qual_seu_objetivo"); campo que já existia mantém o id, para as
- * respostas antigas continuarem ligadas a ele.
- */
+/** Rascunho no formato do banco, com o link curto (ids salvos não mudam). */
 function dadosParaSalvar(r: Rascunho, salvos: Set<string>) {
-  const usados = new Set(r.campos.filter(c => salvos.has(c.id)).map(c => c.id))
-  const campos = r.campos.map((c) => {
-    const limpo = { ...c, opcoes: c.opcoes?.map(o => o.trim()).filter(Boolean) }
-    if (salvos.has(c.id)) return limpo
-    const novoId = idDoCampo(c.rotulo, usados)
-    usados.add(novoId)
-    return { ...limpo, id: novoId }
-  })
-  return {
-    nome: r.nome.trim(),
-    titulo: r.titulo.trim(),
-    descricao: r.descricao.trim() || null,
-    codigo: r.codigo.trim().toLowerCase(),
-    campos: normalizarCampos(campos),
-    aparencia: normalizarAparencia({ ...r.aparencia })
-  }
+  return { ...rascunhoParaBanco(r, salvos), codigo: r.codigo.trim().toLowerCase() }
 }
 
 const sujo = computed(() => {
@@ -143,34 +94,23 @@ const tentouSalvar = ref(false)
 const erroCodigoBanco = ref('')
 watch(() => rascunho.value?.codigo, () => { erroCodigoBanco.value = '' })
 
-const errosEditor = computed(() => {
-  const r = rascunho.value
-  const e: Record<string, string> = {}
-  if (!r) return e
-  if (r.nome.trim().length < 2) e.nome = 'Dê um nome ao formulário (pelo menos 2 letras).'
-  if (r.titulo.trim().length < 2) e.titulo = 'Escreva o título que a pessoa vê.'
-  if (r.descricao.trim().length > 1000) e.descricao = 'A descrição pode ter até 1.000 caracteres.'
-  if (!CODIGO_FORMULARIO.test(r.codigo)) e.codigo = 'Use de 3 a 40 letras minúsculas, números ou hífen, sem acento nem espaço. Comece e termine com letra ou número.'
-  if (!r.campos.length) e.campos = 'Adicione pelo menos uma pergunta.'
-  else if (r.campos.some(c => !c.rotulo.trim())) e.campos = 'Há pergunta sem texto. Escreva a pergunta ou remova o campo.'
-  else {
-    const semOpcao = r.campos.find(c => TIPOS_CAMPO[c.tipo].opcoes && !(c.opcoes ?? []).some(o => o.trim()))
-    if (semOpcao) e.campos = `"${semOpcao.rotulo}" precisa de pelo menos uma opção.`
-  }
-  const whats = r.aparencia.whatsapp.replace(/\D/g, '')
-  if (whats && !/^[1-9]{2}9?\d{8}$/.test(whats)) e.whatsapp = 'Informe o WhatsApp com DDD. Ex.: (11) 91234-5678.'
-  const url = r.aparencia.redirecionar.trim()
-  if (url && !/^https:\/\/\S+$/i.test(url)) e.redirecionar = 'Use o endereço completo, começando com https://'
-  return e
-})
+const errosEditor = computed(() => errosDoRascunho(rascunho.value, { codigo: true }))
 const temErros = computed(() => Object.keys(errosEditor.value).length > 0)
 /** Erros de "falta preencher" só aparecem depois de tentar salvar. */
-function erroDe(campo: string) {
+function erroDe(campo: CampoRascunho) {
   if (campo === 'codigo' && erroCodigoBanco.value) return erroCodigoBanco.value
   const texto = errosEditor.value[campo]
   if (!texto) return undefined
-  return tentouSalvar.value || ['codigo', 'descricao', 'whatsapp', 'redirecionar'].includes(campo) ? texto : undefined
+  return tentouSalvar.value || !ERROS_DE_FALTA.includes(campo) ? texto : undefined
 }
+const errosVisiveis = computed<ErrosRascunho>(() => {
+  const saida: ErrosRascunho = {}
+  for (const campo of Object.keys(errosEditor.value) as CampoRascunho[]) {
+    const texto = erroDe(campo)
+    if (texto) saida[campo] = texto
+  }
+  return saida
+})
 
 // ---- Salvar / descartar ---------------------------------------------------------
 const salvando = ref(false)
@@ -337,15 +277,7 @@ function aoDigitarCodigo(evento: Event) {
 const codigoMudou = computed(() => !!formulario.value && !!rascunho.value && rascunho.value.codigo !== formulario.value.codigo)
 
 // ---- Prévia ------------------------------------------------------------------------
-const dadosPrevia = computed(() => {
-  const r = rascunho.value
-  return {
-    titulo: r?.titulo.trim() || 'Sem título',
-    descricao: r?.descricao.trim() || null,
-    campos: r?.campos ?? [],
-    aparencia: normalizarAparencia({ ...r?.aparencia })
-  }
-})
+const dadosPrevia = computed(() => previaDoRascunho(rascunho.value))
 
 // ---- Métricas: resumo da IA salvo no formulário ---------------------------------------
 function aoGerarResumo(r: { insights: InsightsFormulario, em: string }) {
@@ -475,23 +407,7 @@ async function confirmarApagar() {
             <!-- Informações e link -->
             <section class="cartao-painel space-y-4 p-4 sm:p-5">
               <PainelSecaoTitulo icone="fa-circle-info" titulo="Informações" texto="O nome é só para a equipe; o título e a descrição a pessoa vê." />
-              <div class="grid gap-3 sm:grid-cols-2">
-                <AppInput v-model="rascunho.nome" label="Nome (interno)" :maxlength="120" :erro="erroDe('nome')" />
-                <AppInput v-model="rascunho.titulo" label="Título" :maxlength="160" :erro="erroDe('titulo')" />
-              </div>
-              <div>
-                <label for="descricao-form" class="mb-1.5 block text-sm text-muted-foreground">Descrição (opcional)</label>
-                <textarea
-                  id="descricao-form"
-                  v-model="rascunho.descricao"
-                  rows="3"
-                  maxlength="1000"
-                  placeholder="1 ou 2 frases convidando a pessoa a responder."
-                  class="w-full resize-y rounded-lg border bg-secondary px-3 py-2.5 text-sm leading-relaxed placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                  :class="erroDe('descricao') ? 'border-destructive' : 'border-border'"
-                />
-                <p v-if="erroDe('descricao')" class="mt-1.5 text-xs text-red-600 dark:text-red-400">{{ erroDe('descricao') }}</p>
-              </div>
+              <PainelFormulariosEditorTextos v-model="rascunho" :erros="errosVisiveis" />
               <div>
                 <label for="codigo-form" class="mb-1.5 block text-sm text-muted-foreground">Link curto</label>
                 <div
@@ -571,7 +487,7 @@ async function confirmarApagar() {
 
           <!-- Campos -->
           <section class="cartao-painel space-y-4 p-4 sm:p-5">
-            <PainelSecaoTitulo icone="fa-list-check" titulo="Perguntas" :texto="`${rascunho.campos.length} ${rascunho.campos.length === 1 ? 'campo' : 'campos'} · use ↑ ↓ para mudar a ordem`" />
+            <PainelSecaoTitulo icone="fa-list-check" titulo="Perguntas" :texto="`${rascunho.campos.length} ${rascunho.campos.length === 1 ? 'campo' : 'campos'} · arraste pela alça ou use ↑ ↓ para mudar a ordem`" />
             <p v-if="erroDe('campos')" class="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-red-600 dark:text-red-300" role="alert">{{ erroDe('campos') }}</p>
             <PainelFormulariosConstrutor v-model="rascunho.campos" />
           </section>
@@ -579,63 +495,14 @@ async function confirmarApagar() {
           <div class="grid gap-4 2xl:grid-cols-2">
             <!-- Aparência -->
             <section class="cartao-painel space-y-4 p-4 sm:p-5">
-              <PainelSecaoTitulo icone="fa-palette" titulo="Aparência" texto="Cor de destaque e texto do botão." />
-              <fieldset>
-                <legend class="mb-2 text-sm text-muted-foreground">Cor</legend>
-                <div class="flex flex-wrap gap-2">
-                  <label
-                    v-for="cor in CORES_FORMULARIO"
-                    :key="cor"
-                    class="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-full ring-offset-2 ring-offset-card transition-transform has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-violet-500 motion-safe:hover:scale-110"
-                    :style="{ backgroundColor: cor }"
-                    :title="NOMES_CORES[cor] ?? cor"
-                  >
-                    <input v-model="rascunho.aparencia.cor" type="radio" name="cor-formulario" :value="cor" class="sr-only" :aria-label="NOMES_CORES[cor] ?? cor">
-                    <i v-if="rascunho.aparencia.cor === cor" class="fa-solid fa-check text-sm text-white" aria-hidden="true" />
-                  </label>
-                </div>
-                <p class="mt-2 text-xs text-muted-foreground">
-                  {{ NOMES_CORES[rascunho.aparencia.cor] ?? rascunho.aparencia.cor }}. Cores claras ficam um pouco mais escuras no botão, para ler bem.
-                </p>
-              </fieldset>
-              <AppInput v-model="rascunho.aparencia.botao" label="Texto do botão de enviar" :placeholder="APARENCIA_PADRAO.botao" :maxlength="40" />
+              <PainelSecaoTitulo icone="fa-palette" titulo="Aparência" texto="Cor de destaque e texto do botão de envio." />
+              <PainelFormulariosEditorAparencia v-model="rascunho" :erros="errosVisiveis" />
             </section>
 
             <!-- Depois de enviar -->
             <section class="cartao-painel space-y-4 p-4 sm:p-5">
               <PainelSecaoTitulo icone="fa-circle-check" titulo="Depois de enviar" texto="Mensagem da tela final, WhatsApp e para onde levar a pessoa." />
-              <AppInput v-model="rascunho.aparencia.sucessoTitulo" label="Título da tela final" :placeholder="APARENCIA_PADRAO.sucessoTitulo" :maxlength="120" />
-              <div>
-                <label for="sucesso-texto" class="mb-1.5 block text-sm text-muted-foreground">Texto da tela final</label>
-                <textarea
-                  id="sucesso-texto"
-                  v-model="rascunho.aparencia.sucessoTexto"
-                  rows="2"
-                  maxlength="400"
-                  :placeholder="APARENCIA_PADRAO.sucessoTexto"
-                  class="w-full resize-y rounded-lg border border-border bg-secondary px-3 py-2.5 text-sm leading-relaxed placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                />
-              </div>
-              <div class="grid gap-3 sm:grid-cols-2">
-                <AppInput
-                  v-model="rascunho.aparencia.whatsapp"
-                  label="WhatsApp do botão (opcional)"
-                  placeholder="(11) 91234-5678"
-                  inputmode="tel"
-                  :formatar="formatarTelefone"
-                  :erro="erroDe('whatsapp')"
-                />
-                <AppInput
-                  v-model="rascunho.aparencia.redirecionar"
-                  label="Levar para (opcional)"
-                  placeholder="https://..."
-                  type="url"
-                  inputmode="url"
-                  :maxlength="300"
-                  :erro="erroDe('redirecionar')"
-                />
-              </div>
-              <p class="text-xs text-muted-foreground">Com WhatsApp, aparece o botão "Falar no WhatsApp". Com endereço, a pessoa é levada para ele alguns segundos depois de enviar.</p>
+              <PainelFormulariosEditorFinal v-model="rascunho" :erros="errosVisiveis" />
             </section>
           </div>
 
@@ -671,7 +538,7 @@ async function confirmarApagar() {
           :em="formulario.insights_em"
           @gerado="aoGerarResumo"
         />
-        <PainelFormulariosDashboard :formulario-id="formulario.id" />
+        <PainelFormulariosDashboard :formulario-id="formulario.id" :campos="formulario.campos" />
       </div>
     </template>
 

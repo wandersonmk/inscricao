@@ -4,13 +4,16 @@ import { NIVEIS_INTERESSE, STATUS_LEAD, LISTA_STATUS_LEAD } from './Selo.vue'
 
 // Dashboard dos formulários (academy_formularios_metricas): números, por dia,
 // funil, região, origem, interesse, temas, dispositivo, horário e ranking.
-// Na lista: filtro "todos ou um formulário". Na aba Métricas: fixo num só.
+// Na lista: filtro "todos ou um formulário". Na aba Métricas: fixo num só,
+// com "Respostas por pergunta" (precisa dos campos do formulário).
 const props = withDefaults(defineProps<{
   /** Formulário fixo (aba Métricas). Sem ele aparece o filtro de formulário. */
   formularioId?: string | null
   /** Opções do filtro de formulário (página da lista). */
   formularios?: { id: string, nome: string }[]
-}>(), { formularioId: null, formularios: () => [] })
+  /** Perguntas do formulário fixo (mostra "Respostas por pergunta"). */
+  campos?: CampoFormulario[]
+}>(), { formularioId: null, formularios: () => [], campos: () => [] })
 
 const supabase = useSupabase()
 
@@ -48,12 +51,15 @@ const m = ref<MetricasFormularios | null>(null)
 const carregando = ref(true)
 const erro = ref(false)
 let pedido = 0
+/** Período do último carregamento (vai também para "Respostas por pergunta"). */
+const faixaAtual = ref<{ inicio: string, fim: string } | null>(null)
 
 async function carregar() {
   const meu = ++pedido
   carregando.value = true
   erro.value = false
   const { inicio, fim } = faixa(infoPeriodo.value.dias)
+  faixaAtual.value = { inicio: inicio.toISOString(), fim: fim.toISOString() }
   const { data, error } = await supabase.rpc('academy_formularios_metricas', {
     formulario: alvo.value,
     inicio: inicio.toISOString(),
@@ -455,5 +461,14 @@ const mostrarRanking = computed(() => !alvo.value)
         </div>
       </PainelCartao>
     </div>
+
+    <!-- Respostas por pergunta (aba Métricas de um formulário) -->
+    <PainelFormulariosPorPergunta
+      v-if="formularioId && campos.length && faixaAtual"
+      :formulario-id="formularioId"
+      :campos="campos"
+      :inicio="faixaAtual.inicio"
+      :fim="faixaAtual.fim"
+    />
   </section>
 </template>

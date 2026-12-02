@@ -60,7 +60,7 @@ const busca = ref('')
 const filtro = ref<CategoriaConhecimento | ''>('')
 
 function semAcento(texto: string) {
-  return texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase('pt-BR')
+  return texto.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR')
 }
 
 const quantos = computed(() => {

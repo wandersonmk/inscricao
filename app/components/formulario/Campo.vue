@@ -3,6 +3,8 @@
 // de qualquer tipo de TIPOS_CAMPO. Feito para todo mundo, inclusive quem tem
 // mais idade: letra de 16px ou mais (o celular não dá zoom), áreas de toque
 // grandes, rótulo sempre visível e o erro logo abaixo, com ícone.
+// `grande`: uma pergunta por vez (página pública), com a pergunta em letra
+// grande e as opções com a tecla de atalho (A, B, C... / S e N).
 // A cor vem de <FormularioMoldura> (variáveis --cor-forte, --cor-suave...).
 const props = withDefaults(defineProps<{
   campo: CampoFormulario
@@ -10,7 +12,11 @@ const props = withDefaults(defineProps<{
   erro?: string
   /** Prefixo dos ids da página (a prévia do painel usa outro). */
   prefixo?: string
-}>(), { modelValue: undefined, erro: undefined, prefixo: 'campo' })
+  /** Pergunta sozinha na tela (etapas). */
+  grande?: boolean
+  /** Etapas numa caixa estreita (prévia do painel): letras um pouco menores. */
+  compacto?: boolean
+}>(), { modelValue: undefined, erro: undefined, prefixo: 'campo', grande: false, compacto: false })
 
 const emit = defineEmits<{ 'update:modelValue': [valor: unknown] }>()
 
@@ -19,13 +25,31 @@ const idAjuda = computed(() => `${id.value}-ajuda`)
 const idErro = computed(() => `${id.value}-erro`)
 const descritores = computed(() => [props.campo.ajuda ? idAjuda.value : '', props.erro ? idErro.value : ''].filter(Boolean).join(' ') || undefined)
 
-const ehGrupo = computed(() => ['escolha', 'multipla', 'sim_nao', 'escala'].includes(props.campo.tipo))
+const ehOpcoes = computed(() => ['escolha', 'multipla', 'sim_nao'].includes(props.campo.tipo))
+const ehGrupo = computed(() => ehOpcoes.value || props.campo.tipo === 'escala')
 const texto = computed(() => (props.modelValue === undefined || props.modelValue === null ? '' : String(props.modelValue)))
 const marcadas = computed(() => (Array.isArray(props.modelValue) ? (props.modelValue as string[]) : []))
 const notas = computed(() => {
   const min = props.campo.min ?? 0
   const max = Math.max(min + 1, props.campo.max ?? 10)
   return Array.from({ length: max - min + 1 }, (_, i) => min + i)
+})
+
+/** Opções de escolha, várias escolhas e sim/não, com a tecla de atalho. */
+const itensOpcao = computed(() => {
+  if (props.campo.tipo === 'sim_nao') {
+    return [
+      { chave: 'sim', rotulo: 'Sim', valor: true as unknown, tecla: 'S', marcado: props.modelValue === true },
+      { chave: 'nao', rotulo: 'Não', valor: false as unknown, tecla: 'N', marcado: props.modelValue === false }
+    ]
+  }
+  return (props.campo.opcoes ?? []).map((opcao, i) => ({
+    chave: `${i}-${opcao}`,
+    rotulo: opcao,
+    valor: opcao as unknown,
+    tecla: String.fromCharCode(65 + (i % 26)),
+    marcado: props.campo.tipo === 'multipla' ? marcadas.value.includes(opcao) : props.modelValue === opcao
+  }))
 })
 
 /** Atributos do campo de texto conforme o tipo (teclado certo no celular). */
@@ -61,17 +85,42 @@ function alternar(opcao: string, marcado: boolean) {
   emit('update:modelValue', (props.campo.opcoes ?? []).filter(o => lista.includes(o)))
 }
 
+function escolher(valor: unknown, evento: Event) {
+  if (props.campo.tipo === 'multipla') alternar(String(valor), (evento.target as HTMLInputElement).checked)
+  else emit('update:modelValue', valor)
+}
+
+// ---- Classes (normal x grande) ----------------------------------------------------
+const classeRotulo = computed(() => {
+  if (!props.grande) return 'mb-2 block text-[17px] font-medium leading-snug text-slate-900'
+  return props.compacto
+    ? 'mb-2 block text-[21px] font-normal leading-tight tracking-tight text-slate-950'
+    : 'mb-3 block text-[24px] font-normal leading-tight tracking-tight text-slate-950 sm:text-[30px]'
+})
+const classeAjuda = computed(() => (props.grande
+  ? ['-mt-1 mb-5 leading-snug text-slate-600', props.compacto ? 'text-[15px]' : 'text-[17px]']
+  : '-mt-1 mb-2.5 text-[15px] leading-snug text-slate-600'))
+
 const classeCaixa = computed(() => [
-  'block w-full rounded-xl border bg-white px-4 text-[17px] text-slate-950 shadow-[0_1px_2px_rgb(15_23_42/0.05)] transition-[border-color,box-shadow] placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-4',
+  'block w-full border bg-white text-slate-950 shadow-[0_1px_2px_rgb(15_23_42/0.05)] transition-[border-color,box-shadow] placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-4',
+  props.grande
+    ? (props.compacto ? 'rounded-xl px-4 text-[18px]' : 'rounded-2xl px-5 text-[20px]')
+    : 'rounded-xl px-4 text-[17px]',
   props.erro
     ? 'border-red-600 focus-visible:ring-red-500/20'
-    : 'border-slate-400 hover:border-slate-500 focus-visible:border-[color:var(--cor-forte)] focus-visible:ring-[color:var(--cor-suave)]'
+    : 'border-slate-300 hover:border-slate-400 focus-visible:border-[color:var(--cor-forte)] focus-visible:ring-[color:var(--cor-suave)]'
 ])
+const alturaCaixa = computed(() => (props.grande && !props.compacto ? 'h-16' : 'h-14'))
 
 function classeOpcao(marcada: boolean) {
-  return marcada
+  const base = props.grande
+    ? ['flex cursor-pointer items-center gap-3 border px-4 py-3 text-slate-900 transition-[background-color,border-color,box-shadow,transform] has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-[color:var(--cor-suave)] motion-safe:active:scale-[0.99]',
+        props.compacto ? 'min-h-[3.25rem] rounded-xl text-[16px]' : 'min-h-[3.75rem] rounded-2xl text-[18px]']
+    : 'flex min-h-[3.25rem] cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-[17px] text-slate-900 transition-colors has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-[color:var(--cor-suave)]'
+  const estado = marcada
     ? 'border-[color:var(--cor-forte)] bg-[color:var(--cor-fundo)] ring-1 ring-inset ring-[color:var(--cor-forte)]'
-    : props.erro ? 'border-red-400 bg-white hover:border-red-500' : 'border-slate-300 bg-white hover:border-slate-400'
+    : props.erro ? 'border-red-400 bg-white hover:border-red-500' : 'border-slate-300 bg-white/90 hover:border-slate-400 hover:bg-white'
+  return [base, estado]
 }
 </script>
 
@@ -79,78 +128,53 @@ function classeOpcao(marcada: boolean) {
   <div :id="`${id}-bloco`" class="scroll-mt-24">
     <!-- Escolhas: grupo com legenda (leitor de tela lê a pergunta) -->
     <fieldset v-if="ehGrupo" class="min-w-0" :aria-describedby="descritores">
-      <legend class="mb-2 text-[17px] font-medium leading-snug text-slate-900">
+      <legend :class="classeRotulo">
         {{ campo.rotulo }}
         <span v-if="campo.obrigatorio" class="text-red-600" aria-hidden="true">*</span>
         <span v-if="campo.obrigatorio" class="sr-only">(obrigatório)</span>
       </legend>
-      <p v-if="campo.ajuda" :id="idAjuda" class="-mt-1 mb-3 text-[15px] leading-snug text-slate-600">{{ campo.ajuda }}</p>
+      <p v-if="campo.ajuda" :id="idAjuda" :class="classeAjuda">{{ campo.ajuda }}</p>
 
-      <!-- Escolha única -->
-      <div v-if="campo.tipo === 'escolha'" class="grid gap-2.5">
+      <!-- Escolha única, várias escolhas e sim/não -->
+      <div v-if="ehOpcoes" class="grid gap-2.5" :class="{ 'grid-cols-2': campo.tipo === 'sim_nao' }">
+        <p v-if="campo.tipo === 'multipla'" class="-mt-1 mb-0.5 text-sm text-slate-500">Pode marcar mais de uma.</p>
         <label
-          v-for="(opcao, i) in campo.opcoes ?? []"
-          :key="`${i}-${opcao}`"
-          class="flex min-h-[3.25rem] cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-[17px] text-slate-900 transition-colors has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-[color:var(--cor-suave)]"
-          :class="classeOpcao(modelValue === opcao)"
+          v-for="item in itensOpcao"
+          :key="item.chave"
+          :class="[classeOpcao(item.marcado), campo.tipo === 'sim_nao' && !grande ? 'justify-center' : '']"
         >
           <input
-            type="radio"
+            :type="campo.tipo === 'multipla' ? 'checkbox' : 'radio'"
             :name="id"
-            :value="opcao"
-            :checked="modelValue === opcao"
-            class="h-5 w-5 shrink-0 cursor-pointer accent-[var(--cor-forte)] focus-visible:outline-none"
-            @change="emit('update:modelValue', opcao)"
+            :checked="item.marcado"
+            :data-tecla="item.tecla"
+            :class="grande ? 'sr-only' : 'h-5 w-5 shrink-0 cursor-pointer rounded accent-[var(--cor-forte)] focus-visible:outline-none'"
+            @change="escolher(item.valor, $event)"
           >
-          <span class="leading-snug">{{ opcao }}</span>
-        </label>
-      </div>
-
-      <!-- Várias escolhas -->
-      <div v-else-if="campo.tipo === 'multipla'" class="grid gap-2.5">
-        <p class="-mt-1 mb-0.5 text-sm text-slate-500">Pode marcar mais de uma.</p>
-        <label
-          v-for="(opcao, i) in campo.opcoes ?? []"
-          :key="`${i}-${opcao}`"
-          class="flex min-h-[3.25rem] cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-[17px] text-slate-900 transition-colors has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-[color:var(--cor-suave)]"
-          :class="classeOpcao(marcadas.includes(opcao))"
-        >
-          <input
-            type="checkbox"
-            :value="opcao"
-            :checked="marcadas.includes(opcao)"
-            class="h-5 w-5 shrink-0 cursor-pointer rounded accent-[var(--cor-forte)] focus-visible:outline-none"
-            @change="alternar(opcao, ($event.target as HTMLInputElement).checked)"
-          >
-          <span class="leading-snug">{{ opcao }}</span>
-        </label>
-      </div>
-
-      <!-- Sim ou não -->
-      <div v-else-if="campo.tipo === 'sim_nao'" class="grid grid-cols-2 gap-2.5">
-        <label
-          v-for="opcao in [{ valor: true, rotulo: 'Sim' }, { valor: false, rotulo: 'Não' }]"
-          :key="opcao.rotulo"
-          class="flex min-h-[3.5rem] cursor-pointer items-center justify-center gap-2.5 rounded-xl border px-4 text-[17px] text-slate-900 transition-colors has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-[color:var(--cor-suave)]"
-          :class="classeOpcao(modelValue === opcao.valor)"
-        >
-          <input
-            type="radio"
-            :name="id"
-            :checked="modelValue === opcao.valor"
-            class="h-5 w-5 shrink-0 cursor-pointer accent-[var(--cor-forte)] focus-visible:outline-none"
-            @change="emit('update:modelValue', opcao.valor)"
-          >
-          {{ opcao.rotulo }}
+          <span
+            v-if="grande"
+            class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border text-[13px] font-medium transition-colors"
+            :class="item.marcado ? 'border-transparent bg-[color:var(--cor-forte)] text-white' : 'border-slate-300 bg-white text-slate-600'"
+            aria-hidden="true"
+          >{{ item.tecla }}</span>
+          <span class="min-w-0 flex-1 leading-snug" :class="{ 'flex-none': campo.tipo === 'sim_nao' && !grande }">{{ item.rotulo }}</span>
+          <i
+            v-if="grande"
+            class="fa-solid fa-check shrink-0 text-[15px] text-[color:var(--cor-forte)] transition-opacity"
+            :class="item.marcado ? 'opacity-100' : 'opacity-0'"
+            aria-hidden="true"
+          />
         </label>
       </div>
 
       <!-- Escala (nota) -->
-      <div v-else-if="campo.tipo === 'escala'">
+      <div v-else>
         <!-- Até 6 notas numa linha; mais que isso, 6 por linha no celular e todas juntas na tela maior. -->
         <div
           class="grid gap-2"
-          :class="notas.length > 6 ? 'grid-cols-6 sm:[grid-template-columns:repeat(var(--notas),minmax(0,1fr))]' : '[grid-template-columns:repeat(var(--notas),minmax(0,1fr))]'"
+          :class="notas.length > 6
+            ? (compacto ? 'grid-cols-6' : 'grid-cols-6 sm:[grid-template-columns:repeat(var(--notas),minmax(0,1fr))]')
+            : '[grid-template-columns:repeat(var(--notas),minmax(0,1fr))]'"
           :style="{ '--notas': notas.length }"
         >
           <label v-for="n in notas" :key="n" class="relative">
@@ -163,10 +187,13 @@ function classeOpcao(marcada: boolean) {
               @change="emit('update:modelValue', n)"
             >
             <span
-              class="flex h-12 cursor-pointer select-none items-center justify-center rounded-xl border text-[17px] tabular-nums transition-colors peer-focus-visible:ring-4 peer-focus-visible:ring-[color:var(--cor-suave)]"
-              :class="modelValue === n
-                ? 'border-[color:var(--cor-forte)] bg-[color:var(--cor-forte)] text-white'
-                : erro ? 'border-red-400 bg-white text-slate-900 hover:border-red-500' : 'border-slate-300 bg-white text-slate-900 hover:border-slate-400'"
+              class="flex cursor-pointer select-none items-center justify-center border tabular-nums transition-colors peer-focus-visible:ring-4 peer-focus-visible:ring-[color:var(--cor-suave)]"
+              :class="[
+                grande && !compacto ? 'h-14 rounded-2xl text-[19px]' : 'h-12 rounded-xl text-[17px]',
+                modelValue === n
+                  ? 'border-[color:var(--cor-forte)] bg-[color:var(--cor-forte)] text-white'
+                  : erro ? 'border-red-400 bg-white text-slate-900 hover:border-red-500' : 'border-slate-300 bg-white/90 text-slate-900 hover:border-slate-400 hover:bg-white'
+              ]"
             >{{ n }}</span>
           </label>
         </div>
@@ -179,12 +206,12 @@ function classeOpcao(marcada: boolean) {
 
     <!-- Texto, lista e data -->
     <template v-else>
-      <label :for="id" class="mb-2 block text-[17px] font-medium leading-snug text-slate-900">
+      <label :for="id" :class="classeRotulo">
         {{ campo.rotulo }}
         <span v-if="campo.obrigatorio" class="text-red-600" aria-hidden="true">*</span>
         <span v-if="campo.obrigatorio" class="sr-only">(obrigatório)</span>
       </label>
-      <p v-if="campo.ajuda" :id="idAjuda" class="-mt-1 mb-2.5 text-[15px] leading-snug text-slate-600">{{ campo.ajuda }}</p>
+      <p v-if="campo.ajuda" :id="idAjuda" :class="classeAjuda">{{ campo.ajuda }}</p>
 
       <textarea
         v-if="campo.tipo === 'texto_longo'"
@@ -192,7 +219,7 @@ function classeOpcao(marcada: boolean) {
         :value="texto"
         rows="4"
         maxlength="3000"
-        :placeholder="campo.placeholder"
+        :placeholder="campo.placeholder || (grande ? 'Escreva aqui...' : undefined)"
         :required="campo.obrigatorio"
         :aria-invalid="erro ? true : undefined"
         :aria-describedby="descritores"
@@ -208,8 +235,8 @@ function classeOpcao(marcada: boolean) {
           :required="campo.obrigatorio"
           :aria-invalid="erro ? true : undefined"
           :aria-describedby="descritores"
-          class="h-14 cursor-pointer appearance-none pr-11"
-          :class="[classeCaixa, texto ? '' : '!text-slate-500']"
+          class="cursor-pointer appearance-none pr-11"
+          :class="[classeCaixa, alturaCaixa, texto ? '' : '!text-slate-500']"
           @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)"
         >
           <option value="" disabled>{{ campo.placeholder || 'Toque para escolher' }}</option>
@@ -226,8 +253,7 @@ function classeOpcao(marcada: boolean) {
         :required="campo.obrigatorio"
         :aria-invalid="erro ? true : undefined"
         :aria-describedby="descritores"
-        class="h-14"
-        :class="classeCaixa"
+        :class="[classeCaixa, alturaCaixa]"
         @input="digitar"
       >
     </template>

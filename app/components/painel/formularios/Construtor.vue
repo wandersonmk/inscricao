@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Construtor de campos (<PainelFormulariosConstrutor v-model="campos" />):
-// adicionar por tipo, reordenar (↑ ↓), editar rótulo, ajuda, obrigatório,
-// opções e faixa da escala, trocar o tipo e remover (com confirmação na linha).
+// adicionar por tipo, reordenar (arrastando pela alça, com ↑ ↓ ou com as setas
+// do teclado na alça), editar rótulo, ajuda, obrigatório, opções e faixa da
+// escala, trocar o tipo e remover (com confirmação na linha).
 const campos = defineModel<CampoFormulario[]>({ required: true })
 
 const MAXIMO = 40
@@ -80,18 +81,143 @@ function mudarTipo(i: number, tipo: TipoCampo) {
   campos.value = lista
 }
 
-function mover(i: number, passo: -1 | 1) {
+const anuncio = ref('')
+
+function mover(i: number, passo: -1 | 1, foco: 'botao' | 'alca' = 'botao') {
   const j = i + passo
-  const lista = [...campos.value]
-  const a = lista[i]
-  const b = lista[j]
+  const nova = [...campos.value]
+  const a = nova[i]
+  const b = nova[j]
   if (!a || !b) return
-  lista[i] = b
-  lista[j] = a
-  campos.value = lista
-  // O foco acompanha o botão do campo que mudou de lugar.
-  focar(`#${CSS.escape(`${idLista}-${a.id}-${passo < 0 ? 'subir' : 'descer'}`)}`)
+  nova[i] = b
+  nova[j] = a
+  campos.value = nova
+  anuncio.value = `"${a.rotulo}" agora é a pergunta ${j + 1} de ${nova.length}.`
+  // O foco acompanha o campo que mudou de lugar (num botão que ainda funciona).
+  let alvo = foco === 'alca' ? 'alca' : passo < 0 ? 'subir' : 'descer'
+  if (alvo === 'subir' && j === 0) alvo = 'descer'
+  if (alvo === 'descer' && j === nova.length - 1) alvo = 'subir'
+  focar(`#${CSS.escape(`${idLista}-${a.id}-${alvo}`)}`)
 }
+
+// ---- Arrastar pela alça (mouse ou dedo) -----------------------------------------
+// O campo acompanha o ponteiro e uma linha mostra onde ele vai entrar. Perto da
+// borda da área com rolagem, a lista rola sozinha. Esc cancela.
+const lista = ref<{ $el: HTMLElement } | null>(null)
+const arrastando = ref<string | null>(null)
+const deslocamento = ref(0)
+const destino = ref<number | null>(null)
+const linhaTopo = ref(0)
+let arraste: { origem: number, inicioY: number, inicioRolagem: number, rolador: HTMLElement, ativo: boolean } | null = null
+let ponteiroY = 0
+let quadro = 0
+
+function rolavel(el: HTMLElement | null): HTMLElement {
+  for (let p = el?.parentElement; p; p = p.parentElement) {
+    const { overflowY } = getComputedStyle(p)
+    if ((overflowY === 'auto' || overflowY === 'scroll') && p.scrollHeight > p.clientHeight) return p
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement
+}
+
+function itensDaLista(): HTMLElement[] {
+  const ol = lista.value?.$el
+  return ol ? Array.from(ol.querySelectorAll<HTMLElement>(':scope > li[data-campo]')) : []
+}
+
+function iniciarArraste(e: PointerEvent, i: number) {
+  if (e.button !== 0 || campos.value.length < 2 || !lista.value) return
+  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+  const rolador = rolavel(lista.value.$el)
+  arraste = { origem: i, inicioY: e.clientY, inicioRolagem: rolador.scrollTop, rolador, ativo: false }
+  ponteiroY = e.clientY
+}
+
+function posicionar() {
+  const ol = lista.value?.$el
+  if (!arraste || !ol) return
+  deslocamento.value = ponteiroY - arraste.inicioY + (arraste.rolador.scrollTop - arraste.inicioRolagem)
+  const y = ponteiroY - ol.getBoundingClientRect().top
+  const itens = itensDaLista()
+  let d = itens.length
+  for (let k = 0; k < itens.length; k++) {
+    const item = itens[k]!
+    if (y < item.offsetTop + item.offsetHeight / 2) {
+      d = k
+      break
+    }
+  }
+  // Soltar no mesmo lugar não muda nada: sem linha.
+  destino.value = d === arraste.origem || d === arraste.origem + 1 ? null : d
+  if (destino.value === null) return
+  const alvo = itens[d]
+  const ultimo = itens[itens.length - 1]
+  linhaTopo.value = alvo ? alvo.offsetTop - 5 : ultimo ? ultimo.offsetTop + ultimo.offsetHeight + 3 : 0
+}
+
+function rolarSozinho() {
+  if (!arraste?.ativo) return
+  const r = arraste.rolador
+  const pagina = r === document.scrollingElement || r === document.documentElement
+  const topo = pagina ? 72 : r.getBoundingClientRect().top
+  const fundo = pagina ? window.innerHeight : r.getBoundingClientRect().bottom
+  const margem = 56
+  let passo = 0
+  if (ponteiroY < topo + margem) passo = -Math.ceil((topo + margem - ponteiroY) / 4)
+  else if (ponteiroY > fundo - margem) passo = Math.ceil((ponteiroY - (fundo - margem)) / 4)
+  if (passo) {
+    r.scrollTop += passo
+    posicionar()
+  }
+  quadro = requestAnimationFrame(rolarSozinho)
+}
+
+function moverArraste(e: PointerEvent) {
+  if (!arraste) return
+  ponteiroY = e.clientY
+  if (!arraste.ativo) {
+    if (Math.abs(ponteiroY - arraste.inicioY) < 4) return
+    arraste.ativo = true
+    arrastando.value = campos.value[arraste.origem]?.id ?? null
+    removendo.value = null
+    window.addEventListener('keydown', escParaCancelar, true)
+    quadro = requestAnimationFrame(rolarSozinho)
+  }
+  posicionar()
+}
+
+function encerrarArraste() {
+  cancelAnimationFrame(quadro)
+  if (import.meta.client) window.removeEventListener('keydown', escParaCancelar, true)
+  arraste = null
+  arrastando.value = null
+  deslocamento.value = 0
+  destino.value = null
+}
+
+function soltar() {
+  const origem = arraste?.ativo ? arraste.origem : null
+  const d = destino.value
+  encerrarArraste()
+  if (origem === null || d === null) return
+  const novo = d > origem ? d - 1 : d
+  const nova = [...campos.value]
+  const [item] = nova.splice(origem, 1)
+  if (!item || novo === origem) return
+  nova.splice(novo, 0, item)
+  campos.value = nova
+  anuncio.value = `"${item.rotulo}" agora é a pergunta ${novo + 1} de ${nova.length}.`
+}
+
+/** Esc durante o arraste cancela (sem fechar o modal em volta). */
+function escParaCancelar(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  e.preventDefault()
+  e.stopPropagation()
+  encerrarArraste()
+}
+
+onBeforeUnmount(encerrarArraste)
 
 function remover(i: number) {
   const campo = campos.value[i]
@@ -143,16 +269,49 @@ function resumoCampo(c: CampoFormulario) {
       Nenhuma pergunta ainda. Use "Adicionar campo" abaixo.
     </p>
 
-    <ol v-else class="space-y-2">
+    <p class="sr-only" aria-live="polite">{{ anuncio }}</p>
+
+    <TransitionGroup
+      v-if="campos.length"
+      ref="lista"
+      tag="ol"
+      name="lista-campos"
+      class="relative space-y-2"
+      :class="{ 'select-none': arrastando }"
+    >
       <li
         v-for="(campo, i) in campos"
         :key="campo.id"
-        class="rounded-xl border bg-card transition-colors"
-        :class="aberto === campo.id ? 'border-violet-500/40 ring-1 ring-violet-500/20' : 'border-border'"
+        :data-campo="campo.id"
+        class="rounded-xl border bg-card"
+        :class="[
+          aberto === campo.id ? 'border-violet-500/40 ring-1 ring-violet-500/20' : 'border-border',
+          arrastando === campo.id
+            ? 'relative z-10 opacity-90 shadow-[0_18px_40px_-12px_rgb(15_23_42/0.35)] ring-2 ring-violet-500/40'
+            : 'transition-colors'
+        ]"
+        :style="arrastando === campo.id ? { transform: `translateY(${deslocamento}px)` } : undefined"
       >
         <!-- Linha do campo -->
-        <div class="flex items-center gap-2 px-2.5 py-2 sm:gap-3 sm:px-3">
-          <span class="w-5 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{{ i + 1 }}</span>
+        <div class="flex items-center gap-1.5 px-1.5 py-2 sm:gap-2.5 sm:px-2">
+          <button
+            :id="`${idLista}-${campo.id}-alca`"
+            type="button"
+            class="alca flex h-8 w-6 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:pointer-events-none disabled:opacity-30"
+            :class="arrastando === campo.id ? 'cursor-grabbing text-violet-600 dark:text-violet-300' : 'cursor-grab text-muted-foreground/70'"
+            :disabled="campos.length < 2"
+            :aria-label="`Mudar a ordem de: ${campo.rotulo || 'Sem pergunta'}. Arraste, ou use as setas para cima e para baixo.`"
+            title="Arraste para mudar a ordem"
+            @pointerdown="iniciarArraste($event, i)"
+            @pointermove="moverArraste"
+            @pointerup="soltar"
+            @pointercancel="encerrarArraste"
+            @keydown.up.prevent="mover(i, -1, 'alca')"
+            @keydown.down.prevent="mover(i, 1, 'alca')"
+          >
+            <i class="fa-solid fa-grip-vertical text-[13px]" aria-hidden="true" />
+          </button>
+          <span class="w-4 shrink-0 text-center text-xs tabular-nums text-muted-foreground">{{ i + 1 }}</span>
           <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-300">
             <PainelFormulariosIconeTipo :tipo="campo.tipo" class="text-[12px]" />
           </span>
@@ -339,7 +498,19 @@ function resumoCampo(c: CampoFormulario) {
           </p>
         </div>
       </li>
-    </ol>
+
+      <!-- Onde o campo arrastado vai entrar -->
+      <li
+        v-if="arrastando && destino !== null"
+        key="linha-destino"
+        class="pointer-events-none absolute inset-x-1 !mt-0 flex items-center"
+        :style="{ top: `${linhaTopo}px` }"
+        aria-hidden="true"
+      >
+        <span class="h-2.5 w-2.5 shrink-0 rounded-full border-2 border-violet-600 bg-card dark:border-violet-400" />
+        <span class="h-0.5 flex-1 rounded-full bg-violet-600 dark:bg-violet-400" />
+      </li>
+    </TransitionGroup>
 
     <!-- Adicionar -->
     <div>
@@ -378,6 +549,18 @@ function resumoCampo(c: CampoFormulario) {
 </template>
 
 <style scoped>
+/* A alça não rola a tela no celular: o dedo arrasta o campo. */
+.alca {
+  touch-action: none;
+}
+.lista-campos-move {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lista-campos-move {
+    transition: none;
+  }
+}
 .botao-icone {
   @apply flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:pointer-events-none disabled:opacity-30;
 }

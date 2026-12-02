@@ -50,7 +50,7 @@ function temMovimento(t: Turma) {
 }
 
 function semAcento(texto: string) {
-  return texto.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  return texto.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
 }
 
 const visiveis = computed(() => {

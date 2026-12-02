@@ -36,7 +36,7 @@ export const CODIGO_FORMULARIO = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/
 export function idDoCampo(rotulo: string, usados: Iterable<string> = []): string {
   const base = rotulo
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/\p{M}/gu, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')

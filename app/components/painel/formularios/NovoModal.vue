@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { errosDoRascunho, paraRascunho, previaDoRascunho, rascunhoParaBanco, rascunhoVazio } from './EditorTextos.vue'
+import type { CampoRascunho, ErrosRascunho, Rascunho } from './EditorTextos.vue'
+
 // "Novo formulário" (<PainelFormulariosNovoModal v-model :inicio />): em branco
 // (nome + WhatsApp, para editar depois) ou "Criar com IA" (pedido em texto ->
-// prévia -> salvar). Depois de criar, abre a página do formulário.
+// conferir em abas, já podendo mexer nas perguntas, textos e tela final, com a
+// prévia ao lado -> salvar). Depois de criar, abre a página do formulário.
 interface GeradoIA {
   nome: string
   titulo: string
@@ -11,6 +15,13 @@ interface GeradoIA {
   explicacao: string
 }
 type Etapa = 'escolha' | 'branco' | 'ia' | 'previa'
+type Aba = 'perguntas' | 'textos' | 'final'
+
+const ABAS: { valor: Aba, titulo: string, icone: string, campos: CampoRascunho[] }[] = [
+  { valor: 'perguntas', titulo: 'Perguntas', icone: 'fa-list-check', campos: ['campos'] },
+  { valor: 'textos', titulo: 'Textos e aparência', icone: 'fa-palette', campos: ['nome', 'titulo', 'descricao', 'botao'] },
+  { valor: 'final', titulo: 'Tela final', icone: 'fa-circle-check', campos: ['whatsapp', 'redirecionar'] }
+]
 
 const aberto = defineModel<boolean>({ default: false })
 const props = withDefaults(defineProps<{ inicio?: 'escolha' | 'branco' | 'ia' }>(), { inicio: 'escolha' })
@@ -22,6 +33,11 @@ const etapa = ref<Etapa>('escolha')
 const nome = ref('')
 const pedido = ref('')
 const gerado = ref<GeradoIA | null>(null)
+/** O que a IA montou, já com as mudanças feitas aqui. */
+const rascunho = ref<Rascunho>(rascunhoVazio())
+const aba = ref<Aba>('perguntas')
+const tentouSalvar = ref(false)
+const idAbas = useId()
 const gerando = ref(false)
 const salvando = ref(false)
 const erro = ref('')
@@ -38,10 +54,11 @@ watch(aberto, (agora) => {
   nome.value = ''
   pedido.value = ''
   gerado.value = null
+  rascunho.value = rascunhoVazio()
   erro.value = ''
 })
 
-const largura = computed(() => (etapa.value === 'previa' ? 'xl' : 'lg'))
+const largura = computed(() => (etapa.value === 'previa' ? '2xl' : 'lg'))
 const travado = computed(() => gerando.value || salvando.value)
 const titulo = computed(() => ({
   escolha: 'Novo formulário',
@@ -104,7 +121,11 @@ async function gerar() {
   gerando.value = true
   erro.value = ''
   try {
-    gerado.value = await enviar<GeradoIA>('/api/ia/formulario', { pedido: texto })
+    const novo = await enviar<GeradoIA>('/api/ia/formulario', { pedido: texto })
+    gerado.value = novo
+    rascunho.value = paraRascunho(novo)
+    aba.value = 'perguntas'
+    tentouSalvar.value = false
     etapa.value = 'previa'
   } catch (e) {
     erro.value = mensagemDoErro(e, 'A IA não conseguiu montar agora. Tente de novo.')
@@ -117,10 +138,74 @@ function voltar() {
   erro.value = ''
   etapa.value = etapa.value === 'previa' ? 'ia' : 'escolha'
 }
+
+// ---- Conferir antes de salvar -------------------------------------------------------
+const errosRascunho = computed(() => errosDoRascunho(rascunho.value))
+/** "Falta preencher" só depois de tentar salvar; formato errado, na hora. */
+const errosVisiveis = computed<ErrosRascunho>(() => {
+  const saida: ErrosRascunho = {}
+  for (const [campo, texto] of Object.entries(errosRascunho.value) as [CampoRascunho, string][]) {
+    if (tentouSalvar.value || !['nome', 'titulo', 'campos'].includes(campo)) saida[campo] = texto
+  }
+  return saida
+})
+const previa = computed(() => previaDoRascunho(rascunho.value))
+
+function abaTemErro(a: (typeof ABAS)[number]) {
+  return a.campos.some(c => errosVisiveis.value[c])
+}
+
+function teclarAba(evento: KeyboardEvent) {
+  if (evento.key !== 'ArrowRight' && evento.key !== 'ArrowLeft') return
+  evento.preventDefault()
+  const i = ABAS.findIndex(a => a.valor === aba.value)
+  const proxima = ABAS[(i + (evento.key === 'ArrowRight' ? 1 : ABAS.length - 1)) % ABAS.length]!
+  aba.value = proxima.valor
+  nextTick(() => document.getElementById(`${idAbas}-aba-${proxima.valor}`)?.focus())
+}
+
+async function salvarRascunho() {
+  tentouSalvar.value = true
+  erro.value = ''
+  const primeiro = ABAS.find(a => a.campos.some(c => errosRascunho.value[c]))
+  if (primeiro) {
+    // Leva para a aba do problema.
+    aba.value = primeiro.valor
+    erro.value = 'Confira o que está marcado antes de salvar.'
+    return
+  }
+  await criar(rascunhoParaBanco(rascunho.value))
+}
 </script>
 
 <template>
   <AppModal v-model="aberto" :titulo="titulo" :largura="largura" :travado="travado">
+    <template v-if="etapa === 'previa' && gerado" #abas>
+      <div role="tablist" aria-label="Partes do formulário" class="-mb-px flex gap-1 overflow-x-auto" @keydown="teclarAba">
+        <button
+          v-for="a in ABAS"
+          :id="`${idAbas}-aba-${a.valor}`"
+          :key="a.valor"
+          type="button"
+          role="tab"
+          :aria-selected="aba === a.valor"
+          :aria-controls="`${idAbas}-painel-${a.valor}`"
+          :tabindex="aba === a.valor ? 0 : -1"
+          class="relative inline-flex h-11 shrink-0 items-center gap-2 border-b-2 px-3.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500"
+          :class="aba === a.valor
+            ? 'border-violet-500 text-foreground'
+            : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'"
+          @click="aba = a.valor"
+        >
+          <i class="fa-solid text-[13px]" :class="[a.icone, aba === a.valor ? 'text-violet-600 dark:text-violet-300' : '']" aria-hidden="true" />
+          {{ a.titulo }}
+          <span v-if="a.valor === 'perguntas'" class="rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{{ rascunho.campos.length }}</span>
+          <span v-if="abaTemErro(a)" class="h-1.5 w-1.5 rounded-full bg-red-500" aria-hidden="true" />
+          <span v-if="abaTemErro(a)" class="sr-only">(tem campo para corrigir)</span>
+        </button>
+      </div>
+    </template>
+
     <!-- Escolha -->
     <div v-if="etapa === 'escolha'" class="grid gap-3 sm:grid-cols-2">
       <button
@@ -194,38 +279,66 @@ function voltar() {
       <p v-if="erro" class="text-sm text-rose-600 dark:text-rose-400" role="alert">{{ erro }}</p>
     </form>
 
-    <!-- Prévia do que a IA montou -->
-    <div v-else-if="etapa === 'previa' && gerado" class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <!-- Conferir o que a IA montou: abas à esquerda, prévia ao vivo à direita -->
+    <div v-else-if="etapa === 'previa' && gerado" class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
       <div class="min-w-0 space-y-4">
         <p v-if="gerado.explicacao" class="flex items-start gap-2 rounded-lg bg-violet-500/10 px-3 py-2.5 text-sm text-violet-900 dark:text-violet-100">
           <i class="fa-solid fa-wand-magic-sparkles mt-0.5 text-xs" aria-hidden="true" />
           <span>{{ gerado.explicacao }}</span>
         </p>
-        <dl class="grid gap-2 text-sm">
-          <div class="rounded-lg bg-muted/50 px-3 py-2">
-            <dt class="text-xs text-muted-foreground">Nome (só a equipe vê)</dt>
-            <dd class="mt-0.5">{{ gerado.nome }}</dd>
-          </div>
-          <div class="rounded-lg bg-muted/50 px-3 py-2">
-            <dt class="text-xs text-muted-foreground">Título</dt>
-            <dd class="mt-0.5">{{ gerado.titulo }}</dd>
-          </div>
-        </dl>
-        <div>
-          <p class="text-xs text-muted-foreground">{{ gerado.campos.length }} {{ gerado.campos.length === 1 ? 'pergunta' : 'perguntas' }}</p>
-          <ol class="mt-2 divide-y divide-border rounded-lg border border-border">
-            <li v-for="(c, i) in gerado.campos" :key="c.id" class="flex items-center gap-3 px-3 py-2 text-sm">
-              <span class="w-5 shrink-0 text-xs tabular-nums text-muted-foreground">{{ i + 1 }}</span>
-              <PainelFormulariosIconeTipo :tipo="c.tipo" class="w-4 shrink-0 text-center text-[12px] text-violet-600 dark:text-violet-300" />
-              <span class="min-w-0 flex-1 truncate">{{ c.rotulo }}</span>
-              <span class="shrink-0 text-xs text-muted-foreground">{{ TIPOS_CAMPO[c.tipo].rotulo }}{{ c.obrigatorio ? ' · obrigatório' : '' }}</span>
-            </li>
-          </ol>
+
+        <!-- Perguntas -->
+        <div
+          v-show="aba === 'perguntas'"
+          :id="`${idAbas}-painel-perguntas`"
+          role="tabpanel"
+          :aria-labelledby="`${idAbas}-aba-perguntas`"
+          class="space-y-3"
+        >
+          <p class="text-xs text-muted-foreground">
+            {{ rascunho.campos.length }} {{ rascunho.campos.length === 1 ? 'pergunta' : 'perguntas' }}. Toque numa para editar; arraste pela alça para mudar a ordem.
+          </p>
+          <p v-if="errosVisiveis.campos" class="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-red-600 dark:text-red-300" role="alert">{{ errosVisiveis.campos }}</p>
+          <PainelFormulariosConstrutor v-model="rascunho.campos" />
         </div>
-        <p class="text-xs text-muted-foreground">Ao salvar, o formulário abre no editor para você ajustar o que quiser antes de divulgar.</p>
+
+        <!-- Textos e aparência -->
+        <div
+          v-show="aba === 'textos'"
+          :id="`${idAbas}-painel-textos`"
+          role="tabpanel"
+          :aria-labelledby="`${idAbas}-aba-textos`"
+          class="space-y-6"
+        >
+          <section class="space-y-3.5">
+            <PainelSecaoTitulo icone="fa-circle-info" titulo="Textos" texto="O nome é só para a equipe; o título e a descrição a pessoa vê." />
+            <PainelFormulariosEditorTextos v-model="rascunho" :erros="errosVisiveis" />
+          </section>
+          <section class="space-y-3.5">
+            <PainelSecaoTitulo icone="fa-palette" titulo="Aparência" texto="Cor de destaque e texto do botão de envio." />
+            <PainelFormulariosEditorAparencia v-model="rascunho" :erros="errosVisiveis" />
+          </section>
+        </div>
+
+        <!-- Tela final -->
+        <div
+          v-show="aba === 'final'"
+          :id="`${idAbas}-painel-final`"
+          role="tabpanel"
+          :aria-labelledby="`${idAbas}-aba-final`"
+          class="space-y-3.5"
+        >
+          <PainelSecaoTitulo icone="fa-circle-check" titulo="Depois de enviar" texto="Mensagem da tela final, WhatsApp e para onde levar a pessoa." />
+          <PainelFormulariosEditorFinal v-model="rascunho" :erros="errosVisiveis" />
+        </div>
+
+        <p class="text-xs text-muted-foreground">Ao salvar, o formulário abre no editor, onde dá para ajustar o resto e pegar o link.</p>
         <p v-if="erro" class="text-sm text-rose-600 dark:text-rose-400" role="alert">{{ erro }}</p>
       </div>
-      <PainelFormulariosPrevia :formulario="gerado" />
+
+      <aside class="min-w-0 lg:sticky lg:top-0 lg:self-start" aria-label="Prévia do formulário">
+        <PainelFormulariosPrevia :formulario="previa" rolagem classe-rolagem="max-h-[calc(100dvh-17rem)]" />
+      </aside>
     </div>
 
     <template v-if="etapa !== 'escolha'" #rodape>
@@ -243,7 +356,7 @@ function voltar() {
           <i v-if="!gerando" class="fa-solid fa-rotate text-xs" aria-hidden="true" />
           Gerar de novo
         </AppButton>
-        <AppButton :loading="salvando" :disabled="gerando" @click="criar(gerado)">
+        <AppButton :loading="salvando" :disabled="gerando" @click="salvarRascunho">
           <i v-if="!salvando" class="fa-solid fa-check text-xs" aria-hidden="true" />
           Salvar e abrir
         </AppButton>

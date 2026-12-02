@@ -1,23 +1,36 @@
 <script setup lang="ts">
-// Prévia do formulário no painel (<PainelFormulariosPrevia :formulario />):
-// igual à página pública (sempre clara), dá para preencher e testar o envio,
-// que só confere os campos e mostra a tela final (nada vai para o banco).
+// Prévia do formulário no painel (<PainelFormulariosPrevia :formulario />),
+// sempre clara, como a pessoa vê:
+//   - "Como a pessoa vê": uma pergunta por vez, no fundo na cor escolhida;
+//   - "Todas as perguntas": a lista inteira, para revisar de uma vez;
+//   - "Tela final": o que aparece depois de enviar.
+// Dá para preencher e testar o envio: só confere as respostas e mostra a tela
+// final (nada vai para o banco).
 type Dados = Pick<FormularioPublico, 'titulo' | 'descricao' | 'campos' | 'aparencia'>
 
 const props = withDefaults(defineProps<{
   formulario: Dados
   /** Rola por dentro (editor, ao lado dos campos). */
   rolagem?: boolean
-}>(), { rolagem: false })
+  /** Altura máxima quando rola por dentro. */
+  classeRolagem?: string
+}>(), { rolagem: false, classeRolagem: 'max-h-[calc(100dvh-13rem)]' })
 
-const tela = ref<'formulario' | 'final'>('formulario')
+type Modo = 'pessoa' | 'todas' | 'final'
+const MODOS: { valor: Modo, rotulo: string, dica: string, icone: string }[] = [
+  { valor: 'pessoa', rotulo: 'Uma por vez', dica: 'Como a pessoa vê: uma pergunta por vez', icone: 'fa-mobile-screen' },
+  { valor: 'todas', rotulo: 'Todas', dica: 'Todas as perguntas de uma vez, para revisar', icone: 'fa-list' },
+  { valor: 'final', rotulo: 'Tela final', dica: 'O que aparece depois de enviar', icone: 'fa-circle-check' }
+]
+
+const modo = ref<Modo>('pessoa')
 const respostas = ref<Record<string, unknown>>({})
+const enviado = ref(false)
 const erros = ref<Record<string, string>>({})
 const erroGeral = ref('')
 const visual = ref<{ focarPrimeiroErro: () => void } | null>(null)
+const etapas = ref<{ reiniciar: () => void } | null>(null)
 const prefixo = `previa-${useId().replace(/[^\w-]/g, '')}`
-
-const TELAS = [{ valor: 'formulario', rotulo: 'Formulário' }, { valor: 'final', rotulo: 'Tela final' }] as const
 
 // Campo removido: a resposta de teste dele sai.
 watch(() => props.formulario.campos, (campos) => {
@@ -27,7 +40,8 @@ watch(() => props.formulario.campos, (campos) => {
   erroGeral.value = ''
 }, { deep: true })
 
-async function testarEnvio() {
+/** "Todas as perguntas": confere e, se estiver tudo certo, mostra a tela final. */
+async function testarLista() {
   const encontrados = errosDoFormulario(props.formulario.campos, respostas.value)
   erros.value = encontrados
   const n = Object.keys(encontrados).length
@@ -37,72 +51,99 @@ async function testarEnvio() {
     visual.value?.focarPrimeiroErro()
     return
   }
-  tela.value = 'final'
+  modo.value = 'final'
 }
 
 function recomecar() {
   respostas.value = {}
   erros.value = {}
   erroGeral.value = ''
-  tela.value = 'formulario'
+  enviado.value = false
+  etapas.value?.reiniciar()
+  if (modo.value === 'final') modo.value = 'pessoa'
 }
 </script>
 
 <template>
   <div class="overflow-hidden rounded-2xl border border-border bg-card">
     <!-- Barra da prévia -->
-    <div class="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
-      <div class="flex rounded-lg bg-muted p-0.5 text-xs" role="group" aria-label="O que ver na prévia">
+    <div class="flex items-center justify-between gap-2 border-b border-border px-2.5 py-2">
+      <div class="flex min-w-0 rounded-lg bg-muted p-0.5 text-xs" role="group" aria-label="O que ver na prévia">
         <button
-          v-for="t in TELAS"
-          :key="t.valor"
+          v-for="m in MODOS"
+          :key="m.valor"
           type="button"
-          class="h-7 rounded-md px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-          :class="tela === t.valor ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
-          :aria-pressed="tela === t.valor"
-          @click="tela = t.valor"
+          class="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+          :class="modo === m.valor ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
+          :aria-pressed="modo === m.valor"
+          :title="m.dica"
+          @click="modo = m.valor"
         >
-          {{ t.rotulo }}
+          <i class="fa-solid text-[10px]" :class="m.icone" aria-hidden="true" />
+          <span class="truncate">{{ m.rotulo }}</span>
         </button>
       </div>
       <button
         type="button"
-        class="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-        title="Limpar as respostas de teste"
+        class="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+        title="Limpar as respostas de teste e voltar ao começo"
         @click="recomecar"
       >
         <i class="fa-solid fa-rotate-left text-[10px]" aria-hidden="true" />
-        Limpar
+        Recomeçar
       </button>
     </div>
 
     <!-- Página (sempre clara, como a pessoa vê) -->
     <div
-      class="bg-slate-50 px-3 py-4 font-marca text-slate-900 sm:px-4"
-      :class="rolagem ? 'max-h-[calc(100dvh-13rem)] overflow-y-auto overscroll-contain' : ''"
+      class="font-marca text-slate-900"
+      :class="rolagem ? [classeRolagem, 'overflow-y-auto overscroll-contain'] : ''"
     >
-      <img src="/marca/logo-login.webp" alt="" width="400" height="170" class="mx-auto mb-3 block h-8 w-auto select-none" draggable="false">
-      <FormularioMoldura :cor="formulario.aparencia.cor">
-        <div class="cartao-site px-4 py-6 sm:px-6">
-          <FormularioSucesso v-if="tela === 'final'" :aparencia="formulario.aparencia" :titulo="formulario.titulo" previa tag-titulo="h2" />
-          <template v-else>
-            <p v-if="!formulario.campos.length" class="mb-6 rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">
-              Nenhum campo ainda. Adicione perguntas ao lado.
-            </p>
-            <FormularioVisual
-              ref="visual"
-              v-model:respostas="respostas"
-              :formulario="formulario"
-              :erros="erros"
-              :erro-geral="erroGeral"
-              :prefixo="prefixo"
-              tag-titulo="h2"
-              @enviar="testarEnvio"
-            />
-          </template>
+      <FormularioPalco :cor="formulario.aparencia.cor" contido>
+        <FormularioEtapas
+          v-if="modo === 'pessoa'"
+          ref="etapas"
+          v-model:respostas="respostas"
+          :formulario="formulario"
+          :enviado="enviado"
+          :prefixo="prefixo"
+          previa
+          compacto
+          tag-titulo="h2"
+          @enviar="enviado = true"
+        />
+
+        <div v-else-if="modo === 'todas'" class="cartao-site px-4 py-6 sm:px-6">
+          <p v-if="!formulario.campos.length" class="mb-6 rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-slate-500">
+            Nenhuma pergunta ainda. Adicione perguntas ao lado.
+          </p>
+          <FormularioVisual
+            ref="visual"
+            v-model:respostas="respostas"
+            :formulario="formulario"
+            :erros="erros"
+            :erro-geral="erroGeral"
+            :prefixo="`${prefixo}-lista`"
+            tag-titulo="h2"
+            @enviar="testarLista"
+          />
         </div>
-      </FormularioMoldura>
-      <p class="mt-3 text-center text-[11px] text-slate-500">Prévia: as respostas daqui não são enviadas.</p>
+
+        <FormularioEtapas
+          v-else
+          v-model:respostas="respostas"
+          :formulario="formulario"
+          enviado
+          :prefixo="`${prefixo}-final`"
+          previa
+          compacto
+          tag-titulo="h2"
+        />
+
+        <template #rodape>
+          Prévia: as respostas daqui não são enviadas.
+        </template>
+      </FormularioPalco>
     </div>
   </div>
 </template>

@@ -1,6 +1,7 @@
 // POST /api/inscricoes: salva uma pré-matrícula ou matrícula.
 // A matrícula é salva ANTES de mostrar o botão de pagamento (PRD): assim a
 // equipe encontra a pessoa mesmo que ela não pague.
+import { planoCartao } from '#shared/utils/cartao'
 
 const CAMPOS: CampoInscricao[] = [
   'nome', 'whatsapp', 'cpf', 'cep', 'rua', 'numero', 'complemento',
@@ -28,14 +29,15 @@ interface LinhaResultado {
   whatsapp_comprovante: string | null
 }
 
-/** Parcelas sem juros do curso (as mesmas que o site mostra). Falhou: só à vista. */
-async function parcelasDoCurso(cursoId: string): Promise<number | null> {
+/** Parcelas do cartão do curso (sem juros e máximo). Falhou: só à vista. */
+async function parcelasDoCurso(cursoId: string): Promise<{ semJuros: number | null, maximo: number | null }> {
   try {
-    const cursos = await chamarFuncaoSupabase<{ id: string, parcelas: number | null }[]>('academy_cursos_site')
-    return cursos.find(c => c.id === cursoId)?.parcelas ?? null
+    const cursos = await chamarFuncaoSupabase<{ id: string, parcelas: number | null, parcelas_max: number | null }[]>('academy_cursos_cartao')
+    const curso = cursos.find(c => c.id === cursoId)
+    return { semJuros: curso?.parcelas ?? null, maximo: curso?.parcelas_max ?? null }
   } catch (falha) {
     console.error('[api/inscricoes] não leu as parcelas do curso:', erroDoSupabase(falha) ?? falha)
-    return null
+    return { semJuros: null, maximo: null }
   }
 }
 
@@ -96,7 +98,7 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
     if (r.tipo === 'matricula' && r.status === 'aguardando_pagamento' && r.valor !== null && asaasAtivo()) {
       const valor = Number(r.valor)
       try {
-        const [cliente, cobrancas, parcelasCurso] = await Promise.all([
+        const [cliente, cobrancas, parcelas] = await Promise.all([
           garantirCliente(form),
           listarCobrancas(r.id),
           parcelasDoCurso(form.cursoId)
@@ -105,10 +107,12 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
         if ((await conferirPagamento(r.id, cobrancas)).status === 'pago') {
           status = 'pagamento_confirmado'
         } else {
-          const parcelasMax = limitarParcelas(parcelasCurso, valor)
+          const centavos = Math.round(valor * 100)
+          const opcoes = planoCartao(centavos, parcelas.semJuros, parcelas.maximo)
+          const semJuros = opcoes.filter(o => !o.juros).length
           cartao = {
-            parcelasMax,
-            token: assinarCartao({ i: r.id, c: cliente, v: Math.round(valor * 100), p: parcelasMax, n: r.curso_nome })
+            opcoes,
+            token: assinarCartao({ i: r.id, c: cliente, v: centavos, s: semJuros, p: opcoes.length, n: r.curso_nome })
           }
           pix = await obterPix({ inscricaoId: r.id, cliente, valor, curso: r.curso_nome, cobrancas }).catch((falha) => {
             console.error('[api/inscricoes] o Asaas não gerou o Pix:', erroAsaas(falha))

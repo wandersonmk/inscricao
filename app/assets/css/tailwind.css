@@ -25,6 +25,8 @@
   --border: 214.3 31.8% 91.4%;
   --input: 214.3 31.8% 91.4%;
   --ring: 262.1 83.3% 57.8%;
+  /* Sombra dos cartões do painel (.cartao-painel): borda de contato + luz violeta longe. */
+  --sombra-cartao: 0 1px 2px rgb(15 23 42 / 0.05), 0 12px 32px -18px rgb(76 29 149 / 0.22);
 }
 
 .dark {
@@ -46,6 +48,7 @@
   --border: 252 23% 21%;           /* #2d2942 */
   --input: 252 23% 21%;
   --ring: 255 92% 76%;             /* #a98bfa */
+  --sombra-cartao: inset 0 1px 0 rgb(255 255 255 / 0.04), 0 16px 36px -20px rgb(0 0 0 / 0.8);
 }
 
 @layer base {
@@ -112,6 +115,13 @@
     .cartao-elevar:hover {
       transform: translateY(-4px);
     }
+  }
+
+  /* Cartão do painel da equipe (claro e escuro): borda fina e sombra em
+     camadas pela variável --sombra-cartao. */
+  .cartao-painel {
+    @apply rounded-2xl border border-border bg-card;
+    box-shadow: var(--sombra-cartao);
   }
 }
 

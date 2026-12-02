@@ -5,8 +5,8 @@ const props = withDefaults(defineProps<{ tipo?: TipoInscricao }>(), { tipo: 'mat
 const passos = computed(() => props.tipo === 'matricula'
   ? [
       { titulo: 'Seus dados', texto: 'Agora: nome, WhatsApp, CPF e endereço.' },
-      { titulo: 'Pagamento', texto: 'Pix ou cartão no link seguro da InfinitePay.' },
-      { titulo: 'Matrícula confirmada', texto: 'A equipe confere o pagamento e confirma.' }
+      { titulo: 'Pagamento', texto: 'Pix ou cartão de crédito, na página segura do Asaas.' },
+      { titulo: 'Matrícula confirmada', texto: 'Na hora em que o pagamento cai.' }
     ]
   : [
       { titulo: 'Seu interesse', texto: 'Agora: o curso, seu nome e WhatsApp.' },

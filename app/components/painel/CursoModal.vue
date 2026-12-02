@@ -12,7 +12,15 @@ const emit = defineEmits<{ salvo: [curso: Curso] }>()
 const supabase = useSupabase()
 
 type CampoErro = 'nome' | 'valor' | 'link' | 'ordem' | 'subtitulo' | 'carga' | 'encontros' | 'inicio'
-  | 'agenda' | 'horario' | 'nivel' | 'professor' | 'parcelas' | 'chavePix' | 'pixTitular' | 'whatsappComprovante'
+  | 'agenda' | 'horario' | 'nivel' | 'professor' | 'parcelas' | 'parcelasMax' | 'chavePix' | 'pixTitular' | 'whatsappComprovante'
+
+/** Quem paga a taxa do cartão nas parcelas. */
+type ModoJuros = 'escola' | 'aluno' | 'misto'
+const MODOS: { valor: ModoJuros, titulo: string, texto: string }[] = [
+  { valor: 'escola', titulo: 'Por nossa conta', texto: 'Todas as parcelas sem juros para o aluno.' },
+  { valor: 'aluno', titulo: 'Do aluno', texto: 'À vista sem juros; parcelado, o aluno paga a taxa.' },
+  { valor: 'misto', titulo: 'Misto', texto: 'Sem juros até um número; acima dele, o aluno paga.' }
+]
 
 const campoNome = ref('')
 const campoValor = ref('')
@@ -28,7 +36,10 @@ const campoAgenda = ref('')
 const campoHorario = ref('')
 const campoNivel = ref('')
 const campoProfessor = ref('')
+/** "Sem juros até" (só no modo misto). */
 const campoParcelas = ref('')
+const campoParcelasMax = ref('')
+const campoJuros = ref<ModoJuros>('escola')
 const campoChavePix = ref('')
 const campoPixTitular = ref('')
 const campoWhatsappComprovante = ref('')
@@ -54,7 +65,12 @@ watch(aberto, (agora) => {
   campoHorario.value = c?.horario ?? ''
   campoNivel.value = c?.nivel ?? ''
   campoProfessor.value = c?.professor ?? ''
-  campoParcelas.value = c?.parcelas ? String(c.parcelas) : ''
+  // parcelas = sem juros até; parcelas_max = máximo (vazio = igual a parcelas).
+  const semJuros = c?.parcelas ?? null
+  const maximo = Math.max(semJuros ?? 0, c?.parcelas_max ?? 0)
+  campoParcelasMax.value = maximo ? String(maximo) : ''
+  campoJuros.value = !maximo || maximo <= (semJuros ?? 1) ? 'escola' : (semJuros ?? 1) <= 1 ? 'aluno' : 'misto'
+  campoParcelas.value = campoJuros.value === 'misto' && semJuros ? String(semJuros) : ''
   campoChavePix.value = c?.chave_pix ?? ''
   campoPixTitular.value = c?.pix_titular ?? ''
   campoWhatsappComprovante.value = formatarTelefone(c?.whatsapp_comprovante)
@@ -117,8 +133,22 @@ function validar() {
   if (nivel === undefined) e.nivel = 'Use de 2 a 40 caracteres.'
   const professor = lerTexto(campoProfessor.value, 80)
   if (professor === undefined) e.professor = 'Use de 2 a 80 caracteres.'
-  const parcelas = lerInteiro(campoParcelas.value, 1, 24)
-  if (parcelas === undefined) e.parcelas = 'De 1 a 24.'
+  // Cartão: parcelas = sem juros até; parcelas_max = máximo.
+  const maximo = lerInteiro(campoParcelasMax.value, 1, MAX_PARCELAS_CARTAO)
+  let parcelas: number | null = null
+  let parcelasMax: number | null = null
+  if (maximo === undefined) e.parcelasMax = `De 1 a ${MAX_PARCELAS_CARTAO} (limite do Asaas).`
+  else if (maximo) {
+    parcelasMax = maximo
+    if (maximo === 1 || campoJuros.value === 'escola') parcelas = maximo
+    else if (campoJuros.value === 'aluno') parcelas = 1
+    else if (maximo < 3) e.parcelas = 'Para misturar, o máximo precisa ser 3 ou mais.'
+    else {
+      const ate = lerInteiro(campoParcelas.value, 2, maximo - 1)
+      if (!ate) e.parcelas = `De 2 a ${maximo - 1}.`
+      else parcelas = ate
+    }
+  }
 
   const chavePix = lerTexto(campoChavePix.value, 140, 1)
   if (chavePix === undefined) e.chavePix = 'Use até 140 caracteres.'
@@ -147,13 +177,36 @@ function validar() {
       horario: horario ?? null,
       nivel: nivel ?? null,
       professor: professor ?? null,
-      parcelas: parcelas ?? null,
+      parcelas,
+      parcelas_max: parcelasMax,
       chave_pix: chavePix ?? null,
       pix_titular: pixTitular ?? null,
       whatsapp_comprovante: whatsappComprovante || null
     }
   }
 }
+
+/** Máximo de parcelas digitado (0 = vazio ou inválido). */
+const maximoAtual = computed(() => lerInteiro(campoParcelasMax.value, 1, MAX_PARCELAS_CARTAO) ?? 0)
+
+/** Como o parcelamento vai aparecer para o aluno, com o valor digitado. */
+const previa = computed(() => {
+  const valor = lerValorEmReais(campoValor.value)
+  const max = maximoAtual.value
+  if (!valor || max < 2) return ''
+  const semJuros = campoJuros.value === 'escola'
+    ? max
+    : campoJuros.value === 'aluno' ? 1 : lerInteiro(campoParcelas.value, 2, max - 1)
+  if (!semJuros) return ''
+  const plano = planoCartao(Math.round(valor * 100), semJuros, max)
+  const partes: string[] = []
+  const ultimaSem = [...plano].reverse().find(o => !o.juros && o.parcelas > 1)
+  if (ultimaSem) partes.push(`até ${ultimaSem.parcelas}x de ${formatarMoeda(ultimaSem.total / ultimaSem.parcelas)} sem juros`)
+  const ultima = plano[plano.length - 1]
+  if (ultima?.juros) partes.push(`${ultima.parcelas}x de ${formatarMoeda(ultima.total / ultima.parcelas)} com juros (total ${formatarMoeda(ultima.total)})`)
+  if (plano.length < max) partes.push(`limitado a ${plano.length}x pela parcela mínima de R$ 5,00`)
+  return partes.join(' · ')
+})
 
 async function salvar() {
   const { ok, dados } = validar()
@@ -203,16 +256,58 @@ async function salvar() {
                 :formatar="formatarReais"
                 :erro="erros.valor"
               />
-              <AppInput v-model="campoParcelas" label="Parcelas sem juros" inputmode="numeric" placeholder="6" :erro="erros.parcelas" />
+              <AppInput v-model="campoParcelasMax" label="Parcelas no cartão (máximo)" inputmode="numeric" placeholder="12" :erro="erros.parcelasMax" />
             </div>
+
+            <!-- Quem paga os juros do parcelamento -->
+            <div v-if="maximoAtual > 1" class="space-y-3 rounded-xl border border-border bg-muted/40 p-3.5">
+              <div class="flex items-start gap-2.5">
+                <i class="fa-regular fa-credit-card mt-0.5 text-violet-600 dark:text-violet-300" aria-hidden="true" />
+                <div>
+                  <p id="titulo-juros" class="text-sm">Juros do parcelamento</p>
+                  <p class="text-xs text-muted-foreground">Quem paga a taxa do cartão nas parcelas.</p>
+                </div>
+              </div>
+              <div class="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-labelledby="titulo-juros">
+                <label
+                  v-for="m in MODOS"
+                  :key="m.valor"
+                  class="flex cursor-pointer flex-col gap-1 rounded-lg border p-2.5 text-sm transition-colors"
+                  :class="campoJuros === m.valor ? 'border-violet-500 bg-violet-500/10' : 'border-border bg-card hover:border-violet-400/60'"
+                >
+                  <span class="flex items-center gap-2">
+                    <input v-model="campoJuros" type="radio" name="juros" :value="m.valor" class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-violet-500">
+                    {{ m.titulo }}
+                  </span>
+                  <span class="text-xs leading-snug text-muted-foreground">{{ m.texto }}</span>
+                </label>
+              </div>
+              <AppInput
+                v-if="campoJuros === 'misto'"
+                v-model="campoParcelas"
+                label="Sem juros até (vezes)"
+                inputmode="numeric"
+                placeholder="3"
+                class="sm:max-w-[14rem]"
+                :erro="erros.parcelas"
+              />
+              <p v-if="previa" class="rounded-lg bg-card px-3 py-2 text-xs ring-1 ring-inset ring-border">
+                <span class="text-muted-foreground">No site:</span> {{ previa }}
+              </p>
+              <p class="text-xs leading-relaxed text-muted-foreground">
+                Nas parcelas com juros, o aluno paga a taxa do Asaas (3,49% até 6x, 3,99% até 12x, 4,29% até 21x, mais R$ 0,49) e a escola recebe o valor cheio do curso.
+              </p>
+            </div>
+
             <AppInput
               v-model="campoLink"
-              label="Link de pagamento (InfinitePay)"
+              label="Link de pagamento reserva (InfinitePay)"
               type="url"
               inputmode="url"
               placeholder="https://"
               :erro="erros.link"
             />
+            <p class="-mt-2 text-xs text-muted-foreground">O site cobra pelo Asaas. Este link só aparece se o Asaas estiver fora do ar.</p>
 
             <div class="space-y-3 rounded-xl border border-border bg-muted/40 p-3.5">
               <div class="flex items-start gap-2.5">

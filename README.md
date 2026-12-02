@@ -52,7 +52,15 @@ Para tirar o acesso, apague a linha dela em `academy_equipe`.
 Depois de salvar a matrícula, a pessoa escolhe entre duas abas:
 
 - **Pix:** QR Code e copia e cola no valor do curso.
-- **Cartão:** escolhe as parcelas sem juros (até o máximo do curso) e digita o cartão na fatura segura do Asaas, em outra aba. Os dados do cartão não passam pelo site.
+- **Cartão:** escolhe as parcelas (até o máximo do curso) e digita o cartão na fatura segura do Asaas, em outra aba. Os dados do cartão não passam pelo site.
+
+**Parcelas e juros (no cadastro do curso):** "Parcelas no cartão (máximo)", até 21x, e quem paga os juros:
+
+- **Por nossa conta:** todas as parcelas sem juros; a escola paga a taxa do Asaas.
+- **Do aluno:** à vista sem juros; parcelado, o aluno paga a taxa do Asaas.
+- **Misto:** sem juros até um número (ex.: 3x) e, acima dele, o aluno paga (ex.: 4x a 12x).
+
+Nas parcelas com juros o total é calculado para a escola receber o valor cheio do curso, já descontada a taxa (2,99% à vista, 3,49% até 6x, 3,99% até 12x, 4,29% até 21x, mais R$ 0,49). As taxas ficam em `shared/utils/cartao.ts`: se o Asaas mudar, atualize lá. O total é sempre recalculado no servidor (nunca vem do navegador), e a parcela mínima é R$ 5,00.
 
 A tela confere o pagamento sozinha a cada poucos segundos e também quando a pessoa volta para a aba. Quando cai, a matrícula vira "pagamento confirmado", com a forma (Pix ou cartão) e o id da cobrança no Asaas, e aparece a tela de parabéns e boas-vindas. As outras cobranças pendentes daquela matrícula são removidas, para ninguém pagar duas vezes.
 
@@ -63,7 +71,7 @@ A tela confere o pagamento sozinha a cada poucos segundos e também quando a pes
   - `NUXT_ACADEMY_SEGREDO`: segredo que libera a confirmação no banco. O banco guarda só o hash, em `academy_segredos`.
 - **Sem chave ou sem segredo:** o site segue como antes, com o link de pagamento e a chave Pix do curso. O mesmo acontece se o Asaas falhar na hora da matrícula.
 - **Webhook:** no Asaas, em Integrações → Webhooks, cadastre:
-  - URL: `https://painel.agzapacademy.com.br/api/asaas/webhook`;
+  - URL: `https://inscricao.agzapacademy.com.br/api/asaas/webhook`;
   - token de autenticação: o valor de `NUXT_ASAAS_WEBHOOK_TOKEN`;
   - eventos: "Cobrança confirmada" (`PAYMENT_CONFIRMED`) e "Cobrança recebida" (`PAYMENT_RECEIVED`).
 
@@ -82,10 +90,10 @@ app/
   layouts/       default (público) e painel (menu lateral)
   middleware/    equipe (protege o painel)
   plugins/       eventos.client (conta as visitas das páginas públicas)
-  utils/         formatos (telefone, CPF, CEP, dinheiro, data, link do WhatsApp), eventos (visitante e origem)
+  utils/         formatos (telefone, CPF, CEP, dinheiro, data, link do WhatsApp), eventos (visitante e origem), parcelas (texto "até 3x sem juros ou 12x com juros")
   constants/     nome do app e endereço, tipos e status, turmas (cor de cada turma no site)
 server/api/      cursos.get, inscricoes.post, eventos.post (falam com o banco pelas funções públicas), pagamentos/[id].get (confere), pagamentos/[id]/cartao.post (abre a fatura) e asaas/webhook.post
 server/utils/    supabase (funções do banco) e asaas (clientes, cobranças, confirmação)
-shared/          tipos e validação usados pela tela e pelo servidor
+shared/          tipos, validação e conta das parcelas do cartão, usados pela tela e pelo servidor
 supabase/        SQL das tabelas, funções e regras de acesso
 ```

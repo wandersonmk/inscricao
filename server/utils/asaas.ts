@@ -49,11 +49,6 @@ interface ParcelamentoAsaas {
 /** Pago: CONFIRMED (cartão aprovado ou Pix compensando) ou RECEIVED (dinheiro na conta). */
 const PAGO = new Set(['CONFIRMED', 'RECEIVED'])
 const REF_CLIENTE = 'agzap-academy'
-/** O Asaas aceita até 21 parcelas no cartão (Visa e Mastercard). */
-const MAX_PARCELAS = 21
-/** Parcela mínima no cartão. */
-const PARCELA_MINIMA = 5
-
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function ehUuid(texto: unknown): texto is string {
@@ -111,12 +106,6 @@ function dataSaoPaulo(diasAFrente = 0): string {
 
 function descricao(curso: string | null): string {
   return `Matrícula ${curso ?? 'Agzap Academy'} · Agzap Academy`.slice(0, 500)
-}
-
-/** Máximo de parcelas sem juros do curso, dentro dos limites do Asaas. */
-export function limitarParcelas(parcelasCurso: number | null | undefined, valor: number): number {
-  const curso = Math.max(1, Math.floor(Number(parcelasCurso) || 1))
-  return Math.max(1, Math.min(curso, MAX_PARCELAS, Math.floor(valor / PARCELA_MINIMA)))
 }
 
 /**
@@ -249,7 +238,8 @@ export async function abrirCartao(d: {
     description: descricao(d.curso),
     externalReference: d.inscricaoId
   }
-  // Parcelado: só o total e o número de parcelas (o Asaas divide; sem juros para a pessoa).
+  // Parcelado: só o total e o número de parcelas (o Asaas divide). Quando o
+  // aluno paga os juros, o total já vem com a taxa (planoCartao).
   if (d.parcelas > 1) Object.assign(corpo, { installmentCount: d.parcelas, totalValue: valor })
   else corpo.value = valor
 
@@ -263,7 +253,7 @@ export async function abrirCartao(d: {
  * para a pessoa não pagar duas vezes.
  */
 export async function conferirPagamento(inscricaoId: string, jaListadas?: CobrancaAsaas[]): Promise<SituacaoPagamento> {
-  const aguardando: SituacaoPagamento = { status: 'aguardando', meio: null, parcelas: null }
+  const aguardando: SituacaoPagamento = { status: 'aguardando', meio: null, parcelas: null, total: null }
   const cobrancas = jaListadas ?? await listarCobrancas(inscricaoId)
   const paga = cobrancas.find(c => PAGO.has(c.status))
   if (!paga) return aguardando
@@ -310,21 +300,23 @@ export async function conferirPagamento(inscricaoId: string, jaListadas?: Cobran
     vistas.add(chave)
     await removerPendente(c)
   }
-  return { status: 'pago', meio, parcelas: meio === 'cartao' ? parcelas : null }
+  return { status: 'pago', meio, parcelas: meio === 'cartao' ? parcelas : null, total: valorCentavos / 100 }
 }
 
 // ---------------------------------------------------------------------------
 // Passe do cartão: assinado pelo servidor na hora da matrícula e devolvido pela
-// tela quando a pessoa escolhe as parcelas. Assim o valor, o cliente e o
-// máximo de parcelas nunca vêm do navegador.
+// tela quando a pessoa escolhe as parcelas. Assim o valor, o cliente e as
+// parcelas do curso nunca vêm do navegador.
 
 interface DadosCartao {
   /** Matrícula. */
   i: string
   /** Cliente no Asaas. */
   c: string
-  /** Valor em centavos. */
+  /** Valor do curso em centavos. */
   v: number
+  /** Parcelas sem juros (por conta da escola). */
+  s: number
   /** Máximo de parcelas. */
   p: number
   /** Nome do curso. */
@@ -351,7 +343,7 @@ export function lerCartao(token: unknown, inscricaoId: string): DadosCartao | nu
   if (esperado.length !== recebido.length || !timingSafeEqual(esperado, recebido)) return null
   try {
     const d = JSON.parse(Buffer.from(corpo, 'base64url').toString('utf8')) as DadosCartao
-    if (d.i !== inscricaoId || !(d.e > Date.now()) || !Number.isInteger(d.v) || !Number.isInteger(d.p)) return null
+    if (d.i !== inscricaoId || !(d.e > Date.now()) || !Number.isInteger(d.v) || !Number.isInteger(d.s) || !Number.isInteger(d.p)) return null
     return d
   } catch {
     return null

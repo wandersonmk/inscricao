@@ -41,9 +41,11 @@ async function copiarEndereco() {
   setTimeout(() => { enderecoCopiado.value = false }, 2500)
 }
 
-/** Maior número de parcelas sem juros entre as turmas abertas. */
-const maxParcelas = computed(() => Math.max(0, ...abertos.value.map(c => c.parcelas ?? 0)))
-const parcelasIguais = computed(() => abertos.value.every(c => (c.parcelas ?? 0) === maxParcelas.value))
+/** Maior número de parcelas no cartão entre as turmas abertas. */
+const maxParcelas = computed(() => Math.max(0, ...abertos.value.map(c => limitesParcelas(c).maximo)))
+/** Todas as turmas com o mesmo parcelamento (sem juros e máximo). */
+const parcelasIguais = computed(() => abertos.value.every(c => textoParcelas(c) === textoParcelas(abertos.value[0]!)))
+const temJuros = computed(() => abertos.value.some(c => limitesParcelas(c).maximo > limitesParcelas(c).semJuros))
 
 const numeros = [
   { valor: '2 min', rotulo: 'para preencher' },
@@ -54,20 +56,21 @@ const numeros = [
 const passos = [
   { icone: 'fa-graduation-cap', titulo: 'Escolha o curso', texto: 'Veja a turma e o valor antes de começar.' },
   { icone: 'fa-pen-to-square', titulo: 'Preencha seus dados', texto: 'Uma pergunta por vez: nome, WhatsApp, CPF e endereço. Leva uns 2 minutos.' },
-  { icone: 'fa-credit-card', titulo: 'Pague e pronto', texto: 'Pix ou cartão de crédito. Depois do pagamento, a equipe confirma sua matrícula.' }
+  { icone: 'fa-credit-card', titulo: 'Pague e pronto', texto: 'Pix ou cartão de crédito. Quando o pagamento cai, sua matrícula é confirmada na hora.' }
 ]
 
 const duvidas = computed(() => [
   {
     pergunta: 'Quais são as formas de pagamento?',
-    resposta: 'Pix ou cartão de crédito. Assim que você envia seus dados, aparece o botão que abre o pagamento no link seguro da InfinitePay.'
+    resposta: 'Pix ou cartão de crédito. Assim que você envia seus dados, aparece o Pix (QR Code e copia e cola) e a opção do cartão, que você paga na página segura do Asaas. A matrícula é confirmada na hora em que o pagamento cai.'
   },
   ...(maxParcelas.value > 1
     ? [{
         pergunta: 'Posso parcelar?',
-        resposta: parcelasIguais.value
-          ? `Sim. No cartão de crédito, em até ${maxParcelas.value}x sem juros. No Pix, o pagamento é à vista.`
-          : `Sim. No cartão de crédito, em até ${maxParcelas.value}x sem juros, conforme o curso (o número de parcelas aparece em cada turma). No Pix, o pagamento é à vista.`
+        resposta: (parcelasIguais.value && abertos.value[0]
+          ? `Sim. No cartão de crédito, em até ${textoParcelas(abertos.value[0])}. No Pix, o pagamento é à vista.`
+          : `Sim. No cartão de crédito, em até ${maxParcelas.value}x, conforme o curso (o parcelamento aparece em cada turma). No Pix, o pagamento é à vista.`)
+          + (temJuros.value ? ' Nas parcelas com juros, o total inclui a taxa do cartão, e você vê o valor antes de pagar.' : '')
       }]
     : []),
   {

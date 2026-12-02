@@ -21,6 +21,14 @@ function ativo(para: string) {
   return rota.path.startsWith(para)
 }
 
+/** Onde a pessoa está, para o cabeçalho (computador). */
+const secao = computed(() => {
+  const link = links.find(l => ativo(l.para))
+  if (!link) return null
+  const naFicha = rota.path.startsWith('/painel/inscricao/')
+  return { ...link, sub: naFicha ? 'Ficha da inscrição' : null }
+})
+
 // Celular: fecha o menu ao trocar de página ou com Esc.
 watch(() => rota.fullPath, () => { menuAberto.value = false })
 function aoTeclar(e: KeyboardEvent) {
@@ -48,9 +56,9 @@ async function aoSair() {
       :class="menuAberto ? 'visible translate-x-0 shadow-2xl' : 'invisible -translate-x-full'"
       aria-label="Menu do painel"
     >
-      <div class="flex h-16 shrink-0 items-center gap-2.5 px-4">
+      <div class="flex h-14 shrink-0 items-center gap-2.5 border-b border-border px-4 lg:h-16">
         <NuxtLink to="/painel" class="flex min-w-0 items-center gap-2.5">
-          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-violet-600 text-white dark:bg-violet-500">
+          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white shadow-[0_6px_16px_-8px_rgb(124_58_237/0.9)]">
             <i class="fa-solid fa-graduation-cap text-sm" aria-hidden="true" />
           </span>
           <span class="min-w-0">
@@ -68,33 +76,25 @@ async function aoSair() {
         </button>
       </div>
 
-      <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-3">
+      <nav class="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        <p class="px-3 pb-2 text-[11px] uppercase tracking-wider text-muted-foreground/80">Menu</p>
         <NuxtLink
           v-for="link in links"
           :key="link.para"
           :to="link.para"
-          class="flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors"
+          class="group flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors"
           :class="ativo(link.para)
-            ? 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-200'
+            ? 'bg-gradient-to-r from-violet-500/[0.14] to-fuchsia-500/[0.06] text-violet-700 ring-1 ring-inset ring-violet-500/15 dark:from-violet-500/25 dark:to-fuchsia-500/10 dark:text-violet-100 dark:ring-violet-400/20'
             : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
           :aria-current="ativo(link.para) ? 'page' : undefined"
         >
-          <i class="fa-solid w-4 text-center text-[13px]" :class="link.icone" aria-hidden="true" />
+          <i
+            class="fa-solid w-4 text-center text-[13px]"
+            :class="[link.icone, ativo(link.para) ? 'text-violet-600 dark:text-violet-300' : '']"
+            aria-hidden="true"
+          />
           {{ link.rotulo }}
         </NuxtLink>
-
-        <div class="!my-3 border-t border-border" />
-
-        <a
-          href="/"
-          target="_blank"
-          rel="noopener"
-          class="flex h-10 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          <i class="fa-solid fa-arrow-up-right-from-square w-4 text-center text-[13px]" aria-hidden="true" />
-          Abrir o site de inscrição
-        </a>
-        <PainelCopiarLink />
       </nav>
 
       <div class="shrink-0 space-y-1 border-t border-border p-3">
@@ -111,26 +111,62 @@ async function aoSair() {
       </div>
     </aside>
 
-    <div class="lg:pl-64">
-      <!-- Barra de cima (só no celular) -->
-      <header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-card/95 px-3 backdrop-blur lg:hidden">
-        <button
-          type="button"
-          class="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-          aria-label="Abrir menu"
-          :aria-expanded="menuAberto"
-          @click="menuAberto = true"
-        >
-          <i class="fa-solid fa-bars" aria-hidden="true" />
-        </button>
-        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-600 text-white dark:bg-violet-500">
-          <i class="fa-solid fa-graduation-cap text-xs" aria-hidden="true" />
-        </span>
-        <span class="truncate text-sm font-medium">{{ APP.nome }}</span>
-        <span class="ml-auto"><PainelTemaBotao /></span>
+    <div class="relative lg:pl-64">
+      <!-- Luz em degradê no topo (só enfeite) -->
+      <div class="luz pointer-events-none absolute inset-x-0 top-0 h-[28rem]" aria-hidden="true" />
+
+      <!-- Cabeçalho: onde estou + abrir e copiar o link do site -->
+      <header class="sticky top-0 z-30 border-b border-border/80 bg-background/70 backdrop-blur-xl">
+        <div class="flex h-14 items-center gap-2 px-3 sm:px-6 lg:h-16">
+          <button
+            type="button"
+            class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
+            aria-label="Abrir menu"
+            :aria-expanded="menuAberto"
+            @click="menuAberto = true"
+          >
+            <i class="fa-solid fa-bars" aria-hidden="true" />
+          </button>
+          <NuxtLink to="/painel" class="flex min-w-0 items-center gap-2 lg:hidden">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white">
+              <i class="fa-solid fa-graduation-cap text-xs" aria-hidden="true" />
+            </span>
+            <span class="hidden truncate text-sm font-medium min-[360px]:inline">{{ APP.nome }}</span>
+          </NuxtLink>
+
+          <!-- Computador: onde estou -->
+          <nav v-if="secao" aria-label="Onde você está" class="hidden min-w-0 items-center gap-2.5 text-sm lg:flex">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-violet-600 dark:text-violet-300">
+              <i class="fa-solid text-[13px]" :class="secao.icone" aria-hidden="true" />
+            </span>
+            <NuxtLink v-if="secao.sub" :to="secao.para" class="text-muted-foreground transition-colors hover:text-foreground">{{ secao.rotulo }}</NuxtLink>
+            <span v-else aria-current="page">{{ secao.rotulo }}</span>
+            <template v-if="secao.sub">
+              <i class="fa-solid fa-chevron-right text-[9px] text-muted-foreground/70" aria-hidden="true" />
+              <span class="truncate" aria-current="page">{{ secao.sub }}</span>
+            </template>
+          </nav>
+
+          <div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <a
+              href="/"
+              target="_blank"
+              rel="noopener"
+              class="inline-flex h-9 w-9 items-center justify-center gap-2 rounded-lg border border-border bg-card/80 text-sm font-normal text-foreground shadow-sm transition-colors hover:border-violet-300 hover:bg-violet-50 hover:text-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:hover:border-violet-500/40 dark:hover:bg-violet-500/10 dark:hover:text-violet-100 sm:w-auto sm:px-3.5"
+              aria-label="Abrir o site de inscrição (abre em outra aba)"
+              title="Abrir o site de inscrição"
+            >
+              <i class="fa-solid fa-arrow-up-right-from-square text-[13px] text-violet-600 dark:text-violet-300" aria-hidden="true" />
+              <span class="hidden sm:inline lg:hidden" aria-hidden="true">Abrir o site</span>
+              <span class="hidden lg:inline" aria-hidden="true">Abrir o site de inscrição</span>
+            </a>
+            <PainelCopiarLink />
+            <span class="lg:hidden"><PainelTemaBotao /></span>
+          </div>
+        </div>
       </header>
 
-      <main class="px-3 py-5 sm:px-6 sm:py-6">
+      <main class="relative px-3 py-5 sm:px-6 sm:py-6">
         <slot />
       </main>
     </div>
@@ -145,5 +181,12 @@ async function aoSair() {
 .fundo-enter-from,
 .fundo-leave-to {
   opacity: 0;
+}
+
+/* Luz violeta e fúcsia atrás do topo das páginas (claro e escuro). */
+.luz {
+  background:
+    radial-gradient(46rem 18rem at 78% -4rem, rgb(139 92 246 / 0.13), transparent 70%),
+    radial-gradient(34rem 16rem at 8% -6rem, rgb(217 70 239 / 0.08), transparent 70%);
 }
 </style>

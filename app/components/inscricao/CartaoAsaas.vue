@@ -10,15 +10,17 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ pago: [situacao: SituacaoPagamento] }>()
 
-const parcelas = ref(String(props.cartao.parcelasMax))
-const opcoes = computed(() => Array.from({ length: props.cartao.parcelasMax }, (_, i) => {
-  const n = i + 1
-  const valor = props.valor === null ? '' : formatarMoeda(props.valor / n)
-  return {
-    valor: String(n),
-    rotulo: n === 1 ? `À vista${valor ? `: ${valor}` : ''}` : `${n}x${valor ? ` de ${valor}` : ''} sem juros`
-  }
+// Começa na maior opção sem juros (a melhor para o aluno).
+const semJuros = props.cartao.opcoes.filter(o => !o.juros)
+const parcelas = ref(String((semJuros[semJuros.length - 1] ?? props.cartao.opcoes[0])?.parcelas ?? 1))
+const opcoes = computed(() => props.cartao.opcoes.map((o) => {
+  const parcela = formatarMoeda(o.total / o.parcelas)
+  let rotulo = `${o.parcelas}x de ${parcela} sem juros`
+  if (o.parcelas === 1) rotulo = `À vista: ${formatarMoeda(o.total)}`
+  else if (o.juros) rotulo = `${o.parcelas}x de ${parcela} (total ${formatarMoeda(o.total)})`
+  return { valor: String(o.parcelas), rotulo }
 }))
+const escolhida = computed(() => props.cartao.opcoes.find(o => String(o.parcelas) === parcelas.value))
 
 const abrindo = ref(false)
 const erro = ref('')
@@ -62,15 +64,19 @@ async function pagar() {
     <h2 id="titulo-cartao-asaas" class="sr-only">Pagar com cartão de crédito</h2>
 
     <template v-if="!fatura">
-      <AppSelect
-        v-if="props.cartao.parcelasMax > 1"
-        v-model="parcelas"
-        site
-        label="Em quantas vezes?"
-        name="parcelas"
-        :opcoes="opcoes"
-        placeholder="Escolha as parcelas"
-      />
+      <template v-if="props.cartao.opcoes.length > 1">
+        <AppSelect
+          v-model="parcelas"
+          site
+          label="Em quantas vezes?"
+          name="parcelas"
+          :opcoes="opcoes"
+          placeholder="Escolha as parcelas"
+        />
+        <p v-if="escolhida?.juros" class="mt-2 text-xs leading-relaxed text-slate-500">
+          Com juros: o total de <span class="tabular-nums text-slate-700">{{ formatarMoeda(escolhida.total) }}</span> inclui a taxa do cartão.
+        </p>
+      </template>
       <p v-else class="text-sm text-slate-600">
         Pagamento à vista<template v-if="props.valor !== null"> de <span class="tabular-nums text-slate-900">{{ formatarMoeda(props.valor) }}</span></template> no cartão de crédito.
       </p>

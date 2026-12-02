@@ -26,8 +26,10 @@ export interface CursoPublico {
   horario: string | null
   nivel: string | null
   professor: string | null
-  /** Máximo de parcelas sem juros no cartão (só com matrícula aberta). */
+  /** Parcelas sem juros no cartão, por conta da escola (só com matrícula aberta). */
   parcelas: number | null
+  /** Máximo de parcelas no cartão; acima de `parcelas`, o aluno paga a taxa. Vazio = igual a `parcelas`. */
+  parcelasMax: number | null
 }
 
 /** O que a pessoa preenche. `cursoId` é o id do curso, "outro" ou vazio. */
@@ -92,10 +94,19 @@ export interface CobrancaPix {
   expiraEm: string | null
 }
 
+/** Uma opção de parcelamento no cartão. */
+export interface ParcelaCartao {
+  parcelas: number
+  /** Total que o aluno paga (com a taxa do cartão quando `juros`). */
+  total: number
+  /** true = o aluno paga a taxa do cartão; false = sem juros (por conta da escola). */
+  juros: boolean
+}
+
 /** Cartão de crédito da matrícula: a pessoa escolhe as parcelas e paga na página segura do Asaas. */
 export interface OpcaoCartao {
-  /** Máximo de parcelas sem juros (1 = só à vista). */
-  parcelasMax: number
+  /** Opções de 1x até o máximo do curso, calculadas pelo servidor. */
+  opcoes: ParcelaCartao[]
   /** Assinado pelo servidor: libera criar a cobrança no cartão desta matrícula. */
   token: string
 }
@@ -109,6 +120,8 @@ export interface SituacaoPagamento {
   meio: MeioPagamento | null
   /** Parcelas no cartão (1 = à vista). */
   parcelas: number | null
+  /** Total pago (com a taxa do cartão, quando o aluno pagou os juros). */
+  total: number | null
 }
 
 /** Linha de public.academy_cursos (painel). */
@@ -128,7 +141,10 @@ export interface Curso {
   horario: string | null
   nivel: string | null
   professor: string | null
+  /** Parcelas sem juros no cartão (por conta da escola). */
   parcelas: number | null
+  /** Máximo de parcelas no cartão; acima de `parcelas`, o aluno paga a taxa do Asaas. */
+  parcelas_max: number | null
   chave_pix: string | null
   pix_titular: string | null
   /** DDD + número, só dígitos. */

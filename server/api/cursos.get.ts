@@ -18,7 +18,16 @@ interface LinhaCurso {
 
 export default defineEventHandler(async (event): Promise<CursoPublico[]> => {
   setHeader(event, 'cache-control', 'no-store')
-  const linhas = await chamarFuncaoSupabase<LinhaCurso[]>('academy_cursos_site')
+  // O máximo de parcelas (com juros do aluno) vem de outra função; se ela
+  // falhar, o site mostra só as parcelas sem juros.
+  const [linhas, cartao] = await Promise.all([
+    chamarFuncaoSupabase<LinhaCurso[]>('academy_cursos_site'),
+    chamarFuncaoSupabase<{ id: string, parcelas_max: number | null }[]>('academy_cursos_cartao').catch((falha) => {
+      console.error('[api/cursos] não leu o máximo de parcelas:', erroDoSupabase(falha) ?? falha)
+      return []
+    })
+  ])
+  const maximo = new Map(cartao.map(c => [c.id, c.parcelas_max]))
   return linhas.map(linha => ({
     id: linha.id,
     nome: linha.nome,
@@ -33,6 +42,7 @@ export default defineEventHandler(async (event): Promise<CursoPublico[]> => {
     horario: linha.horario,
     nivel: linha.nivel,
     professor: linha.professor,
-    parcelas: linha.parcelas
+    parcelas: linha.parcelas,
+    parcelasMax: maximo.get(linha.id) ?? null
   }))
 })

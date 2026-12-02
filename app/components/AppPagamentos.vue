@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Selos das formas de pagamento aceitas (o link da InfinitePay aceita as duas).
+// Selos das formas de pagamento aceitas (Pix e cartão, pelo Asaas).
 </script>
 
 <template>

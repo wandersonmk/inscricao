@@ -15,6 +15,14 @@ const matricula = computed(() => props.resultado.tipo === 'matricula')
 const pago = ref(props.resultado.status === 'pagamento_confirmado')
 const meioPago = ref<MeioPagamento | null>(null)
 const parcelasPagas = ref<number | null>(null)
+const totalPago = ref<number | null>(null)
+
+/** Máximo de parcelas no cartão (do Asaas, quando ligado; senão, do curso). */
+const opcoesCartao = props.resultado.cartao?.opcoes ?? []
+const maxCartao = opcoesCartao.length
+const textoCartao = opcoesCartao.length
+  ? textoParcelas({ parcelas: opcoesCartao.filter(o => !o.juros).length, parcelasMax: opcoesCartao.length })
+  : textoParcelas({ parcelas: props.parcelas ?? null, parcelasMax: props.curso?.parcelasMax })
 
 /** Pagamento online pelo Asaas (Pix e/ou cartão). Sem ele, vale o link e a chave do curso. */
 const online = matricula.value && !pago.value && (props.resultado.pix !== null || props.resultado.cartao !== null)
@@ -24,6 +32,7 @@ const duasFormas = props.resultado.pix !== null && props.resultado.cartao !== nu
 function aoPagar(situacao: SituacaoPagamento) {
   meioPago.value = situacao.meio
   parcelasPagas.value = situacao.parcelas
+  totalPago.value = situacao.total
   pago.value = true
   const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   window.scrollTo({ top: 0, behavior: suave ? 'smooth' : 'auto' })
@@ -58,7 +67,7 @@ const etapas = [
     v-if="matricula && pago"
     :nome="props.resultado.nome"
     :curso-nome="props.resultado.cursoNome"
-    :valor="props.resultado.valor"
+    :valor="totalPago ?? props.resultado.valor"
     :curso="props.curso"
     :whatsapp="props.resultado.whatsappComprovante"
     :meio="meioPago"
@@ -137,7 +146,7 @@ const etapas = [
             <dt class="text-slate-500">Forma de pagamento</dt>
             <dd class="text-right text-slate-700">
               Pix ou cartão de crédito
-              <span v-if="props.parcelas && props.parcelas > 1" class="block text-xs text-violet-700">cartão em até {{ props.parcelas }}x sem juros</span>
+              <span v-if="textoCartao" class="block text-xs text-violet-700">cartão em até {{ textoCartao }}</span>
             </dd>
           </div>
           <div class="flex items-center justify-between gap-6 border-t border-slate-900/[0.06] pt-3">
@@ -179,7 +188,7 @@ const etapas = [
             @click="aba = 'cartao'"
           >
             <i class="fa-regular fa-credit-card text-slate-500" aria-hidden="true" />
-            Cartão<span v-if="props.resultado.cartao && props.resultado.cartao.parcelasMax > 1" class="hidden text-slate-500 min-[380px]:inline"> até {{ props.resultado.cartao.parcelasMax }}x</span>
+            Cartão<span v-if="maxCartao > 1" class="hidden text-slate-500 min-[380px]:inline"> até {{ maxCartao }}x</span>
           </button>
         </div>
 

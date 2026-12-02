@@ -22,13 +22,13 @@ const props = defineProps<{ curso: CursoPublico | null }>()
           <span class="text-sm text-slate-600">Total</span>
           <span class="text-right">
             <span class="block text-xl font-medium tracking-tight text-slate-950 tabular-nums lg:text-2xl">{{ formatarMoeda(props.curso.valor) }}</span>
-            <span v-if="props.curso.parcelas && props.curso.parcelas > 1" class="block text-xs text-violet-700">ou até {{ props.curso.parcelas }}x sem juros</span>
+            <span v-if="textoParcelas(props.curso)" class="block text-xs text-violet-700">ou até {{ textoParcelas(props.curso) }}</span>
           </span>
         </div>
         <div class="hidden flex-wrap items-center justify-between gap-2 border-t border-slate-900/[0.06] px-5 py-3 lg:flex">
           <AppPagamentos />
           <span class="flex items-center gap-1.5 text-xs text-slate-500">
-            <i class="fa-solid fa-lock text-[10px]" aria-hidden="true" /> InfinitePay
+            <i class="fa-solid fa-lock text-[10px]" aria-hidden="true" /> Asaas
           </span>
         </div>
       </div>

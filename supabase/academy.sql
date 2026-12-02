@@ -974,7 +974,9 @@ begin
   if v_inscricao.status = 'pagamento_confirmado' then
     return jsonb_build_object('status', v_inscricao.status, 'ja_estava', true);
   end if;
-  if v_centavos is null or v_inscricao.valor is null or v_centavos <> round(v_inscricao.valor * 100) then
+  -- Pago a mais é aceito: no cartão com juros o aluno paga a taxa do Asaas
+  -- (migração academy_24_confirmar_pagamento_com_juros).
+  if v_centavos is null or v_inscricao.valor is null or v_centavos < round(v_inscricao.valor * 100) then
     raise exception 'valor_divergente' using errcode = '22023';
   end if;
 
@@ -988,3 +990,27 @@ end;
 $$;
 revoke all on function public.academy_confirmar_pagamento(jsonb) from public;
 grant execute on function public.academy_confirmar_pagamento(jsonb) to anon, authenticated;
+
+-- 17 · Parcelas do cartão por curso (migração academy_23_parcelas_max) -----
+-- "parcelas" = sem juros até (a escola paga a taxa); "parcelas_max" = máximo
+-- no cartão. Entre os dois, o aluno paga a taxa do Asaas e a escola recebe o
+-- valor cheio (conta em shared/utils/cartao.ts). O Asaas aceita até 21x.
+alter table public.academy_cursos
+  add column if not exists parcelas_max smallint
+  check (parcelas_max is null or (parcelas_max >= 1 and parcelas_max <= 21));
+
+comment on column public.academy_cursos.parcelas is 'Parcelas sem juros no cartão (por conta da escola), até este número.';
+comment on column public.academy_cursos.parcelas_max is 'Máximo de parcelas no cartão. Acima de "parcelas", o aluno paga a taxa do Asaas. Vazio = igual a parcelas.';
+
+-- Parcelas dos cursos com matrícula aberta, para o site (academy_cursos_site
+-- devolve um tipo fixo; mudar exigiria apagar e recriar a função).
+create or replace function public.academy_cursos_cartao()
+returns table (id uuid, parcelas smallint, parcelas_max smallint)
+language sql stable security definer set search_path = ''
+as $$
+  select c.id, c.parcelas, c.parcelas_max
+    from public.academy_cursos c
+   where c.matricula_aberta and c.valor is not null and c.link_pagamento is not null;
+$$;
+revoke all on function public.academy_cursos_cartao() from public;
+grant execute on function public.academy_cursos_cartao() to anon, authenticated;

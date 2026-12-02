@@ -19,6 +19,7 @@ onBeforeUnmount(() => clearTimeout(espera))
 watch(aberto, () => { copiado.value = null })
 
 const linkMatricula = computed(() => (props.curso && import.meta.client ? linkDaMatricula(props.curso) : ''))
+const parcelamento = computed(() => (props.curso ? textoParcelas({ parcelas: props.curso.parcelas, parcelasMax: props.curso.parcelas_max }) : ''))
 </script>
 
 <template>
@@ -49,7 +50,7 @@ const linkMatricula = computed(() => (props.curso && import.meta.client ? linkDa
         </div>
         <div class="text-right">
           <p class="text-2xl font-medium tracking-tight tabular-nums">{{ props.curso.valor === null ? 'Sem valor' : formatarMoeda(props.curso.valor) }}</p>
-          <p v-if="props.curso.parcelas && props.curso.parcelas > 1" class="text-xs text-muted-foreground">até {{ props.curso.parcelas }}x sem juros no cartão</p>
+          <p v-if="parcelamento" class="text-xs text-muted-foreground">até {{ parcelamento }} no cartão</p>
         </div>
       </div>
 
@@ -74,7 +75,7 @@ const linkMatricula = computed(() => (props.curso && import.meta.client ? linkDa
           <h3 class="text-xs text-muted-foreground">Pagamento</h3>
           <dl class="mt-3 space-y-3">
             <div>
-              <dt class="text-[11px] text-muted-foreground">Link (InfinitePay)</dt>
+              <dt class="text-[11px] text-muted-foreground">Link reserva (InfinitePay)</dt>
               <dd v-if="props.curso.link_pagamento" class="flex items-center gap-1.5">
                 <span class="min-w-0 flex-1 truncate" :title="props.curso.link_pagamento">{{ props.curso.link_pagamento }}</span>
                 <button

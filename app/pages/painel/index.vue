@@ -131,13 +131,15 @@ onMounted(() => {
         <p class="mt-1 text-sm text-muted-foreground">Como estão as inscrições {{ descricaoPeriodo }}.</p>
       </div>
       <div class="flex items-center gap-2">
-        <div class="flex rounded-xl bg-muted p-[3px]" role="group" aria-label="Período">
+        <div class="flex rounded-xl border border-border bg-card/80 p-1 shadow-sm backdrop-blur" role="group" aria-label="Período">
           <button
             v-for="p in PERIODOS"
             :key="p.valor"
             type="button"
-            class="h-8 rounded-lg px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-            :class="periodo === p.valor ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
+            class="h-8 rounded-lg px-3 text-sm font-normal transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+            :class="periodo === p.valor
+              ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-[0_6px_14px_-8px_rgb(124_58_237/0.9)]'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
             :aria-pressed="periodo === p.valor"
             @click="periodo = p.valor"
           >
@@ -146,7 +148,7 @@ onMounted(() => {
         </div>
         <button
           type="button"
-          class="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
+          class="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-card/80 text-muted-foreground shadow-sm backdrop-blur transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
           :disabled="atualizando"
           aria-label="Atualizar números"
           title="Atualizar números"
@@ -162,6 +164,7 @@ onMounted(() => {
       <PainelKpi
         rotulo="Inscritos"
         icone="fa-user-check"
+        tom="violeta"
         :valor="String(m?.inscricoes ?? 0)"
         :detalhe="detalheInscritos"
         :atual="m?.inscricoes"
@@ -176,6 +179,7 @@ onMounted(() => {
       <PainelKpi
         rotulo="Abriram o link"
         icone="fa-eye"
+        tom="azul"
         :valor="String(m?.visitantes ?? 0)"
         detalhe="pessoas diferentes"
         :atual="m?.visitantes"
@@ -189,6 +193,7 @@ onMounted(() => {
       <PainelKpi
         rotulo="Abriram e não se inscreveram"
         icone="fa-person-walking-arrow-right"
+        tom="rosa"
         :valor="String(m?.sem_inscricao ?? 0)"
         :detalhe="m && m.visitantes ? `${pct(m.sem_inscricao, m.visitantes)}% de quem abriu` : null"
         :atual="m?.sem_inscricao"
@@ -203,6 +208,7 @@ onMounted(() => {
       <PainelKpi
         rotulo="Conversão"
         icone="fa-percent"
+        tom="indigo"
         :valor="conversao === null ? '—' : `${conversao}%`"
         :detalhe="m ? `${m.enviaram} de ${m.visitantes} se inscreveram` : null"
         :atual="conversao"
@@ -216,6 +222,7 @@ onMounted(() => {
       <PainelKpi
         rotulo="Falta pagar"
         icone="fa-hourglass-half"
+        tom="ambar"
         :valor="String(m?.pendentes_total ?? 0)"
         :detalhe="m ? `${formatarMoeda(m.pendentes_valor)} no total` : null"
         :carregando="carregando"
@@ -227,6 +234,7 @@ onMounted(() => {
       <PainelKpi
         rotulo="Pagamentos confirmados"
         icone="fa-circle-check"
+        tom="esmeralda"
         :valor="String(m?.confirmados ?? 0)"
         :detalhe="m ? formatarMoeda(m.confirmados_valor) : null"
         :atual="m?.confirmados"
@@ -264,12 +272,14 @@ onMounted(() => {
         </template>
       </PainelCartao>
 
-      <PainelCartao class="lg:col-span-7" titulo="Por dia" subtitulo="Passe o mouse ou toque numa barra" icone="fa-solid fa-chart-column">
-        <div v-if="carregando" class="h-40 rounded-lg bg-muted motion-safe:animate-pulse" />
+      <PainelCartao class="lg:col-span-7" titulo="Por dia" subtitulo="Passe o mouse ou toque no gráfico" icone="fa-solid fa-chart-area">
+        <div v-if="carregando" class="grid gap-6 sm:grid-cols-2">
+          <div v-for="n in 2" :key="n" class="h-[14rem] rounded-xl bg-muted motion-safe:animate-pulse" />
+        </div>
         <p v-else-if="erro" class="py-6 text-center text-sm text-muted-foreground">Não carregou. Use o botão de atualizar no topo.</p>
         <div v-else class="grid gap-6 sm:grid-cols-2">
-          <PainelGraficoDias titulo="Abriram o link" :dias="visitantesPorDia" :unidade="['pessoa', 'pessoas']" />
-          <PainelGraficoDias titulo="Inscrições" :dias="inscricoesPorDia" :unidade="['inscrição', 'inscrições']" />
+          <PainelGraficoDias titulo="Abriram o link" :dias="visitantesPorDia" :unidade="['pessoa', 'pessoas']" cor="violeta" />
+          <PainelGraficoDias titulo="Inscrições" :dias="inscricoesPorDia" :unidade="['inscrição', 'inscrições']" cor="rosa" />
         </div>
       </PainelCartao>
     </div>
@@ -280,6 +290,7 @@ onMounted(() => {
         <PainelKpi
           rotulo="Vendido"
           icone="fa-sack-dollar"
+          tom="violeta"
           :valor="formatarMoeda(m?.vendas_confirmado ?? 0)"
           :detalhe="detalheVendido"
           :atual="m?.vendas_confirmado"
@@ -294,6 +305,7 @@ onMounted(() => {
         <PainelKpi
           rotulo="A receber"
           icone="fa-clock"
+          tom="ambar"
           :valor="formatarMoeda(m?.vendas_aguardando ?? 0)"
           :detalhe="detalheReceber"
           :carregando="carregando"
@@ -304,10 +316,10 @@ onMounted(() => {
         />
       </section>
 
-      <PainelCartao class="xl:col-span-8" titulo="Vendas por dia" subtitulo="Matrículas em R$. Passe o mouse ou toque numa barra" icone="fa-solid fa-chart-column">
-        <div v-if="carregando" class="h-40 rounded-lg bg-muted motion-safe:animate-pulse" />
+      <PainelCartao class="xl:col-span-8" titulo="Vendas por dia" subtitulo="Matrículas em R$. Passe o mouse ou toque no gráfico" icone="fa-solid fa-chart-area">
+        <div v-if="carregando" class="h-[15rem] rounded-xl bg-muted motion-safe:animate-pulse" />
         <p v-else-if="erro" class="py-6 text-center text-sm text-muted-foreground">Não carregou. Use o botão de atualizar no topo.</p>
-        <PainelGraficoVendas v-else :dias="vendasPorDia" />
+        <PainelGraficoVendas v-else :dias="vendasPorDia" data-grafico="vendas" />
       </PainelCartao>
     </div>
 
@@ -332,13 +344,16 @@ onMounted(() => {
           <i class="fa-solid fa-circle-check mr-1 text-green-600 dark:text-green-400" aria-hidden="true" />
           Ninguém aguardando pagamento.
         </p>
-        <ul v-else class="divide-y divide-border">
-          <li v-for="p in pendentes" :key="p.id" class="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-            <NuxtLink :to="`/painel/inscricao/${p.id}`" class="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
-              <p class="truncate text-sm font-medium hover:text-violet-700 dark:hover:text-violet-300">{{ p.nome }}</p>
-              <p class="truncate text-xs text-muted-foreground">
-                {{ p.curso_nome }}<template v-if="p.valor !== null"> · {{ formatarMoeda(p.valor) }}</template> · {{ formatarDataHora(p.criada_em) }}
-              </p>
+        <ul v-else class="-mx-2 space-y-0.5">
+          <li v-for="p in pendentes" :key="p.id" class="flex items-center gap-3 rounded-xl px-2 py-2 transition-colors hover:bg-muted/60">
+            <NuxtLink :to="`/painel/inscricao/${p.id}`" class="group flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+              <PainelAvatar :nome="p.nome" />
+              <span class="min-w-0">
+                <span class="block truncate text-sm font-medium group-hover:text-violet-700 dark:group-hover:text-violet-300">{{ p.nome }}</span>
+                <span class="block truncate text-xs text-muted-foreground">
+                  {{ p.curso_nome }}<template v-if="p.valor !== null"> · {{ formatarMoeda(p.valor) }}</template> · {{ formatarDataHora(p.criada_em) }}
+                </span>
+              </span>
             </NuxtLink>
             <PainelBotaoWhatsApp :numero="p.whatsapp" :nome="p.nome" />
           </li>
@@ -364,8 +379,8 @@ onMounted(() => {
                   <span class="text-xs text-muted-foreground">· {{ o.inscritos }} {{ o.inscritos === 1 ? 'inscrito' : 'inscritos' }}</span>
                 </span>
               </div>
-              <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-                <div class="h-full rounded-full bg-violet-600 dark:bg-violet-500" :style="{ width: `${(o.visitantes / maiorOrigem) * 100}%` }" />
+              <div class="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                <div class="h-full rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-500 dark:from-violet-500 dark:to-fuchsia-400" :style="{ width: `${(o.visitantes / maiorOrigem) * 100}%` }" />
               </div>
             </li>
           </ul>
@@ -394,13 +409,16 @@ onMounted(() => {
           <button type="button" class="underline" @click="carregarListas">Tentar de novo</button>
         </p>
         <p v-else-if="!recentes.length" class="py-6 text-center text-sm text-muted-foreground">Nenhuma inscrição ainda.</p>
-        <ul v-else class="divide-y divide-border">
-          <li v-for="r in recentes" :key="r.id" class="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-            <NuxtLink :to="`/painel/inscricao/${r.id}`" class="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
-              <p class="truncate text-sm font-medium hover:text-violet-700 dark:hover:text-violet-300">{{ r.nome }}</p>
-              <p class="truncate text-xs text-muted-foreground">
-                {{ r.curso_nome || r.curso_sugerido }} · {{ TIPOS[r.tipo] }} · {{ formatarDataHora(r.criada_em) }}
-              </p>
+        <ul v-else class="-mx-2 space-y-0.5">
+          <li v-for="r in recentes" :key="r.id" class="flex items-center gap-3 rounded-xl px-2 py-2 transition-colors hover:bg-muted/60">
+            <NuxtLink :to="`/painel/inscricao/${r.id}`" class="group flex min-w-0 flex-1 items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+              <PainelAvatar :nome="r.nome" />
+              <span class="min-w-0">
+                <span class="block truncate text-sm font-medium group-hover:text-violet-700 dark:group-hover:text-violet-300">{{ r.nome }}</span>
+                <span class="block truncate text-xs text-muted-foreground">
+                  {{ r.curso_nome || r.curso_sugerido }} · {{ TIPOS[r.tipo] }} · {{ formatarDataHora(r.criada_em) }}
+                </span>
+              </span>
             </NuxtLink>
             <InscricaoStatusEtiqueta :status="r.status" class="hidden sm:inline-flex" />
             <PainelBotaoWhatsApp :numero="r.whatsapp" :nome="r.nome" />
@@ -424,8 +442,8 @@ onMounted(() => {
                   <span v-if="c.confirmados" class="text-xs text-muted-foreground">· {{ c.confirmados }} {{ c.confirmados === 1 ? 'pago' : 'pagos' }}</span>
                 </span>
               </div>
-              <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-                <div class="h-full rounded-full bg-violet-600 dark:bg-violet-500" :style="{ width: `${(c.inscricoes / maiorCurso) * 100}%` }" />
+              <div class="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                <div class="h-full rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-500 dark:from-violet-500 dark:to-fuchsia-400" :style="{ width: `${(c.inscricoes / maiorCurso) * 100}%` }" />
               </div>
             </li>
           </ul>

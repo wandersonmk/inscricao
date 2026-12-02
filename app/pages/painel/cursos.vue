@@ -166,7 +166,9 @@ const BOTAO_ICONE = 'flex h-8 w-8 items-center justify-center rounded-lg text-mu
           <!-- Valor e turma -->
           <div class="mt-3 flex items-baseline gap-2">
             <p class="text-lg font-medium tracking-tight tabular-nums">{{ curso.valor === null ? 'Sem valor' : formatarMoeda(curso.valor) }}</p>
-            <p v-if="curso.parcelas && curso.parcelas > 1" class="text-xs text-muted-foreground">até {{ curso.parcelas }}x</p>
+            <p v-if="textoParcelas({ parcelas: curso.parcelas, parcelasMax: curso.parcelas_max })" class="text-xs text-muted-foreground">
+              até {{ textoParcelas({ parcelas: curso.parcelas, parcelasMax: curso.parcelas_max }) }}
+            </p>
           </div>
           <p class="mt-1 truncate text-xs text-muted-foreground" :title="resumoDaTurma(curso)">
             <i class="fa-regular fa-calendar mr-1.5" aria-hidden="true" />{{ resumoDaTurma(curso) || 'Sem detalhes da turma' }}

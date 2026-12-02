@@ -51,8 +51,8 @@ const detalhes = computed(() => {
         <div class="flex items-center justify-between gap-3 border-t border-dashed border-slate-200 pt-3.5">
           <div v-if="props.curso.valor !== null" class="min-w-0">
             <p class="text-lg font-medium leading-tight tracking-[-0.01em] text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</p>
-            <p v-if="props.curso.parcelas && props.curso.parcelas > 1" class="text-[11px] text-slate-500">
-              até <span :class="props.tom.texto">{{ props.curso.parcelas }}x sem juros</span>
+            <p v-if="textoParcelas(props.curso)" class="text-[11px] text-slate-500">
+              até <span :class="props.tom.texto">{{ textoParcelas(props.curso) }}</span>
             </p>
           </div>
           <NuxtLink

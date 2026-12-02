@@ -49,8 +49,8 @@ const tom = computed(() => props.tom ?? TONS_TURMA[0]!)
           <div v-if="props.curso.valor !== null">
             <p class="text-xs text-slate-500">Investimento</p>
             <p class="mt-1 text-[2.4rem] font-medium leading-none tracking-[-0.03em] text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</p>
-            <p v-if="props.curso.parcelas && props.curso.parcelas > 1" class="mt-2 text-sm text-slate-600">
-              ou em até <span class="font-medium" :class="tom.texto">{{ props.curso.parcelas }}x sem juros</span> no cartão
+            <p v-if="textoParcelas(props.curso)" class="mt-2 text-sm text-slate-600">
+              ou em até <span class="font-medium" :class="tom.texto">{{ textoParcelas(props.curso) }}</span> no cartão
             </p>
           </div>
           <AppPagamentos />
@@ -62,7 +62,7 @@ const tom = computed(() => props.tom ?? TONS_TURMA[0]!)
         </NuxtLink>
         <p class="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate-500">
           <i class="fa-solid fa-lock text-[10px]" aria-hidden="true" />
-          Pagamento processado pela InfinitePay
+          Pagamento seguro pelo Asaas
         </p>
       </div>
     </div>

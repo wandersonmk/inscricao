@@ -279,7 +279,7 @@ const botao = computed(() => {
                       </span>
                       <span v-if="matricula" class="shrink-0 text-right">
                         <span class="block text-lg font-medium tracking-tight text-slate-950 tabular-nums">{{ formatarMoeda(curso.valor) }}</span>
-                        <span v-if="curso.parcelas && curso.parcelas > 1" class="block text-xs text-violet-700">até {{ curso.parcelas }}x sem juros</span>
+                        <span v-if="textoParcelas(curso)" class="block text-xs text-violet-700">até {{ textoParcelas(curso) }}</span>
                       </span>
                     </button>
 

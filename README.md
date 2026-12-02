@@ -47,32 +47,45 @@ select id, 'Nome da pessoa' from auth.users where email = 'email@da.pessoa';
 
 Para tirar o acesso, apague a linha dela em `academy_equipe`.
 
-## Pix pela Woovi
+## Pagamento pelo Asaas (Pix e cartão)
 
-Com a Woovi ligada, a matrícula gera um Pix com QR Code e copia e cola no valor do curso. A tela confere o pagamento sozinha a cada poucos segundos. Quando o Pix cai, a matrícula vira "pagamento confirmado" e aparece a tela de parabéns e boas-vindas. O cartão continua pelo link da InfinitePay.
+Depois de salvar a matrícula, a pessoa escolhe entre duas abas:
 
-- **Variáveis (só no servidor, também na Vercel):**
-  - `NUXT_WOOVI_APP_ID`: AppID criado no painel da Woovi, em API/Plugins → Nova API/Plugin, tipo "API".
-  - `NUXT_WOOVI_API_URL`: `https://api.woovi.com`. Para testes, use `https://api.woovi-sandbox.com` com um AppID do ambiente de testes.
+- **Pix:** QR Code e copia e cola no valor do curso.
+- **Cartão:** escolhe as parcelas sem juros (até o máximo do curso) e digita o cartão na fatura segura do Asaas, em outra aba. Os dados do cartão não passam pelo site.
+
+A tela confere o pagamento sozinha a cada poucos segundos e também quando a pessoa volta para a aba. Quando cai, a matrícula vira "pagamento confirmado", com a forma (Pix ou cartão) e o id da cobrança no Asaas, e aparece a tela de parabéns e boas-vindas. As outras cobranças pendentes daquela matrícula são removidas, para ninguém pagar duas vezes.
+
+- **Variáveis (só no servidor; na Vercel já estão cadastradas):**
+  - `NUXT_ASAAS_API_KEY`: chave da API do Asaas. No computador fica a de testes (sandbox, `$aact_hmlg_...`). Na Vercel, a produção usa a chave real e as prévias usam a sandbox.
+  - `NUXT_ASAAS_API_URL`: `https://api.asaas.com/v3` (produção) ou `https://api-sandbox.asaas.com/v3` (testes).
+  - `NUXT_ASAAS_WEBHOOK_TOKEN`: o mesmo token cadastrado no webhook do Asaas.
   - `NUXT_ACADEMY_SEGREDO`: segredo que libera a confirmação no banco. O banco guarda só o hash, em `academy_segredos`.
-- **Sem AppID:** o site segue como antes, com o link da InfinitePay e a chave Pix do curso. O mesmo acontece se a Woovi falhar na hora de gerar o Pix.
-- **Webhook:** cadastre `https://SEU-DOMINIO/api/woovi/webhook` na Woovi com o evento `OPENPIX:CHARGE_COMPLETED`. Ele confirma a matrícula mesmo se a pessoa fechar a tela antes do Pix cair. O servidor nunca confia no corpo do aviso: sempre consulta a cobrança na Woovi antes de confirmar.
-- A cobrança usa o id da matrícula como `correlationID`, então dá para achar a matrícula no painel da Woovi pelo mesmo id. No painel do site, a confirmação aparece como "automático, Pix".
+- **Sem chave ou sem segredo:** o site segue como antes, com o link de pagamento e a chave Pix do curso. O mesmo acontece se o Asaas falhar na hora da matrícula.
+- **Webhook:** no Asaas, em Integrações → Webhooks, cadastre:
+  - URL: `https://painel.agzapacademy.com.br/api/asaas/webhook`;
+  - token de autenticação: o valor de `NUXT_ASAAS_WEBHOOK_TOKEN`;
+  - eventos: "Cobrança confirmada" (`PAYMENT_CONFIRMED`) e "Cobrança recebida" (`PAYMENT_RECEIVED`).
+
+  O webhook confirma a matrícula mesmo se a pessoa fechar a tela. O servidor nunca confia no corpo do aviso: sempre consulta a cobrança no Asaas antes de confirmar.
+- **Clientes no Asaas:** criados com `externalReference` = `agzap-academy` e as notificações desligadas (o Asaas cobra por SMS e WhatsApp). Cada cobrança leva o id da matrícula em `externalReference`, então dá para achar a matrícula no Asaas pelo mesmo id.
+- **Pagamento presencial:** na ficha da inscrição, "Aprovar pagamento" pergunta como foi pago (dinheiro, maquininha, Pix ou outro), com observação opcional.
+- **Testar no computador:** com a chave sandbox, a cobrança é de mentira. Para simular o pagamento: Pix com `POST /v3/sandbox/payment/{id}/confirm`; cartão com o cartão de teste 4539 6560 4839 2220 (qualquer validade futura e CCV).
 
 ## Estrutura
 
 ```
 app/
   pages/         index, pre-matricula, matricula, painel/(login, index = dashboard, inscricoes, cursos, inscricao/[id])
-  components/    App* (botão, campo, seleção, modal, logo, selo, pagamentos, cabeçalho, rodapé), inscricao/* (Assistente = inscrição em etapas, CursoCartao, CursoDetalhes, TurmaDestaque = um cartão por curso no topo quando há várias turmas, Resumo, ProximosPassos, Confirmacao, PagamentoPix = chave do curso, PixWoovi = QR Code que confirma sozinho, BoasVindas = parabéns depois do Pix), painel/* (Kpi, Cartao, Funil, GraficoDias, BotaoWhatsApp, TemaBotao...)
-  composables/   useCursosPublicos (lista do site, uma busca só), useInscricao (envio), useBuscaCep (ViaCEP), useSupabase, useEquipe, useMetricas e useTemaPainel (painel)
+  components/    App* (botão, campo, seleção, modal, logo, selo, pagamentos, cabeçalho, rodapé), inscricao/* (Assistente = inscrição em etapas, CursoCartao, CursoDetalhes, TurmaDestaque = um cartão por curso no topo quando há várias turmas, Resumo, ProximosPassos, Confirmacao, PagamentoPix = chave do curso, PixAsaas = QR Code do Pix, CartaoAsaas = parcelas e fatura do cartão, BoasVindas = parabéns depois do pagamento), painel/* (Kpi, Cartao, Funil, GraficoDias, BotaoWhatsApp, TemaBotao...)
+  composables/   useCursosPublicos (lista do site, uma busca só), useInscricao (envio), useConferirPagamento (confere o Asaas sozinho), useBuscaCep (ViaCEP), useSupabase, useEquipe, useMetricas e useTemaPainel (painel)
   layouts/       default (público) e painel (menu lateral)
   middleware/    equipe (protege o painel)
   plugins/       eventos.client (conta as visitas das páginas públicas)
   utils/         formatos (telefone, CPF, CEP, dinheiro, data, link do WhatsApp), eventos (visitante e origem)
   constants/     nome do app e endereço, tipos e status, turmas (cor de cada turma no site)
-server/api/      cursos.get, inscricoes.post, eventos.post (falam com o banco pelas funções públicas), pagamentos/[id].get e woovi/webhook.post (Pix da Woovi)
-server/utils/    supabase (funções do banco) e woovi (cobrança Pix)
+server/api/      cursos.get, inscricoes.post, eventos.post (falam com o banco pelas funções públicas), pagamentos/[id].get (confere), pagamentos/[id]/cartao.post (abre a fatura) e asaas/webhook.post
+server/utils/    supabase (funções do banco) e asaas (clientes, cobranças, confirmação)
 shared/          tipos e validação usados pela tela e pelo servidor
 supabase/        SQL das tabelas, funções e regras de acesso
 ```

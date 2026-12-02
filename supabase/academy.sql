@@ -893,3 +893,98 @@ end;
 $$;
 revoke all on function public.academy_confirmar_pix(jsonb) from public;
 grant execute on function public.academy_confirmar_pix(jsonb) to anon, authenticated;
+
+-- 16 · Pagamento pelo Asaas e aprovação presencial ------------------------
+-- (migrações academy_20_pagamento_meio, academy_21_gatilho_pagamento_meio e
+-- academy_22_confirmar_pagamento). Substitui a confirmação da Woovi:
+-- academy_confirmar_pix ficou sem uso (não foi apagada).
+-- O servidor do site consulta a cobrança no próprio Asaas e, se estiver paga
+-- (CONFIRMED ou RECEIVED), confirma por academy_confirmar_pagamento com o
+-- segredo do servidor, a forma (pix ou cartao) e o id da cobrança/parcelamento.
+-- A equipe aprova pagamento presencial pelo painel: grava status, forma
+-- (dinheiro, cartao, pix ou outro) e uma observação.
+alter table public.academy_inscricoes
+  add column if not exists pagamento_meio text check (pagamento_meio in ('pix', 'cartao', 'dinheiro', 'outro')),
+  add column if not exists pagamento_ref text check (char_length(pagamento_ref) <= 100),
+  add column if not exists pagamento_obs text check (char_length(pagamento_obs) <= 200);
+
+comment on column public.academy_inscricoes.pagamento_meio is 'Como foi pago: pix, cartao, dinheiro ou outro. Automático (Asaas) quando pagamento_confirmado_por é nulo.';
+comment on column public.academy_inscricoes.pagamento_ref is 'Id da cobrança (ou do parcelamento) no Asaas. Só a confirmação automática grava.';
+comment on column public.academy_inscricoes.pagamento_obs is 'Observação da equipe ao aprovar um pagamento presencial.';
+
+grant update (pagamento_meio, pagamento_obs) on public.academy_inscricoes to authenticated;
+
+-- Gatilho (substitui o da seção 05): limpa forma, referência e observação ao
+-- sair de "pagamento confirmado"; aprovado pela equipe não guarda referência.
+create or replace function public.academy_inscricao_antes_de_atualizar()
+returns trigger language plpgsql set search_path = ''
+as $$
+begin
+  new.atualizada_em := now();
+  if new.status = 'pagamento_confirmado' and old.status is distinct from 'pagamento_confirmado' then
+    new.pagamento_confirmado_em := now();
+    new.pagamento_confirmado_por := auth.uid();
+    -- Aprovado pela equipe: a referência é só da cobrança online (Asaas).
+    if auth.uid() is not null then
+      new.pagamento_ref := null;
+    end if;
+  elsif new.status <> 'pagamento_confirmado' then
+    new.pagamento_confirmado_em := null;
+    new.pagamento_confirmado_por := null;
+    new.pagamento_meio := null;
+    new.pagamento_ref := null;
+    new.pagamento_obs := null;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.academy_inscricao_antes_de_atualizar() from public, anon, authenticated;
+
+create or replace function public.academy_confirmar_pagamento(dados jsonb)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_hash text;
+  v_id uuid;
+  v_centavos bigint;
+  v_meio text := dados->>'meio';
+  v_ref text := nullif(left(coalesce(dados->>'ref', ''), 100), '');
+  v_inscricao public.academy_inscricoes;
+begin
+  select s.hash into v_hash from public.academy_segredos s where s.nome = 'servidor';
+  if v_hash is null or coalesce(dados->>'segredo', '') = ''
+     or encode(sha256(convert_to(dados->>'segredo', 'UTF8')), 'hex') <> v_hash then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+
+  if v_meio is null or v_meio not in ('pix', 'cartao') then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+  begin
+    v_id := (dados->>'inscricao')::uuid;
+    v_centavos := (dados->>'valor_centavos')::bigint;
+  exception when invalid_text_representation or numeric_value_out_of_range then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end;
+
+  select * into v_inscricao from public.academy_inscricoes i where i.id = v_id for update;
+  if not found or v_inscricao.tipo <> 'matricula' then
+    raise exception 'inscricao_nao_encontrada' using errcode = 'P0002';
+  end if;
+  if v_inscricao.status = 'pagamento_confirmado' then
+    return jsonb_build_object('status', v_inscricao.status, 'ja_estava', true);
+  end if;
+  if v_centavos is null or v_inscricao.valor is null or v_centavos <> round(v_inscricao.valor * 100) then
+    raise exception 'valor_divergente' using errcode = '22023';
+  end if;
+
+  -- O gatilho grava pagamento_confirmado_em; confirmado_por fica vazio (automático).
+  update public.academy_inscricoes
+     set status = 'pagamento_confirmado', pagamento_meio = v_meio, pagamento_ref = v_ref, pagamento_obs = null
+   where id = v_id
+  returning * into v_inscricao;
+  return jsonb_build_object('status', v_inscricao.status, 'ja_estava', false);
+end;
+$$;
+revoke all on function public.academy_confirmar_pagamento(jsonb) from public;
+grant execute on function public.academy_confirmar_pagamento(jsonb) to anon, authenticated;

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // Tela depois de salvar (<InscricaoConfirmacao />), no formato de recibo.
 // Pré-matrícula: encerra aqui. Matrícula: mostra curso, valor e o pagamento.
-// Com o Pix da Woovi, a tela confere sozinha e, quando o Pix cai, troca para
-// a de parabéns e boas-vindas (<InscricaoBoasVindas />).
+// Com o Asaas (Pix e cartão), a tela confere sozinha e, quando o pagamento
+// cai, troca para a de parabéns e boas-vindas (<InscricaoBoasVindas />).
 const props = defineProps<{
   resultado: ResultadoEnvio
   /** Parcelas sem juros do curso escolhido (vem da página). */
@@ -13,12 +13,23 @@ const props = defineProps<{
 
 const matricula = computed(() => props.resultado.tipo === 'matricula')
 const pago = ref(props.resultado.status === 'pagamento_confirmado')
+const meioPago = ref<MeioPagamento | null>(null)
+const parcelasPagas = ref<number | null>(null)
 
-function aoPagar() {
+/** Pagamento online pelo Asaas (Pix e/ou cartão). Sem ele, vale o link e a chave do curso. */
+const online = matricula.value && !pago.value && (props.resultado.pix !== null || props.resultado.cartao !== null)
+const aba = ref<'pix' | 'cartao'>(props.resultado.pix ? 'pix' : 'cartao')
+const duasFormas = props.resultado.pix !== null && props.resultado.cartao !== null
+
+function aoPagar(situacao: SituacaoPagamento) {
+  meioPago.value = situacao.meio
+  parcelasPagas.value = situacao.parcelas
   pago.value = true
   const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   window.scrollTo({ top: 0, behavior: suave ? 'smooth' : 'auto' })
 }
+
+const conferir = online ? useConferirPagamento(props.resultado.id, aoPagar) : null
 
 // Confete: pedacinhos que saem do ícone e caem (só com animação ligada).
 const CORES = ['#7c3aed', '#c026d3', '#a78bfa', '#f472b6', '#38bdf8', '#34d399']
@@ -50,6 +61,8 @@ const etapas = [
     :valor="props.resultado.valor"
     :curso="props.curso"
     :whatsapp="props.resultado.whatsappComprovante"
+    :meio="meioPago"
+    :parcelas="parcelasPagas"
   />
   <div v-else class="cartao cartao-site relative overflow-hidden">
     <div class="px-6 pb-8 pt-10 text-center sm:px-10">
@@ -81,8 +94,8 @@ const etapas = [
       <p class="mx-auto mt-2 max-w-md text-slate-600">
         {{ !matricula
           ? 'Obrigado pelo interesse. A nossa equipe vai falar com você pelo WhatsApp.'
-          : props.resultado.pix
-            ? 'Pague com Pix e sua matrícula é confirmada na hora.'
+          : online
+            ? 'Pague com Pix ou cartão e sua matrícula é confirmada na hora.'
             : 'Falta o pagamento para confirmar sua matrícula.' }}
       </p>
 
@@ -134,35 +147,69 @@ const etapas = [
         </template>
       </dl>
 
-      <!-- Pix pela Woovi: QR Code + copia e cola, confirma sozinho. Cartão pela InfinitePay. -->
-      <template v-if="matricula && props.resultado.pix">
-        <InscricaoPixWoovi
-          class="mt-6"
-          :inscricao-id="props.resultado.id"
-          :pix="props.resultado.pix"
-          :valor="props.resultado.valor"
-          @pago="aoPagar"
-        />
-        <template v-if="props.resultado.linkPagamento">
-          <div class="my-6 flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
-            <span class="h-px flex-1 bg-slate-200" />
-            ou pague no cartão de crédito
-            <span class="h-px flex-1 bg-slate-200" />
-          </div>
-          <a
-            :href="props.resultado.linkPagamento"
-            target="_blank"
-            rel="noopener"
-            class="inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-white px-4 text-[15px] text-slate-800 ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-slate-50"
+      <!-- Asaas: Pix (QR Code + copia e cola) ou cartão (fatura segura). Confirma sozinho. -->
+      <div v-if="online" class="mt-6">
+        <div
+          v-if="duasFormas"
+          role="tablist"
+          aria-label="Forma de pagamento"
+          class="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 ring-1 ring-inset ring-slate-900/5"
+        >
+          <button
+            id="aba-pix"
+            type="button"
+            role="tab"
+            aria-controls="painel-pagamento"
+            :aria-selected="aba === 'pix'"
+            class="flex h-11 items-center justify-center gap-2 rounded-lg text-sm transition-colors"
+            :class="aba === 'pix' ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgb(15_23_42/0.08),0_4px_12px_-4px_rgb(15_23_42/0.12)]' : 'text-slate-600 hover:text-slate-900'"
+            @click="aba = 'pix'"
           >
-            <i class="fa-regular fa-credit-card text-sm text-slate-500" aria-hidden="true" />
-            Pagar no cartão<template v-if="props.parcelas && props.parcelas > 1"> em até {{ props.parcelas }}x sem juros</template>
-          </a>
-          <p class="mt-2.5 text-center text-xs leading-relaxed text-slate-500">
-            O cartão abre em outra aba, no link seguro da InfinitePay. Depois de pagar, a equipe confere e confirma sua matrícula.
-          </p>
-        </template>
-      </template>
+            <i class="fa-brands fa-pix text-teal-500" aria-hidden="true" />
+            Pix
+          </button>
+          <button
+            id="aba-cartao"
+            type="button"
+            role="tab"
+            aria-controls="painel-pagamento"
+            :aria-selected="aba === 'cartao'"
+            class="flex h-11 items-center justify-center gap-2 rounded-lg text-sm transition-colors"
+            :class="aba === 'cartao' ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgb(15_23_42/0.08),0_4px_12px_-4px_rgb(15_23_42/0.12)]' : 'text-slate-600 hover:text-slate-900'"
+            @click="aba = 'cartao'"
+          >
+            <i class="fa-regular fa-credit-card text-slate-500" aria-hidden="true" />
+            Cartão<span v-if="props.resultado.cartao && props.resultado.cartao.parcelasMax > 1" class="hidden text-slate-500 min-[380px]:inline"> até {{ props.resultado.cartao.parcelasMax }}x</span>
+          </button>
+        </div>
+
+        <div
+          id="painel-pagamento"
+          :role="duasFormas ? 'tabpanel' : undefined"
+          :aria-labelledby="duasFormas ? (aba === 'pix' ? 'aba-pix' : 'aba-cartao') : undefined"
+          class="rounded-xl bg-white p-4 text-left ring-1 ring-inset ring-slate-900/10 sm:p-6"
+          :class="duasFormas ? 'mt-3' : ''"
+        >
+          <InscricaoPixAsaas
+            v-if="props.resultado.pix"
+            v-show="aba === 'pix'"
+            :pix="props.resultado.pix"
+            :valor="props.resultado.valor"
+          />
+          <InscricaoCartaoAsaas
+            v-if="props.resultado.cartao"
+            v-show="aba === 'cartao'"
+            :inscricao-id="props.resultado.id"
+            :cartao="props.resultado.cartao"
+            :valor="props.resultado.valor"
+            @pago="(s) => conferir ? conferir.avisarPago(s) : aoPagar(s)"
+          />
+        </div>
+        <p class="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate-500">
+          <i class="fa-solid fa-shield-halved text-[11px] text-slate-400" aria-hidden="true" />
+          Pagamento processado com segurança pelo Asaas.
+        </p>
+      </div>
 
       <template v-else-if="matricula">
         <a

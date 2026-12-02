@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { APP } from '~/constants/app'
 
-// Parabéns e boas-vindas quando o Pix da matrícula é aprovado
-// (<InscricaoBoasVindas :nome :curso-nome :valor :curso :whatsapp />).
+// Parabéns e boas-vindas quando o pagamento da matrícula é aprovado
+// (<InscricaoBoasVindas :nome :curso-nome :valor :curso :whatsapp :meio :parcelas />).
 // Mostra só fatos: curso, dados da turma cadastrados no painel e o local.
 const props = defineProps<{
   nome: string
@@ -12,9 +12,24 @@ const props = defineProps<{
   curso?: CursoPublico | null
   /** WhatsApp da equipe cadastrado no curso. */
   whatsapp?: string | null
+  /** Como foi pago (Pix ou cartão). */
+  meio?: MeioPagamento | null
+  /** Parcelas no cartão. */
+  parcelas?: number | null
 }>()
 
 const primeiroNome = computed(() => props.nome.trim().split(/\s+/)[0] || props.nome)
+
+const formaPaga = computed(() => {
+  if (props.meio === 'pix') return 'Pix · aprovado'
+  if (props.meio === 'cartao') return props.parcelas && props.parcelas > 1 ? `Cartão em ${props.parcelas}x · aprovado` : 'Cartão · aprovado'
+  return 'Aprovado'
+})
+const dicaComprovante = computed(() => {
+  if (props.meio === 'cartao') return 'A compra aparece na fatura do seu cartão.'
+  if (props.meio === 'pix') return 'O comprovante do Pix fica no app do seu banco.'
+  return 'O comprovante fica no app do seu banco ou na fatura do cartão.'
+})
 
 const enderecoCompleto = `${APP.local.endereco.replace(' · ', ' - ')}, ${APP.local.cidade.replace('/', ' - ')}, ${APP.local.cep}`
 const linkMapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoCompleto)}`
@@ -135,7 +150,7 @@ onMounted(() => titulo.value?.focus({ preventScroll: true }))
       <dl class="space-y-3 text-sm">
         <div class="flex items-center justify-between gap-6">
           <dt class="text-slate-500">Pagamento</dt>
-          <dd class="text-right text-slate-700">Pix · aprovado</dd>
+          <dd class="text-right text-slate-700">{{ formaPaga }}</dd>
         </div>
         <div class="flex items-center justify-between gap-6 border-t border-slate-900/[0.06] pt-3">
           <dt class="text-slate-700">Total pago</dt>
@@ -146,7 +161,7 @@ onMounted(() => titulo.value?.focus({ preventScroll: true }))
       <ul class="mt-6 space-y-2.5 text-sm text-slate-600">
         <li class="flex gap-2.5">
           <i class="fa-solid fa-receipt mt-1 w-4 text-center text-xs text-slate-400" aria-hidden="true" />
-          O comprovante do Pix fica no app do seu banco.
+          {{ dicaComprovante }}
         </li>
         <li class="flex gap-2.5">
           <i class="fa-solid fa-camera mt-1 w-4 text-center text-xs text-slate-400" aria-hidden="true" />

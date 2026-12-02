@@ -76,22 +76,40 @@ export interface ResultadoEnvio {
   /** Nome de quem recebe o Pix (ex.: Agzap Systems). */
   pixTitular: string | null
   whatsappComprovante: string | null
-  /** Cobrança Pix da Woovi (só na matrícula, com a Woovi ligada). Sem ela, vale o link e a chave do curso. */
+  /** Pix do Asaas (só na matrícula, com o Asaas ligado). */
   pix: CobrancaPix | null
+  /** Cartão pelo Asaas (só na matrícula, com o Asaas ligado). Sem Pix e sem cartão, vale o link e a chave do curso. */
+  cartao: OpcaoCartao | null
 }
 
-/** Pix da matrícula gerado pela Woovi: QR Code e copia e cola. */
+/** Pix da matrícula gerado pelo Asaas: QR Code e copia e cola. */
 export interface CobrancaPix {
   /** Código "copia e cola". */
   brCode: string
-  /** Imagem do QR Code (servida pela Woovi). */
+  /** Imagem do QR Code (data:image/png;base64,...). */
   qrCode: string | null
   /** Até quando dá para pagar (ISO). */
   expiraEm: string | null
 }
 
+/** Cartão de crédito da matrícula: a pessoa escolhe as parcelas e paga na página segura do Asaas. */
+export interface OpcaoCartao {
+  /** Máximo de parcelas sem juros (1 = só à vista). */
+  parcelasMax: number
+  /** Assinado pelo servidor: libera criar a cobrança no cartão desta matrícula. */
+  token: string
+}
+
+/** Como a matrícula foi paga. */
+export type MeioPagamento = 'pix' | 'cartao' | 'dinheiro' | 'outro'
+
 /** Resposta do GET /api/pagamentos/[id]. */
-export type StatusPagamentoPix = 'aguardando' | 'pago' | 'expirado'
+export interface SituacaoPagamento {
+  status: 'aguardando' | 'pago'
+  meio: MeioPagamento | null
+  /** Parcelas no cartão (1 = à vista). */
+  parcelas: number | null
+}
 
 /** Linha de public.academy_cursos (painel). */
 export interface Curso {
@@ -140,7 +158,14 @@ export interface Inscricao {
   valor: number | null
   link_pagamento: string | null
   pagamento_confirmado_em: string | null
+  /** Quem confirmou. Vazio com o status confirmado = automático (Asaas). */
   pagamento_confirmado_por: string | null
+  /** Como foi pago (Asaas grava pix/cartao; a equipe escolhe ao aprovar). */
+  pagamento_meio: MeioPagamento | null
+  /** Id da cobrança ou do parcelamento no Asaas (só na confirmação automática). */
+  pagamento_ref: string | null
+  /** Observação da equipe ao aprovar um pagamento presencial. */
+  pagamento_obs: string | null
   criada_em: string
   atualizada_em: string
 }

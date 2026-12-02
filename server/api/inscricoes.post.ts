@@ -28,6 +28,17 @@ interface LinhaResultado {
   whatsapp_comprovante: string | null
 }
 
+/** Parcelas sem juros do curso (as mesmas que o site mostra). Falhou: só à vista. */
+async function parcelasDoCurso(cursoId: string): Promise<number | null> {
+  try {
+    const cursos = await chamarFuncaoSupabase<{ id: string, parcelas: number | null }[]>('academy_cursos_site')
+    return cursos.find(c => c.id === cursoId)?.parcelas ?? null
+  } catch (falha) {
+    console.error('[api/inscricoes] não leu as parcelas do curso:', erroDoSupabase(falha) ?? falha)
+    return null
+  }
+}
+
 export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
   const corpo = await readBody<Partial<EnvioInscricao> | null>(event)
 
@@ -76,21 +87,36 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
       }).catch(falha => console.error('[api/inscricoes] não registrou o envio:', erroDoSupabase(falha) ?? falha))
     }
 
-    // Matrícula com a Woovi ligada: gera o Pix (QR Code + copia e cola). Se a
-    // Woovi falhar, a matrícula já está salva e a tela usa o link e a chave do curso.
+    // Matrícula com o Asaas ligado: gera o Pix (QR Code + copia e cola) e o
+    // passe do cartão. Se o Asaas falhar, a matrícula já está salva e a tela
+    // usa o link e a chave do curso.
     let status = r.status
     let pix: CobrancaPix | null = null
-    if (r.tipo === 'matricula' && r.status === 'aguardando_pagamento' && r.valor !== null && wooviAtivo()) {
+    let cartao: OpcaoCartao | null = null
+    if (r.tipo === 'matricula' && r.status === 'aguardando_pagamento' && r.valor !== null && asaasAtivo()) {
+      const valor = Number(r.valor)
       try {
-        const cobranca = await criarCobrancaPix({
-          inscricaoId: r.id, valor: Number(r.valor), nome: form.nome, cpf: form.cpf, curso: r.curso_nome
-        })
-        if (await confirmarSePago(r.id, cobranca)) status = 'pagamento_confirmado'
-        else if (cobranca.status === 'ACTIVE' && cobranca.brCode) {
-          pix = { brCode: cobranca.brCode, qrCode: cobranca.qrCodeImage ?? null, expiraEm: cobranca.expiresDate ?? null }
+        const [cliente, cobrancas, parcelasCurso] = await Promise.all([
+          garantirCliente(form),
+          listarCobrancas(r.id),
+          parcelasDoCurso(form.cursoId)
+        ])
+        // Mesmo envio repetido depois de pagar: confirma em vez de cobrar de novo.
+        if ((await conferirPagamento(r.id, cobrancas)).status === 'pago') {
+          status = 'pagamento_confirmado'
+        } else {
+          const parcelasMax = limitarParcelas(parcelasCurso, valor)
+          cartao = {
+            parcelasMax,
+            token: assinarCartao({ i: r.id, c: cliente, v: Math.round(valor * 100), p: parcelasMax, n: r.curso_nome })
+          }
+          pix = await obterPix({ inscricaoId: r.id, cliente, valor, curso: r.curso_nome, cobrancas }).catch((falha) => {
+            console.error('[api/inscricoes] o Asaas não gerou o Pix:', erroAsaas(falha))
+            return null
+          })
         }
       } catch (falha) {
-        console.error('[api/inscricoes] a Woovi não gerou o Pix:', (falha as { data?: unknown })?.data ?? falha)
+        console.error('[api/inscricoes] o Asaas não respondeu:', erroAsaas(falha))
       }
     }
 
@@ -106,7 +132,8 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
       chavePix: r.chave_pix ?? null,
       pixTitular: r.pix_titular ?? null,
       whatsappComprovante: r.whatsapp_comprovante ?? null,
-      pix
+      pix,
+      cartao
     }
   } catch (erro) {
     const pg = erroDoSupabase(erro)

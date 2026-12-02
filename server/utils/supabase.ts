@@ -2,8 +2,9 @@
  * Chama uma função do banco (RPC do Supabase) com a chave pública.
  * Visitante só alcança as funções academy_cursos_site (e a antiga
  * academy_cursos_publicos, sem uso), academy_enviar_inscricao,
- * academy_registrar_evento e academy_confirmar_pix (esta só com o segredo do
- * servidor); as tabelas não são lidas por essa chave.
+ * academy_registrar_evento e academy_confirmar_pagamento (esta só com o
+ * segredo do servidor; a antiga academy_confirmar_pix, da Woovi, ficou sem
+ * uso); as tabelas não são lidas por essa chave.
  */
 export async function chamarFuncaoSupabase<T>(nome: string, corpo: Record<string, unknown> = {}): Promise<T> {
   const { supabaseUrl, supabaseKey } = useRuntimeConfig().public

@@ -17,10 +17,12 @@ export default defineNuxtConfig({
   },
   runtimeConfig: {
     // Só no servidor (nunca vão para o navegador). Na Vercel:
-    // NUXT_WOOVI_APP_ID, NUXT_WOOVI_API_URL e NUXT_ACADEMY_SEGREDO.
-    // Sem o AppID, a matrícula segue com o link da InfinitePay e a chave Pix do curso.
-    wooviAppId: '',
-    wooviApiUrl: 'https://api.woovi.com',
+    // NUXT_ASAAS_API_KEY, NUXT_ASAAS_API_URL, NUXT_ASAAS_WEBHOOK_TOKEN e
+    // NUXT_ACADEMY_SEGREDO. Sem a chave (ou sem o segredo), a matrícula segue
+    // com o link de pagamento e a chave Pix do curso.
+    asaasApiKey: '',
+    asaasApiUrl: 'https://api.asaas.com/v3',
+    asaasWebhookToken: '',
     academySegredo: '',
     public: {
       // Supabase do Agzap (tabelas academy_*). A chave publicável é pública

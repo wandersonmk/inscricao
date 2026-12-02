@@ -249,6 +249,7 @@ function removerOpcao(i: number, j: number) {
 }
 
 function resumoCampo(c: CampoFormulario) {
+  if (c.tipo === 'cidade') return c.opcoes?.length ? `Lista com ${c.opcoes.length} cidades` : 'Lista de Salto e região, com busca'
   if (c.opcoes) return `${c.opcoes.filter(o => o.trim()).length} opções`
   if (c.tipo === 'escala') return `de ${c.min ?? 0} a ${c.max ?? 10}`
   return TIPOS_CAMPO[c.tipo].dica
@@ -414,11 +415,22 @@ function resumoCampo(c: CampoFormulario) {
           <AppInput
             v-if="TIPOS_TEXTO.includes(campo.tipo) && campo.tipo !== 'data'"
             class="sm:col-span-2"
-            :label="campo.tipo === 'lista' ? 'Texto antes de escolher (opcional)' : 'Exemplo dentro do campo (opcional)'"
-            :placeholder="campo.tipo === 'lista' ? 'Toque para escolher' : 'Ex.: Salto - SP'"
+            :label="campo.tipo === 'lista'
+              ? 'Texto antes de escolher (opcional)'
+              : campo.tipo === 'cidade' ? 'Exemplo para quem escreve outra cidade (opcional)' : 'Exemplo dentro do campo (opcional)'"
+            :placeholder="campo.tipo === 'lista' ? 'Toque para escolher' : campo.tipo === 'cidade' ? 'Ex.: Campo Grande - MS' : 'Ex.: Salto - SP'"
             :model-value="campo.placeholder ?? ''"
             :maxlength="120"
             @update:model-value="atualizar(i, { placeholder: $event })"
+          />
+
+          <!-- Cidade: a lista em que a pessoa busca -->
+          <PainelFormulariosListaCidades
+            v-if="campo.tipo === 'cidade'"
+            :id-base="`${idLista}-${campo.id}`"
+            class="sm:col-span-2"
+            :model-value="campo.opcoes"
+            @update:model-value="atualizar(i, { opcoes: $event })"
           />
 
           <!-- Opções -->

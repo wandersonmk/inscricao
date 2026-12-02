@@ -25,7 +25,7 @@ export interface CampoFormulario {
   ajuda?: string
   placeholder?: string
   obrigatorio: boolean
-  /** escolha, multipla e lista. */
+  /** escolha, multipla e lista. Na "cidade": a lista de cidades sugeridas ("Salto - SP"); sem ela, a padrão. */
   opcoes?: string[]
   /** escala: de min a max (padrão 0 a 10). */
   min?: number

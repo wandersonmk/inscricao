@@ -18,7 +18,9 @@ const props = withDefaults(defineProps<{
   classeCaixa: string[]
   alturaCaixa: string
   compacto?: boolean
-}>(), { placeholder: undefined, obrigatorio: false, erro: undefined, descritores: undefined, compacto: false })
+  /** Lista montada no painel ("Salto - SP"); sem ela, a padrão da região. */
+  opcoes?: string[]
+}>(), { placeholder: undefined, obrigatorio: false, erro: undefined, descritores: undefined, compacto: false, opcoes: undefined })
 
 const emit = defineEmits<{ 'update:modelValue': [valor: string] }>()
 
@@ -26,7 +28,8 @@ type Opcao = { tipo: 'cidade', cidade: CidadeSugerida } | { tipo: 'manual' }
 
 const caixa = ref<HTMLInputElement | null>(null)
 const idLista = computed(() => `${props.idCampo}-lista`)
-const escolhida = computed(() => CIDADES_REGIAO.find(c => valorDaCidade(c) === props.modelValue) ?? null)
+const lista = computed(() => cidadesDaLista(props.opcoes))
+const escolhida = computed(() => lista.value.find(c => valorDaCidade(c) === props.modelValue) ?? null)
 /** Escreveu algo fora da lista antes (voltou à pergunta): fica no modo livre. */
 const manual = ref(!!props.modelValue && !escolhida.value)
 const aberta = ref(false)
@@ -36,10 +39,10 @@ const ativa = ref(-1)
 const busca = computed(() => chaveDeBusca(props.modelValue.replace(/\s*[-/,]\s*[A-Za-z]{2}$/, '')))
 
 const resultados = computed(() => {
-  if (escolhida.value || !busca.value) return CIDADES_REGIAO
+  if (escolhida.value || !busca.value) return lista.value
   const comeca: CidadeSugerida[] = []
   const contem: CidadeSugerida[] = []
-  for (const c of CIDADES_REGIAO) {
+  for (const c of lista.value) {
     const chave = chaveDeBusca(c.rotulo ?? c.nome)
     if (chave.startsWith(busca.value) || chaveDeBusca(c.nome).startsWith(busca.value)) comeca.push(c)
     else if (chave.includes(busca.value)) contem.push(c)
@@ -206,7 +209,7 @@ function teclar(e: KeyboardEvent) {
         <li
           v-for="(opcao, i) in opcoes"
           :id="idOpcao(i)"
-          :key="opcao.tipo === 'cidade' ? opcao.cidade.nome : 'manual'"
+          :key="opcao.tipo === 'cidade' ? valorDaCidade(opcao.cidade) : 'manual'"
           role="option"
           :aria-selected="opcao.tipo === 'cidade' && escolhida === opcao.cidade"
           class="flex cursor-pointer items-center gap-3 rounded-xl px-3 transition-colors"

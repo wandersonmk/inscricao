@@ -34,9 +34,39 @@ export const CIDADES_REGIAO: CidadeSugerida[] = [
   ...VIZINHAS.map(nome => ({ nome, uf: 'SP' }))
 ]
 
-/** Valor salvo na resposta: "Salto - SP". */
+/** Valor salvo na resposta: "Salto - SP" (só "Salto" quando não tem estado). */
 export function valorDaCidade(c: CidadeSugerida) {
-  return `${c.nome} - ${c.uf}`
+  return c.uf ? `${c.nome} - ${c.uf}` : c.nome
+}
+
+/** A lista padrão, uma cidade por linha, como fica no editor. */
+export const LISTA_PADRAO_CIDADES = CIDADES_REGIAO.map(valorDaCidade)
+
+/**
+ * Arruma uma linha da lista: "salto/sp", "Salto, SP" e "Salto-SP" viram
+ * "Salto - SP". Sem estado, fica só o nome.
+ */
+export function arrumarLinhaCidade(linha: string) {
+  const limpa = linha.replace(/\s+/g, ' ').trim()
+  const nome = (texto: string) => texto.charAt(0).toLocaleUpperCase('pt-BR') + texto.slice(1)
+  const partes = limpa.match(/^(.+?)\s*[-/,]\s*([A-Za-z]{2})$/)
+  return partes ? `${nome(partes[1]!.trim())} - ${partes[2]!.toUpperCase()}` : nome(limpa)
+}
+
+/**
+ * Cidades da pergunta: a lista que a equipe montou no painel ou, sem ela,
+ * a padrão. A cidade que também está na padrão mantém o nome de exibição
+ * (ex.: "São Paulo (capital)").
+ */
+export function cidadesDaLista(opcoes?: string[] | null): CidadeSugerida[] {
+  if (!opcoes?.length) return CIDADES_REGIAO
+  return opcoes.map((linha) => {
+    const valor = arrumarLinhaCidade(linha)
+    const conhecida = CIDADES_REGIAO.find(c => valorDaCidade(c) === valor)
+    if (conhecida) return conhecida
+    const partes = valor.match(/^(.+) - ([A-Z]{2})$/)
+    return partes ? { nome: partes[1]!, uf: partes[2]! } : { nome: valor, uf: '' }
+  })
 }
 
 /** Para comparar sem acento, maiúscula ou apóstrofo diferente. */

@@ -5,7 +5,7 @@ export const TIPOS_CAMPO: Record<TipoCampo, { rotulo: string, icone: string, opc
   nome: { rotulo: 'Nome', icone: 'fa-user', dica: 'Nome da pessoa (vai para o lead).' },
   whatsapp: { rotulo: 'WhatsApp', icone: 'fa-brands fa-whatsapp', dica: 'Com DDD. Mostra a região do lead.' },
   email: { rotulo: 'E-mail', icone: 'fa-envelope', dica: 'Endereço de e-mail.' },
-  cidade: { rotulo: 'Cidade', icone: 'fa-location-dot', dica: 'Ex.: Salto - SP. Entra no mapa de regiões.' },
+  cidade: { rotulo: 'Cidade', icone: 'fa-location-dot', dica: 'Busca numa lista de cidades (editável) ou escrita livre. Entra no mapa de regiões.' },
   texto: { rotulo: 'Texto curto', icone: 'fa-font', dica: 'Uma linha de texto.' },
   texto_longo: { rotulo: 'Texto longo', icone: 'fa-align-left', dica: 'Parágrafo livre.' },
   numero: { rotulo: 'Número', icone: 'fa-hashtag', dica: 'Só números.' },
@@ -38,6 +38,9 @@ export const APARENCIA_PADRAO: Required<Pick<AparenciaFormulario, 'cor' | 'botao
   sucessoTitulo: 'Recebemos suas respostas!',
   sucessoTexto: 'Obrigado. Em breve a equipe da Agzap Academy fala com você.'
 }
+
+/** Máximo de cidades na lista da pergunta "cidade". */
+export const MAX_CIDADES = 200
 
 /** Código do link curto: 3 a 40 letras minúsculas, números e hífen. */
 export const CODIGO_FORMULARIO = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/
@@ -85,6 +88,11 @@ export function normalizarCampos(entrada: unknown): CampoFormulario[] {
     if (TIPOS_CAMPO[tipo].opcoes) {
       const opcoes = [...new Set((Array.isArray(c.opcoes) ? c.opcoes : []).map(o => texto(o, 120)).filter(Boolean))].slice(0, 30)
       campo.opcoes = opcoes.length ? opcoes : ['Opção 1', 'Opção 2']
+    }
+    if (tipo === 'cidade' && Array.isArray(c.opcoes)) {
+      // Lista de cidades sugeridas ("Salto - SP"). Sem lista: a padrão da região.
+      const cidades = [...new Set(c.opcoes.map(o => texto(o, 80)).filter(Boolean))].slice(0, MAX_CIDADES)
+      if (cidades.length) campo.opcoes = cidades
     }
     if (tipo === 'escala') {
       const min = Number.isInteger(c.min) ? Math.max(0, Math.min(c.min!, 9)) : 0

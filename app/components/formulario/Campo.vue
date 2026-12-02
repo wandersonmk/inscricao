@@ -251,6 +251,7 @@ function classeOpcao(marcada: boolean) {
         :id-campo="id"
         :model-value="texto"
         :placeholder="campo.placeholder"
+        :opcoes="campo.opcoes"
         :obrigatorio="campo.obrigatorio"
         :erro="erro"
         :descritores="descritores"

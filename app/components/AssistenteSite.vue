@@ -6,8 +6,10 @@ import type { AssistentePublico } from '#shared/types/assistente'
  * assistente (Claude). Só aparece quando o assistente está ligado no painel
  * (Assistente) e o Claude está conectado (Configurações).
  * Antes da primeira pergunta pede nome e WhatsApp (vira um lead no painel).
- * Computador: janela no canto. Celular: tela cheia.
+ * Computador: janela no canto, que pode ser ampliada (fica lembrado).
+ * Celular: tela cheia.
  */
+const CHAVE_AMPLIADO = 'academy-assistente-ampliado'
 const visivel = useState('assistente-visivel', () => false)
 const aberto = useState('assistente-aberto', () => false)
 const config = ref<AssistentePublico | null>(null)
@@ -16,6 +18,15 @@ const montado = ref(false)
 const botao = ref<HTMLButtonElement | null>(null)
 const conversa = ref<{ recomecar: () => void, focar: () => void } | null>(null)
 const rota = useRoute()
+/** Computador: janela maior, para ler os cartões e as respostas com folga. */
+const ampliado = ref(false)
+
+function alternarTamanho() {
+  ampliado.value = !ampliado.value
+  try {
+    localStorage.setItem(CHAVE_AMPLIADO, ampliado.value ? '1' : '0')
+  } catch { /* navegador sem armazenamento */ }
+}
 
 // Botão "Matricular-se" de um cartão leva para outra página: a janela fecha
 // (no celular ela cobre a tela toda).
@@ -27,6 +38,9 @@ watch(() => rota.fullPath, () => {
 })
 
 onMounted(async () => {
+  try {
+    ampliado.value = localStorage.getItem(CHAVE_AMPLIADO) === '1'
+  } catch { /* navegador sem armazenamento */ }
   try {
     const c = await $fetch<AssistentePublico>('/api/assistente/config')
     if (c?.ativo) {
@@ -120,7 +134,10 @@ function aoTeclar(e: KeyboardEvent) {
         role="dialog"
         aria-modal="false"
         aria-labelledby="titulo-assistente"
-        class="fixed inset-x-0 bottom-0 top-[max(env(safe-area-inset-top),0.75rem)] z-[60] flex origin-bottom-right flex-col overflow-hidden rounded-t-2xl bg-card shadow-2xl ring-1 ring-slate-900/10 sm:inset-auto sm:bottom-6 sm:right-6 sm:top-auto sm:h-[min(620px,calc(100dvh-3rem))] sm:w-[390px] sm:rounded-2xl"
+        class="janela-assistente fixed inset-x-0 bottom-0 top-[max(env(safe-area-inset-top),0.75rem)] z-[60] flex origin-bottom-right flex-col overflow-hidden rounded-t-2xl bg-card shadow-2xl ring-1 ring-slate-900/10 sm:inset-auto sm:bottom-6 sm:right-6 sm:top-auto sm:rounded-2xl"
+        :class="ampliado
+          ? 'sm:h-[min(880px,calc(100dvh-3rem))] sm:w-[min(780px,calc(100vw-3rem))]'
+          : 'sm:h-[min(620px,calc(100dvh-3rem))] sm:w-[390px]'"
       >
         <!-- Cabeçalho -->
         <header class="flex shrink-0 items-center gap-3 border-b border-border bg-gradient-to-r from-violet-600 to-fuchsia-600 px-4 py-3 text-white">
@@ -142,6 +159,19 @@ function aoTeclar(e: KeyboardEvent) {
             @click="conversa?.recomecar()"
           >
             <i class="fa-solid fa-rotate-right text-sm" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="hidden h-9 w-9 items-center justify-center rounded-full text-white/85 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 sm:flex"
+            :aria-label="ampliado ? 'Diminuir a janela da conversa' : 'Ampliar a janela da conversa'"
+            :title="ampliado ? 'Diminuir' : 'Ampliar'"
+            @click="alternarTamanho"
+          >
+            <i
+              class="fa-solid text-sm"
+              :class="ampliado ? 'fa-down-left-and-up-right-to-center' : 'fa-up-right-and-down-left-from-center'"
+              aria-hidden="true"
+            />
           </button>
           <button
             type="button"
@@ -167,3 +197,14 @@ function aoTeclar(e: KeyboardEvent) {
     </Transition>
   </template>
 </template>
+
+<style scoped>
+/* Computador: ampliar e diminuir animam o tamanho (junto com a entrada da janela). */
+@media (min-width: 640px) and (prefers-reduced-motion: no-preference) {
+  .janela-assistente {
+    transition-property: width, height, transform, opacity;
+    transition-duration: 0.22s;
+    transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
+</style>

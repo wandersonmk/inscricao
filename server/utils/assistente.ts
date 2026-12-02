@@ -95,6 +95,7 @@ export function instrucoesAssistente(ctx: ContextoAssistente, cursos: CursoPubli
 - Valores e parcelas: diga exatamente como está nas informações. O pagamento é feito no próprio site, por Pix ou cartão de crédito (processado com segurança pelo Asaas).
 - Nunca peça CPF, número de cartão, senha ou outros dados pessoais no chat; a matrícula pede o que precisa.
 - Fale só sobre a ${APP.nome}. Para outros assuntos, explique com gentileza que você ajuda apenas com informações da escola.
+- Local: ao falar de onde são as aulas, escreva o endereço numa frase e o link do mapa sozinho na linha de baixo, assim: "Mapa: <link>" (o site troca o link por um botão "Abrir no mapa"). Não coloque o link do mapa no meio da frase.
 - Formato: texto corrido, negrito (**assim**) com moderação, links em Markdown e os marcadores dos cartões de curso. Não use títulos (#), tabelas nem emojis em excesso.
 </como_responder>
 

@@ -1,20 +1,51 @@
 /**
  * Resposta do assistente em HTML seguro: escapa tudo e só depois troca o
  * pouco de Markdown que ele usa (links, **negrito**, listas com "- ").
- * Links: só http(s) ou caminhos do próprio site.
+ * Links: só http(s) ou caminhos do próprio site. Link de mapa vira o botão
+ * "Abrir no mapa" (estilo em assets/css/tailwind.css).
  */
 function escapar(texto: string): string {
   return texto.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 }
 
+/** Link de mapa (Google Maps, Waze, Apple Maps): vira o botão "Abrir no mapa". */
+const LINK_MAPA = /^https?:\/\/(?:(?:www\.|maps\.)?google\.[a-z.]{2,8}\/maps|maps\.google\.[a-z.]{2,8}\/|maps\.app\.goo\.gl\/|goo\.gl\/maps|(?:www\.)?waze\.com\/|maps\.apple\.com\/)/i
+
+function botaoMapa(url: string): string {
+  return `<a class="botao-mapa" href="${url}" target="_blank" rel="noopener">`
+    + '<span class="icone-mapa" aria-hidden="true"><i class="fa-solid fa-location-dot"></i></span>'
+    + 'Abrir no mapa<span class="sr-only"> (abre em outra aba)</span>'
+    + '<i class="seta-mapa fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>'
+}
+
 function enfeitar(linha: string): string {
   return linha
     .replace(/\[([^\]]{1,200})\]\(((?:https?:\/\/|\/)[^\s)]{1,500})\)/g, (_, texto: string, url: string) => {
+      if (LINK_MAPA.test(url)) return botaoMapa(url)
       const externo = /^https?:\/\//.test(url)
       return `<a href="${url}"${externo ? ' target="_blank" rel="noopener"' : ''}>${texto}</a>`
     })
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)]{4,500})/g, (_, antes: string, url: string) => `${antes}<a href="${url}" target="_blank" rel="noopener">${url.replace(/^https?:\/\//, '').slice(0, 60)}</a>`)
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]{4,500})/g, (_, antes: string, bruto: string) => {
+      // Ponto final colado no link fica fora dele.
+      const url = bruto.replace(/[.,!?:]+$/, '')
+      const sobra = bruto.slice(url.length)
+      if (LINK_MAPA.test(url)) return `${antes}${botaoMapa(url)}${sobra}`
+      return `${antes}<a href="${url}" target="_blank" rel="noopener">${url.replace(/^https?:\/\//, '').slice(0, 60)}</a>${sobra}`
+    })
     .replace(/\*\*([^*]{1,300})\*\*/g, '<strong>$1</strong>')
+}
+
+/**
+ * Linha que só apresenta o mapa ("Mapa: <link>", "Veja no mapa: <link>"):
+ * fica só o botão, sem o rótulo repetindo o que ele já diz.
+ */
+const ROTULO_MAPA = /^(?:📍\s*)?(?:(?:veja|ver|abra|abrir|acesse|confira)\s+(?:no|o)\s+)?(?:link\s+(?:do|para\s+o)\s+)?(?:mapa|google\s+maps|localiza[çc][ãa]o|como\s+chegar)[\s:\-–—.,!]*$/i
+
+function linhaComMapa(html: string): string {
+  if (!html.includes('class="botao-mapa"')) return html
+  const resto = html.replace(/<a class="botao-mapa"[\s\S]*?<\/a>/g, '').replace(/<[^>]+>/g, '').trim()
+  if (resto && !ROTULO_MAPA.test(resto)) return html
+  return (html.match(/<a class="botao-mapa"[\s\S]*?<\/a>/g) ?? []).join(' ')
 }
 
 /** Só as mensagens válidas de uma conversa salva (o jsonb do banco pode ter qualquer coisa). */
@@ -80,7 +111,7 @@ export function htmlDoChat(texto: string): string {
       continue
     }
     fecharLista()
-    if (linha) partes.push(`<p>${enfeitar(linha.replace(/^#{1,6}\s+/, ''))}</p>`)
+    if (linha) partes.push(`<p>${linhaComMapa(enfeitar(linha.replace(/^#{1,6}\s+/, '')))}</p>`)
   }
   fecharLista()
   return partes.join('')

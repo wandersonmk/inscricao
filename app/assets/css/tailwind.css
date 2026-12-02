@@ -143,6 +143,52 @@
   }
 }
 
+/* Botão "Abrir no mapa" que o chat põe no lugar de um link do Google Maps
+   (app/utils/textoChat.ts). Fora do @layer para não sumir no build; o
+   [href] ganha do estilo de link dos balões (.texto-chat a). */
+.texto-chat a.botao-mapa[href] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.2rem 0;
+  padding: 0.5rem 0.95rem 0.5rem 0.55rem;
+  border-radius: 9999px;
+  background: linear-gradient(120deg, rgb(124 58 237), rgb(192 38 211));
+  color: #fff;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  text-decoration: none;
+  word-break: normal;
+  box-shadow: 0 8px 18px -10px rgb(109 40 217 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.18);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.texto-chat a.botao-mapa[href] .icone-mapa {
+  display: inline-flex;
+  height: 1.6rem;
+  width: 1.6rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: rgb(255 255 255 / 0.2);
+  font-size: 0.75rem;
+}
+.texto-chat a.botao-mapa[href] .seta-mapa {
+  font-size: 0.65rem;
+  opacity: 0.8;
+}
+.texto-chat a.botao-mapa[href]:hover {
+  box-shadow: 0 12px 22px -10px rgb(109 40 217 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.18);
+}
+.texto-chat a.botao-mapa[href]:focus-visible {
+  outline: 2px solid rgb(139 92 246);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .texto-chat a.botao-mapa[href]:hover {
+    transform: translateY(-1px);
+  }
+}
+
 /* Barra de rolagem fina */
 ::-webkit-scrollbar {
   width: 6px;

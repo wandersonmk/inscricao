@@ -832,3 +832,64 @@ end;
 $$;
 revoke all on function public.academy_metricas(timestamptz, timestamptz) from public, anon;
 grant execute on function public.academy_metricas(timestamptz, timestamptz) to authenticated;
+
+
+-- 15 · Pix pela Woovi (migrações academy_18_segredos e academy_19_confirmar_pix) -
+-- O servidor do site gera a cobrança na Woovi e, quando ela fica COMPLETED
+-- (consultada na própria Woovi, nunca pelo que chega no webhook), confirma a
+-- matrícula por esta função. Ela só aceita o segredo do servidor
+-- (NUXT_ACADEMY_SEGREDO); o banco guarda só o hash SHA-256 dele, numa tabela
+-- que ninguém lê pela API. Para trocar o segredo:
+--   update public.academy_segredos set hash = '<sha256 hex do novo segredo>' where nome = 'servidor';
+create table if not exists public.academy_segredos (
+  nome text primary key check (nome ~ '^[a-z_]{2,40}$'),
+  hash text not null check (hash ~ '^[0-9a-f]{64}$'),
+  criado_em timestamptz not null default now()
+);
+comment on table public.academy_segredos is 'Agzap Academy: hash SHA-256 dos segredos do servidor do site. Ninguém lê pela API; só funções security definer.';
+alter table public.academy_segredos enable row level security;
+revoke all on public.academy_segredos from anon, authenticated;
+-- insert into public.academy_segredos (nome, hash) values ('servidor', '<sha256 hex>');
+
+create or replace function public.academy_confirmar_pix(dados jsonb)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_hash text;
+  v_id uuid;
+  v_centavos bigint;
+  v_inscricao public.academy_inscricoes;
+begin
+  select s.hash into v_hash from public.academy_segredos s where s.nome = 'servidor';
+  if v_hash is null or coalesce(dados->>'segredo', '') = ''
+     or encode(sha256(convert_to(dados->>'segredo', 'UTF8')), 'hex') <> v_hash then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+
+  begin
+    v_id := (dados->>'inscricao')::uuid;
+    v_centavos := (dados->>'valor_centavos')::bigint;
+  exception when invalid_text_representation or numeric_value_out_of_range then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end;
+
+  select * into v_inscricao from public.academy_inscricoes i where i.id = v_id for update;
+  if not found or v_inscricao.tipo <> 'matricula' then
+    raise exception 'inscricao_nao_encontrada' using errcode = 'P0002';
+  end if;
+  if v_inscricao.status = 'pagamento_confirmado' then
+    return jsonb_build_object('status', v_inscricao.status, 'ja_estava', true);
+  end if;
+  if v_centavos is null or v_inscricao.valor is null or v_centavos <> round(v_inscricao.valor * 100) then
+    raise exception 'valor_divergente' using errcode = '22023';
+  end if;
+
+  -- O gatilho grava pagamento_confirmado_em; confirmado_por fica vazio (automático).
+  update public.academy_inscricoes set status = 'pagamento_confirmado'
+   where id = v_id
+  returning * into v_inscricao;
+  return jsonb_build_object('status', v_inscricao.status, 'ja_estava', false);
+end;
+$$;
+revoke all on function public.academy_confirmar_pix(jsonb) from public;
+grant execute on function public.academy_confirmar_pix(jsonb) to anon, authenticated;

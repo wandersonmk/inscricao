@@ -76,7 +76,22 @@ export interface ResultadoEnvio {
   /** Nome de quem recebe o Pix (ex.: Agzap Systems). */
   pixTitular: string | null
   whatsappComprovante: string | null
+  /** Cobrança Pix da Woovi (só na matrícula, com a Woovi ligada). Sem ela, vale o link e a chave do curso. */
+  pix: CobrancaPix | null
 }
+
+/** Pix da matrícula gerado pela Woovi: QR Code e copia e cola. */
+export interface CobrancaPix {
+  /** Código "copia e cola". */
+  brCode: string
+  /** Imagem do QR Code (servida pela Woovi). */
+  qrCode: string | null
+  /** Até quando dá para pagar (ISO). */
+  expiraEm: string | null
+}
+
+/** Resposta do GET /api/pagamentos/[id]. */
+export type StatusPagamentoPix = 'aguardando' | 'pago' | 'expirado'
 
 /** Linha de public.academy_cursos (painel). */
 export interface Curso {

@@ -76,10 +76,28 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
       }).catch(falha => console.error('[api/inscricoes] não registrou o envio:', erroDoSupabase(falha) ?? falha))
     }
 
+    // Matrícula com a Woovi ligada: gera o Pix (QR Code + copia e cola). Se a
+    // Woovi falhar, a matrícula já está salva e a tela usa o link e a chave do curso.
+    let status = r.status
+    let pix: CobrancaPix | null = null
+    if (r.tipo === 'matricula' && r.status === 'aguardando_pagamento' && r.valor !== null && wooviAtivo()) {
+      try {
+        const cobranca = await criarCobrancaPix({
+          inscricaoId: r.id, valor: Number(r.valor), nome: form.nome, cpf: form.cpf, curso: r.curso_nome
+        })
+        if (await confirmarSePago(r.id, cobranca)) status = 'pagamento_confirmado'
+        else if (cobranca.status === 'ACTIVE' && cobranca.brCode) {
+          pix = { brCode: cobranca.brCode, qrCode: cobranca.qrCodeImage ?? null, expiraEm: cobranca.expiresDate ?? null }
+        }
+      } catch (falha) {
+        console.error('[api/inscricoes] a Woovi não gerou o Pix:', (falha as { data?: unknown })?.data ?? falha)
+      }
+    }
+
     return {
       id: r.id,
       tipo: r.tipo,
-      status: r.status,
+      status,
       cursoNome: r.curso_nome,
       cursoSugerido: r.curso_sugerido,
       valor: r.valor === null ? null : Number(r.valor),
@@ -87,7 +105,8 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
       nome: form.nome.trim().replace(/\s+/g, ' '),
       chavePix: r.chave_pix ?? null,
       pixTitular: r.pix_titular ?? null,
-      whatsappComprovante: r.whatsapp_comprovante ?? null
+      whatsappComprovante: r.whatsapp_comprovante ?? null,
+      pix
     }
   } catch (erro) {
     const pg = erroDoSupabase(erro)

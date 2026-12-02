@@ -23,7 +23,7 @@ const cursoAtual = ref<CursoPublico | null>(
   <div class="min-h-full border-t border-slate-900/[0.04] bg-gradient-to-b from-slate-50/60 via-slate-50/80 to-violet-50/50">
     <div class="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12 lg:py-16">
       <div v-if="resultado" class="mx-auto max-w-xl">
-        <InscricaoConfirmacao :resultado="resultado" :parcelas="cursoAtual?.parcelas" />
+        <InscricaoConfirmacao :resultado="resultado" :parcelas="cursoAtual?.parcelas" :curso="cursoAtual" />
       </div>
 
       <!-- Não carregou a lista de cursos -->

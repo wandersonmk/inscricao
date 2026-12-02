@@ -1,13 +1,24 @@
 <script setup lang="ts">
 // Tela depois de salvar (<InscricaoConfirmacao />), no formato de recibo.
 // Pré-matrícula: encerra aqui. Matrícula: mostra curso, valor e o pagamento.
+// Com o Pix da Woovi, a tela confere sozinha e, quando o Pix cai, troca para
+// a de parabéns e boas-vindas (<InscricaoBoasVindas />).
 const props = defineProps<{
   resultado: ResultadoEnvio
   /** Parcelas sem juros do curso escolhido (vem da página). */
   parcelas?: number | null
+  /** Curso escolhido (dados da turma na tela de boas-vindas). */
+  curso?: CursoPublico | null
 }>()
 
 const matricula = computed(() => props.resultado.tipo === 'matricula')
+const pago = ref(props.resultado.status === 'pagamento_confirmado')
+
+function aoPagar() {
+  pago.value = true
+  const suave = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  window.scrollTo({ top: 0, behavior: suave ? 'smooth' : 'auto' })
+}
 
 // Confete: pedacinhos que saem do ícone e caem (só com animação ligada).
 const CORES = ['#7c3aed', '#c026d3', '#a78bfa', '#f472b6', '#38bdf8', '#34d399']
@@ -32,7 +43,15 @@ const etapas = [
 </script>
 
 <template>
-  <div class="cartao cartao-site relative overflow-hidden">
+  <InscricaoBoasVindas
+    v-if="matricula && pago"
+    :nome="props.resultado.nome"
+    :curso-nome="props.resultado.cursoNome"
+    :valor="props.resultado.valor"
+    :curso="props.curso"
+    :whatsapp="props.resultado.whatsappComprovante"
+  />
+  <div v-else class="cartao cartao-site relative overflow-hidden">
     <div class="px-6 pb-8 pt-10 text-center sm:px-10">
       <!-- Ícone com confete -->
       <div class="relative mx-auto h-16 w-16">
@@ -60,7 +79,11 @@ const etapas = [
         {{ matricula ? 'Dados recebidos!' : 'Pré-matrícula recebida!' }}
       </h1>
       <p class="mx-auto mt-2 max-w-md text-slate-600">
-        {{ matricula ? 'Falta o pagamento para confirmar sua matrícula.' : 'Obrigado pelo interesse. A nossa equipe vai falar com você pelo WhatsApp.' }}
+        {{ !matricula
+          ? 'Obrigado pelo interesse. A nossa equipe vai falar com você pelo WhatsApp.'
+          : props.resultado.pix
+            ? 'Pague com Pix e sua matrícula é confirmada na hora.'
+            : 'Falta o pagamento para confirmar sua matrícula.' }}
       </p>
 
       <!-- Onde a pessoa está -->
@@ -111,7 +134,37 @@ const etapas = [
         </template>
       </dl>
 
-      <template v-if="matricula">
+      <!-- Pix pela Woovi: QR Code + copia e cola, confirma sozinho. Cartão pela InfinitePay. -->
+      <template v-if="matricula && props.resultado.pix">
+        <InscricaoPixWoovi
+          class="mt-6"
+          :inscricao-id="props.resultado.id"
+          :pix="props.resultado.pix"
+          :valor="props.resultado.valor"
+          @pago="aoPagar"
+        />
+        <template v-if="props.resultado.linkPagamento">
+          <div class="my-6 flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
+            <span class="h-px flex-1 bg-slate-200" />
+            ou pague no cartão de crédito
+            <span class="h-px flex-1 bg-slate-200" />
+          </div>
+          <a
+            :href="props.resultado.linkPagamento"
+            target="_blank"
+            rel="noopener"
+            class="inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-white px-4 text-[15px] text-slate-800 ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-slate-50"
+          >
+            <i class="fa-regular fa-credit-card text-sm text-slate-500" aria-hidden="true" />
+            Pagar no cartão<template v-if="props.parcelas && props.parcelas > 1"> em até {{ props.parcelas }}x sem juros</template>
+          </a>
+          <p class="mt-2.5 text-center text-xs leading-relaxed text-slate-500">
+            O cartão abre em outra aba, no link seguro da InfinitePay. Depois de pagar, a equipe confere e confirma sua matrícula.
+          </p>
+        </template>
+      </template>
+
+      <template v-else-if="matricula">
         <a
           v-if="props.resultado.linkPagamento"
           :href="props.resultado.linkPagamento"

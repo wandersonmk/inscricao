@@ -175,7 +175,7 @@ async function mudarStatus(novo: StatusInscricao) {
                 <div>
                   <dt class="text-xs text-muted-foreground">Pagamento</dt>
                   <dd v-if="inscricao.pagamento_confirmado_em" class="mt-1 text-green-700 dark:text-green-300">
-                    Confirmado em {{ formatarDataHora(inscricao.pagamento_confirmado_em) }}{{ inscricao.pagamento_confirmado_por === membro?.id ? ' (por você)' : '' }}
+                    Confirmado em {{ formatarDataHora(inscricao.pagamento_confirmado_em) }}{{ !inscricao.pagamento_confirmado_por ? ' (automático, Pix)' : inscricao.pagamento_confirmado_por === membro?.id ? ' (por você)' : '' }}
                   </dd>
                   <dd v-else class="mt-1 text-amber-700 dark:text-amber-300">Ainda não confirmado</dd>
                 </div>

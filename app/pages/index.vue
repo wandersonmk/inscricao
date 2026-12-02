@@ -108,7 +108,7 @@ const duvidas = computed(() => [
     <!-- Uma turma: texto à esquerda e o cartão à direita. Várias: título no
          centro e as turmas lado a lado logo abaixo. -->
     <section
-      class="mx-auto w-full max-w-6xl px-4 pb-16 pt-10 sm:px-6 sm:pt-16 lg:pb-24"
+      class="mx-auto w-full max-w-7xl px-4 pb-16 pt-10 sm:px-6 sm:pt-16 lg:pb-24"
       :class="variasTurmas ? 'lg:pt-16' : 'grid items-center gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:pt-20'"
     >
       <div :class="variasTurmas ? 'mx-auto max-w-4xl text-center' : 'text-center lg:text-left'">
@@ -159,11 +159,13 @@ const duvidas = computed(() => [
         </dl>
       </div>
 
-      <!-- Várias turmas: lado a lado, abaixo do título, cada uma com a sua cor -->
+      <!-- Várias turmas: lado a lado, abaixo do título, cada uma com a sua cor.
+           Quebra conforme a tela: 1 coluna no celular, 2 no tablet e 3 no
+           computador; a última linha incompleta fica centralizada. -->
       <div
         v-if="variasTurmas"
-        class="surgir mx-auto mt-14 max-w-xl"
-        :class="tresColunas ? 'lg:max-w-none' : 'md:max-w-4xl'"
+        class="surgir mx-auto mt-14 w-full"
+        :class="tresColunas ? 'max-w-xl md:max-w-none' : 'max-w-xl md:max-w-5xl'"
         style="--atraso: 220ms"
       >
         <div class="mb-3 flex items-center justify-between gap-3 px-1">
@@ -171,8 +173,15 @@ const duvidas = computed(() => [
           <AppSelo v-if="abertos.length" tom="sucesso" ponto>{{ abertos.length }} {{ abertos.length === 1 ? 'disponível' : 'disponíveis' }}</AppSelo>
           <AppSelo v-else tom="aviso">Todas lotadas</AppSelo>
         </div>
-        <div class="grid gap-4" :class="tresColunas ? 'lg:grid-cols-3' : 'md:grid-cols-2'">
-          <InscricaoTurmaDestaque v-for="(curso, i) in vitrine" :key="curso.id" :curso="curso" :tom="tomDaTurma(i)" />
+        <div class="flex flex-wrap justify-center gap-5">
+          <InscricaoTurmaDestaque
+            v-for="(curso, i) in vitrine"
+            :key="curso.id"
+            :curso="curso"
+            :tom="tomDaTurma(i)"
+            class="w-full md:w-[calc((100%_-_1.25rem)/2)]"
+            :class="{ 'lg:w-[calc((100%_-_2.5rem)/3)]': tresColunas }"
+          />
         </div>
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 px-1">
           <AppPagamentos />
@@ -213,7 +222,7 @@ const duvidas = computed(() => [
 
     <!-- ============ Turmas abertas (só com várias turmas; fundo tingido) ============ -->
     <section v-if="variasTurmas" id="turmas" class="scroll-mt-16 border-y border-slate-900/[0.06] bg-gradient-to-b from-slate-50 via-slate-50 to-violet-50/60" aria-labelledby="titulo-turmas">
-      <div class="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
+      <div class="mx-auto w-full max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <header class="mx-auto max-w-2xl text-center">
           <AppSelo tom="sucesso" ponto pulsar forma="pilula">Turmas abertas</AppSelo>
           <h2 id="titulo-turmas" class="mt-4 text-3xl font-medium tracking-[-0.025em] text-slate-950 sm:text-4xl">Escolha a sua turma</h2>
@@ -234,7 +243,7 @@ const duvidas = computed(() => [
 
     <!-- ============ Como funciona (tingido com uma turma; branco com várias) ============ -->
     <section id="como-funciona" class="scroll-mt-16" :class="fundoComo" aria-labelledby="titulo-como">
-      <div class="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
+      <div class="mx-auto w-full max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <header class="mx-auto max-w-2xl text-center">
           <AppSelo tom="marca" forma="pilula">Como funciona</AppSelo>
           <h2 id="titulo-como" class="mt-4 text-3xl font-medium tracking-[-0.025em] text-slate-950 sm:text-4xl">
@@ -287,7 +296,7 @@ const duvidas = computed(() => [
 
     <!-- ============ Local das aulas (alterna com "Como funciona") ============ -->
     <section id="local" class="scroll-mt-16" :class="fundoLocal" aria-labelledby="titulo-local">
-      <div class="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
+      <div class="mx-auto w-full max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <header class="mx-auto max-w-2xl text-center">
           <AppSelo tom="marca" forma="pilula" icone="fa-solid fa-location-dot">Local das aulas</AppSelo>
           <h2 id="titulo-local" class="mt-4 text-3xl font-medium tracking-[-0.025em] text-slate-950 sm:text-4xl">Aulas presenciais no Centro de Salto</h2>
@@ -344,7 +353,7 @@ const duvidas = computed(() => [
 
     <!-- ============ Dúvidas (mesmo fundo de "Como funciona") ============ -->
     <section id="duvidas" class="scroll-mt-16" :class="fundoDuvidas" aria-labelledby="titulo-duvidas">
-      <div class="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
+      <div class="mx-auto w-full max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <header class="mx-auto max-w-2xl text-center">
           <AppSelo tom="marca" forma="pilula">Dúvidas</AppSelo>
           <h2 id="titulo-duvidas" class="mt-4 text-3xl font-medium tracking-[-0.025em] text-slate-950 sm:text-4xl">Perguntas frequentes</h2>
@@ -367,7 +376,7 @@ const duvidas = computed(() => [
 
     <!-- ============ Chamada final ============ -->
     <section v-if="abertos.length" class="bg-white px-4 pb-24 sm:px-6">
-      <div class="relative mx-auto w-full max-w-6xl overflow-hidden rounded-3xl bg-slate-950 px-6 py-14 text-center shadow-[0_0_0_1px_rgb(15_23_42/0.1),0_24px_48px_-12px_rgb(15_23_42/0.35),0_48px_96px_-32px_rgb(76_29_149/0.55)] sm:px-12 sm:py-16">
+      <div class="relative mx-auto w-full max-w-7xl overflow-hidden rounded-3xl bg-slate-950 px-6 py-14 text-center shadow-[0_0_0_1px_rgb(15_23_42/0.1),0_24px_48px_-12px_rgb(15_23_42/0.35),0_48px_96px_-32px_rgb(76_29_149/0.55)] sm:px-12 sm:py-16">
         <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(55%_90%_at_50%_0%,theme(colors.violet.600/55%),transparent)]" aria-hidden="true" />
         <div class="grade-escura pointer-events-none absolute inset-0" aria-hidden="true" />
         <h2 class="relative text-3xl font-medium tracking-[-0.025em] text-white sm:text-4xl">Pronto para começar?</h2>

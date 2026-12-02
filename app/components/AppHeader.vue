@@ -13,7 +13,7 @@ const linkMatricula = computed(() => (abertos.value.length === 1 ? `/matricula?c
 
 <template>
   <header class="sticky top-0 z-30 border-b border-slate-900/[0.06] bg-white/80 backdrop-blur-lg backdrop-saturate-150">
-    <div class="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:h-[72px] sm:px-6">
+    <div class="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-4 px-4 sm:h-[72px] sm:px-6">
       <NuxtLink to="/" class="block h-10 shrink-0 transition-opacity hover:opacity-80 sm:h-12" :aria-label="`${APP.nome}, página inicial`">
         <AppLogo class="block h-full" />
       </NuxtLink>

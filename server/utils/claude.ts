@@ -8,8 +8,13 @@ import { chamarFuncaoSupabase } from './supabase'
  * Claude (API da Anthropic) para o assistente do site e a IA do painel.
  * A chave fica cifrada no Vault do Supabase (Configurações › Integrações) e
  * só o servidor lê, com o segredo do servidor. Nunca vai para o navegador.
+ *
+ * Modelo: Claude Sonnet 5.5. Responde quase como o Opus e custa metade
+ * (US$ 2 por milhão de tokens de entrada e US$ 10 de saída; o Opus 5.5 custa
+ * US$ 4 e US$ 20). O assistente do site usa esforço "low" e guarda as
+ * instruções em cache, o que deixa cada resposta ainda mais barata.
  */
-export const MODELO_CLAUDE = 'claude-opus-5-5'
+export const MODELO_CLAUDE = 'claude-sonnet-5-5'
 
 /** Se o modelo recusar por política, a API tenta de novo no modelo reserva padrão. */
 export const BETA_RESERVA = 'server-side-fallback-2026-07-01'

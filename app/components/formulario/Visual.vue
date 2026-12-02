@@ -80,7 +80,7 @@ defineExpose({ focarPrimeiroErro })
 
     <button
       type="submit"
-      class="mt-8 flex h-14 w-full items-center justify-center gap-2.5 rounded-xl bg-[color:var(--cor-forte)] px-6 text-lg text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_10px_24px_-10px_var(--cor)] transition-[filter,transform] hover:brightness-110 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:var(--cor-suave)] active:scale-[0.99] disabled:cursor-wait disabled:opacity-80"
+      class="mt-8 flex h-14 w-full items-center justify-center gap-2.5 rounded-xl bg-[color:var(--cor-forte)] bg-[image:var(--degrade)] px-6 text-lg text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_10px_24px_-10px_var(--cor)] transition-[filter,transform] hover:brightness-110 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:var(--cor-suave)] active:scale-[0.99] disabled:cursor-wait disabled:opacity-80"
       :disabled="enviando"
       :aria-busy="enviando || undefined"
     >

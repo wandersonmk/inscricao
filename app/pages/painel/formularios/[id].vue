@@ -215,6 +215,9 @@ const ajustando = ref(false)
 const erroIa = ref('')
 const explicacaoIa = ref('')
 const antesIa = ref<Rascunho | null>(null)
+const progressoAjuste = useProgressoIA()
+const progressoAjusteAtivo = progressoAjuste.ativo
+const progressoAjustePct = progressoAjuste.porcentagem
 
 async function ajustarComIa() {
   const r = rascunho.value
@@ -226,6 +229,7 @@ async function ajustarComIa() {
   }
   ajustando.value = true
   erroIa.value = ''
+  progressoAjuste.iniciar()
   try {
     const gerado = await enviar<GeradoIA>('/api/ia/formulario', {
       pedido: texto,
@@ -237,12 +241,14 @@ async function ajustarComIa() {
         aparencia: normalizarAparencia({ ...r.aparencia })
       }
     })
+    await progressoAjuste.concluir()
     antesIa.value = JSON.parse(JSON.stringify(r)) as Rascunho
     const novo = paraRascunho({ ...gerado, codigo: r.codigo })
     rascunho.value = novo
     explicacaoIa.value = gerado.explicacao || 'Pronto. Confira na prévia e salve se estiver bom.'
     pedidoIa.value = ''
   } catch (e) {
+    progressoAjuste.cancelar()
     erroIa.value = mensagemDoErro(e, 'A IA não conseguiu ajustar agora. Tente de novo.')
   } finally {
     ajustando.value = false
@@ -462,13 +468,18 @@ async function confirmarApagar() {
                   @keydown.meta.enter.prevent="ajustarComIa"
                 />
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-xs text-muted-foreground">{{ ajustando ? 'A IA está ajustando... leva alguns segundos.' : 'Ctrl + Enter envia.' }}</span>
+                  <span class="text-xs text-muted-foreground">Ctrl + Enter envia.</span>
                   <AppButton type="submit" size="sm" class="bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110" :loading="ajustando">
                     <i v-if="!ajustando" class="fa-solid fa-wand-magic-sparkles text-xs" aria-hidden="true" />
                     Ajustar
                   </AppButton>
                 </div>
               </form>
+              <PainelProgressoIA
+                v-if="progressoAjusteAtivo"
+                :porcentagem="progressoAjustePct"
+                :frases="['Lendo o seu pedido', 'Aplicando as mudanças', 'Conferindo as perguntas', 'Revisando tudo']"
+              />
               <p v-if="erroIa" class="text-sm text-rose-600 dark:text-rose-400" role="alert">{{ erroIa }}</p>
               <div v-if="explicacaoIa" class="flex items-start gap-2 rounded-lg bg-violet-500/10 px-3 py-2.5 text-sm text-violet-900 dark:text-violet-100" role="status">
                 <i class="fa-solid fa-circle-check mt-0.5 text-xs" aria-hidden="true" />
@@ -495,7 +506,7 @@ async function confirmarApagar() {
           <div class="grid gap-4 2xl:grid-cols-2">
             <!-- Aparência -->
             <section class="cartao-painel space-y-4 p-4 sm:p-5">
-              <PainelSecaoTitulo icone="fa-palette" titulo="Aparência" texto="Cor de destaque e texto do botão de envio." />
+              <PainelSecaoTitulo icone="fa-palette" titulo="Aparência" texto="Uma cor ou degradê de duas cores, e o texto do botão de envio." />
               <PainelFormulariosEditorAparencia v-model="rascunho" :erros="errosVisiveis" />
             </section>
 

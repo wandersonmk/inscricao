@@ -16,7 +16,8 @@ export interface Rascunho {
   /** Link curto (no modal de criação fica vazio: o banco sorteia). */
   codigo: string
   campos: CampoFormulario[]
-  aparencia: { cor: string, botao: string, sucessoTitulo: string, sucessoTexto: string, whatsapp: string, redirecionar: string }
+  /** cor2 vazia: uma cor só (sem degradê). */
+  aparencia: { cor: string, cor2: string, botao: string, sucessoTitulo: string, sucessoTexto: string, whatsapp: string, redirecionar: string }
 }
 
 export type CampoRascunho = 'nome' | 'titulo' | 'descricao' | 'codigo' | 'campos' | 'botao' | 'whatsapp' | 'redirecionar'
@@ -29,7 +30,7 @@ export function rascunhoVazio(): Rascunho {
     descricao: '',
     codigo: '',
     campos: [],
-    aparencia: { cor: APARENCIA_PADRAO.cor, botao: '', sucessoTitulo: '', sucessoTexto: '', whatsapp: '', redirecionar: '' }
+    aparencia: { cor: APARENCIA_PADRAO.cor, cor2: '', botao: '', sucessoTitulo: '', sucessoTexto: '', whatsapp: '', redirecionar: '' }
   }
 }
 
@@ -43,6 +44,7 @@ export function paraRascunho(f: Pick<Formulario, 'nome' | 'titulo' | 'descricao'
     campos: normalizarCampos(f.campos),
     aparencia: {
       cor: a.cor ?? APARENCIA_PADRAO.cor,
+      cor2: a.cor2 ?? '',
       botao: a.botao ?? '',
       sucessoTitulo: a.sucessoTitulo ?? '',
       sucessoTexto: a.sucessoTexto ?? '',

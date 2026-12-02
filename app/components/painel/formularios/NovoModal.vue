@@ -41,6 +41,8 @@ const idAbas = useId()
 const gerando = ref(false)
 const salvando = ref(false)
 const erro = ref('')
+/** Barra com porcentagem enquanto a IA monta (enche de uma vez ao terminar). */
+const { porcentagem: progressoIA, ativo: progressoAtivo, iniciar: iniciarProgresso, concluir: concluirProgresso, cancelar: cancelarProgresso } = useProgressoIA()
 
 const EXEMPLOS = [
   'Captar interessados no curso de criação de aplicativos com IA: nome, WhatsApp, cidade, nível de experiência e melhor período para as aulas.',
@@ -58,7 +60,7 @@ watch(aberto, (agora) => {
   erro.value = ''
 })
 
-const largura = computed(() => (etapa.value === 'previa' ? '2xl' : 'lg'))
+const largura = computed(() => (etapa.value === 'previa' ? '3xl' : 'lg'))
 const travado = computed(() => gerando.value || salvando.value)
 const titulo = computed(() => ({
   escolha: 'Novo formulário',
@@ -120,14 +122,18 @@ async function gerar() {
   }
   gerando.value = true
   erro.value = ''
+  iniciarProgresso()
   try {
     const novo = await enviar<GeradoIA>('/api/ia/formulario', { pedido: texto })
+    // A barra enche até 100% e só então abre a conferência.
+    await concluirProgresso()
     gerado.value = novo
     rascunho.value = paraRascunho(novo)
     aba.value = 'perguntas'
     tentouSalvar.value = false
     etapa.value = 'previa'
   } catch (e) {
+    cancelarProgresso()
     erro.value = mensagemDoErro(e, 'A IA não conseguiu montar agora. Tente de novo.')
   } finally {
     gerando.value = false
@@ -179,7 +185,7 @@ async function salvarRascunho() {
 </script>
 
 <template>
-  <AppModal v-model="aberto" :titulo="titulo" :largura="largura" :travado="travado">
+  <AppModal v-model="aberto" :titulo="titulo" :largura="largura" :altura-fixa="etapa === 'previa'" :travado="travado">
     <template v-if="etapa === 'previa' && gerado" #abas>
       <div role="tablist" aria-label="Partes do formulário" class="-mb-px flex gap-1 overflow-x-auto" @keydown="teclarAba">
         <button
@@ -272,17 +278,16 @@ async function salvarRascunho() {
           </li>
         </ul>
       </div>
-      <p v-if="gerando" class="flex items-center gap-2 rounded-lg bg-violet-500/10 px-3 py-2 text-sm text-violet-800 dark:text-violet-200" role="status">
-        <i class="fa-solid fa-wand-magic-sparkles motion-safe:animate-pulse" aria-hidden="true" />
-        A IA está montando o formulário. Leva alguns segundos...
-      </p>
+      <PainelProgressoIA v-if="progressoAtivo" :porcentagem="progressoIA" />
       <p v-if="erro" class="text-sm text-rose-600 dark:text-rose-400" role="alert">{{ erro }}</p>
     </form>
 
     <!-- Conferir o que a IA montou: abas à esquerda, prévia ao vivo à direita -->
-    <div v-else-if="etapa === 'previa' && gerado" class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
+    <div v-else-if="etapa === 'previa' && gerado" class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_460px]">
       <div class="min-w-0 space-y-4">
-        <p v-if="gerado.explicacao" class="flex items-start gap-2 rounded-lg bg-violet-500/10 px-3 py-2.5 text-sm text-violet-900 dark:text-violet-100">
+        <!-- "Gerar de novo": a mesma barra, no alto -->
+        <PainelProgressoIA v-if="progressoAtivo" :porcentagem="progressoIA" />
+        <p v-else-if="gerado.explicacao" class="flex items-start gap-2 rounded-lg bg-violet-500/10 px-3 py-2.5 text-sm text-violet-900 dark:text-violet-100">
           <i class="fa-solid fa-wand-magic-sparkles mt-0.5 text-xs" aria-hidden="true" />
           <span>{{ gerado.explicacao }}</span>
         </p>
@@ -315,7 +320,7 @@ async function salvarRascunho() {
             <PainelFormulariosEditorTextos v-model="rascunho" :erros="errosVisiveis" />
           </section>
           <section class="space-y-3.5">
-            <PainelSecaoTitulo icone="fa-palette" titulo="Aparência" texto="Cor de destaque e texto do botão de envio." />
+            <PainelSecaoTitulo icone="fa-palette" titulo="Aparência" texto="Uma cor ou degradê de duas cores, e o texto do botão de envio." />
             <PainelFormulariosEditorAparencia v-model="rascunho" :erros="errosVisiveis" />
           </section>
         </div>
@@ -337,7 +342,9 @@ async function salvarRascunho() {
       </div>
 
       <aside class="min-w-0 lg:sticky lg:top-0 lg:self-start" aria-label="Prévia do formulário">
-        <PainelFormulariosPrevia :formulario="previa" rolagem classe-rolagem="max-h-[calc(100dvh-17rem)]" />
+        <!-- Altura fixa (a do modal menos título, abas e botões): trocar entre
+             "Uma por vez" e "Todas" não muda o tamanho; o excesso rola aqui dentro. -->
+        <PainelFormulariosPrevia :formulario="previa" rolagem classe-rolagem="h-[calc(min(calc(100dvh_-_2rem),60rem)_-_17rem)] min-h-[22rem]" />
       </aside>
     </div>
 

@@ -130,7 +130,7 @@ async function enviar() {
 </script>
 
 <template>
-  <FormularioPalco :cor="formulario?.aparencia.cor">
+  <FormularioPalco :cor="formulario?.aparencia.cor" :cor2="formulario?.aparencia.cor2">
     <!-- Não encontrado ou fora do ar -->
     <div v-if="!formulario" class="cartao-site rounded-[28px] px-6 py-12 text-center sm:px-12">
       <span class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[color:var(--cor-fundo)] text-[color:var(--cor-forte)]">
@@ -148,7 +148,7 @@ async function enviar() {
         <button
           v-if="!naoExiste"
           type="button"
-          class="flex h-14 w-full max-w-xs items-center justify-center gap-2.5 rounded-2xl bg-[color:var(--cor-forte)] text-lg text-white transition-[filter] hover:brightness-110 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:var(--cor-suave)] disabled:cursor-wait disabled:opacity-80"
+          class="flex h-14 w-full max-w-xs items-center justify-center gap-2.5 rounded-2xl bg-[color:var(--cor-forte)] bg-[image:var(--degrade)] text-lg text-white transition-[filter] hover:brightness-110 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:var(--cor-suave)] disabled:cursor-wait disabled:opacity-80"
           :disabled="status === 'pending'"
           @click="refresh()"
         >

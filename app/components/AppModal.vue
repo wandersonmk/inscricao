@@ -5,13 +5,16 @@ const aberto = defineModel<boolean>({ default: false })
 
 const props = withDefaults(defineProps<{
   titulo?: string
-  /** xl: formulários longos (seções em duas colunas); 2xl: formulários com abas. */
-  largura?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
+  /** xl: formulários longos (seções em duas colunas); 2xl: formulários com abas; 3xl: editor com prévia ao lado. */
+  largura?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl'
+  /** Altura fixa (quase a tela toda): não cresce nem encolhe com o conteúdo, que rola por dentro. */
+  alturaFixa?: boolean
   /** Impede fechar (ex.: enquanto salva). */
   travado?: boolean
 }>(), {
   titulo: undefined,
   largura: 'md',
+  alturaFixa: false,
   travado: false
 })
 
@@ -22,7 +25,8 @@ const classeLargura = computed(() => ({
   md: 'max-w-md',
   lg: 'max-w-2xl',
   xl: 'max-w-5xl',
-  '2xl': 'max-w-6xl'
+  '2xl': 'max-w-6xl',
+  '3xl': 'max-w-[92rem]'
 }[props.largura]))
 
 function fechar() {
@@ -60,7 +64,7 @@ onBeforeUnmount(() => ligarEventos(false))
           aria-modal="true"
           :aria-labelledby="props.titulo ? idTitulo : undefined"
           class="cartao flex max-h-[calc(100dvh-2rem)] w-full flex-col rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
-          :class="classeLargura"
+          :class="[classeLargura, { 'h-[min(calc(100dvh_-_2rem),60rem)]': props.alturaFixa }]"
         >
           <!-- Título e botões ficam fixos; só o conteúdo rola (nunca passa da tela). -->
           <div v-if="props.titulo" class="flex shrink-0 items-center justify-between gap-4 border-b border-border px-5 py-4">

@@ -58,7 +58,7 @@ function ficar() {
 <template>
   <div class="py-4 text-center text-slate-900">
     <!-- Selo: o círculo surge, o anel se espalha e o "certo" aparece -->
-    <span class="selo relative mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[color:var(--cor-forte)] text-white" aria-hidden="true">
+    <span class="selo relative mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[color:var(--cor-forte)] bg-[image:var(--degrade)] text-white" aria-hidden="true">
       <span class="anel absolute inset-0 rounded-full border-2 border-[color:var(--cor)]" />
       <i class="certo fa-solid fa-check text-[34px]" />
     </span>
@@ -89,7 +89,7 @@ function ficar() {
         <a
           :href="destino"
           class="flex h-14 items-center justify-center gap-2.5 rounded-2xl px-6 text-lg transition-[filter,background-color] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:var(--cor-suave)]"
-          :class="linkConversa ? 'border border-slate-300 bg-white text-slate-900 hover:bg-slate-50' : 'bg-[color:var(--cor-forte)] text-white hover:brightness-110'"
+          :class="linkConversa ? 'border border-slate-300 bg-white text-slate-900 hover:bg-slate-50' : 'bg-[color:var(--cor-forte)] bg-[image:var(--degrade)] text-white hover:brightness-110'"
           @click="parar"
         >
           Continuar

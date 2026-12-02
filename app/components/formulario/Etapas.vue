@@ -325,7 +325,7 @@ onBeforeUnmount(() => {
 const classeBotao = 'inline-flex items-center justify-center gap-2.5 rounded-2xl font-normal transition-[filter,transform,background-color,border-color] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:var(--cor-suave)] motion-safe:active:scale-[0.98] disabled:cursor-wait disabled:opacity-80'
 const classePrincipal = computed(() => [
   classeBotao,
-  'botao-cor bg-[color:var(--cor-forte)] text-white hover:brightness-110',
+  'botao-cor bg-[color:var(--cor-forte)] bg-[image:var(--degrade)] text-white hover:brightness-110',
   props.compacto ? 'h-12 px-6 text-[16px]' : 'h-14 px-7 text-[18px]'
 ])
 const classeVoltar = computed(() => [
@@ -356,7 +356,7 @@ const classeVoltar = computed(() => [
       :aria-valuetext="enviado ? 'Concluído' : anuncio || 'Início'"
     >
       <div
-        class="h-full rounded-r-full bg-[color:var(--cor-forte)] transition-[width] duration-500 ease-out motion-reduce:transition-none"
+        class="h-full rounded-r-full bg-[color:var(--cor-forte)] bg-[image:var(--degrade)] transition-[width] duration-500 ease-out motion-reduce:transition-none"
         :style="{ width: `${progresso}%` }"
       />
     </div>

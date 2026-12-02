@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { APP } from '~/constants/app'
 
-// Moldura da página do formulário (<FormularioPalco :cor>): cor de destaque,
-// fundo animado, logo pequeno no alto e o conteúdo no meio da tela.
-// Com `contido`, cabe numa caixa (prévia do painel) em vez da tela toda.
+// Moldura da página do formulário (<FormularioPalco :cor :cor2>): cores de
+// destaque (a 2ª faz o degradê), fundo animado, logo pequeno no alto e o
+// conteúdo no meio da tela. Com `contido`, cabe numa caixa (prévia do painel).
 withDefaults(defineProps<{
   cor?: string | null
+  cor2?: string | null
   contido?: boolean
-}>(), { cor: null, contido: false })
+}>(), { cor: null, cor2: null, contido: false })
 </script>
 
 <template>
-  <FormularioMoldura :cor="cor" class="relative isolate text-slate-900" :class="contido ? 'overflow-hidden' : ''">
+  <FormularioMoldura :cor="cor" :cor2="cor2" class="relative isolate text-slate-900" :class="contido ? 'overflow-hidden' : ''">
     <FormularioFundo :contido="contido" />
     <div class="relative flex flex-col" :class="contido ? 'min-h-[36rem]' : 'min-h-dvh'">
       <header class="flex justify-center px-4" :class="contido ? 'pt-4' : 'pt-5 sm:pt-7'">

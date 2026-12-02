@@ -37,6 +37,8 @@ export interface CampoFormulario {
 export interface AparenciaFormulario {
   /** Cor de destaque (hex). */
   cor?: string
+  /** Segunda cor (hex): com ela, botões e barra ficam em degradê da 1ª para a 2ª. */
+  cor2?: string
   /** Texto do botão de enviar. */
   botao?: string
   sucessoTitulo?: string

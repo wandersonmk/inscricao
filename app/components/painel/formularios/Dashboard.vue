@@ -220,6 +220,8 @@ const mostrarRanking = computed(() => !alvo.value)
         >
           <i class="fa-solid fa-rotate-right text-sm" :class="{ 'motion-safe:animate-spin': carregando }" aria-hidden="true" />
         </button>
+        <!-- Ações da página na mesma linha dos filtros (ex.: "Novo formulário"). -->
+        <slot name="acoes" />
       </div>
     </div>
 

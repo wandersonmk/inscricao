@@ -1,13 +1,15 @@
 <script setup lang="ts">
-// Aplica a cor de destaque do formulário (<FormularioMoldura :cor>) em
+// Aplica as cores do formulário (<FormularioMoldura :cor :cor2>) em
 // variáveis CSS usadas pelos campos, botões, fundo e tela final:
-//   --cor:       a cor escolhida;
-//   --cor-forte: a mesma, escurecida até ler bem com letra branca
-//                (contraste mínimo de 4,5:1), para botão e marcações;
-//   --cor-2:     a vizinha no círculo de cores (luzes do fundo);
-//   --cor-clara: um tom bem claro (fundo da página);
-//   --cor-suave: anel de foco; --cor-fundo: fundo da opção marcada.
-const props = withDefaults(defineProps<{ cor?: string | null }>(), { cor: null })
+//   --cor:         a 1ª cor;
+//   --cor-forte:   a mesma, escurecida até ler bem com letra branca
+//                  (contraste mínimo de 4,5:1), para marcações;
+//   --cor-2:       a 2ª cor (sem ela, a vizinha no círculo de cores): luzes do fundo;
+//   --cor-2-forte / --cor-2-clara: a 2ª cor escurecida / bem clara;
+//   --degrade:     fundo dos botões e da barra: da 1ª para a 2ª cor (sem a 2ª, cor única);
+//   --cor-clara:   um tom bem claro (fundo da página);
+//   --cor-suave:   anel de foco; --cor-fundo: fundo da opção marcada.
+const props = withDefaults(defineProps<{ cor?: string | null, cor2?: string | null }>(), { cor: null, cor2: null })
 
 type Rgb = [number, number, number]
 
@@ -41,22 +43,36 @@ function girar([r, g, b]: Rgb, graus: number): Rgb {
   return [a, b2, c2].map(v => Math.round((v + m) * 255)) as Rgb
 }
 
-const variaveis = computed(() => {
-  const hex = props.cor && /^#[0-9a-f]{6}$/i.test(props.cor) ? props.cor : APARENCIA_PADRAO.cor
-  const base = canais(hex)
+const HEX = /^#[0-9a-f]{6}$/i
+
+/** Escurece aos poucos até o branco ler bem por cima. */
+function forteDe(base: Rgb): Rgb {
   let forte = base
-  // Escurece aos poucos até o branco ler bem por cima.
   for (let i = 0; i < 12 && 1.05 / (luminancia(forte) + 0.05) < 4.5; i++) {
     forte = forte.map(c => Math.round(c * 0.9)) as Rgb
   }
+  return forte
+}
+
+const claraDe = (base: Rgb) => base.map(c => Math.round(c + (255 - c) * 0.93)) as Rgb
+const rgb = (c: Rgb) => `rgb(${c.join(' ')})`
+
+const variaveis = computed(() => {
+  const hex = props.cor && HEX.test(props.cor) ? props.cor : APARENCIA_PADRAO.cor
+  const hex2 = props.cor2 && HEX.test(props.cor2) ? props.cor2 : null
+  const base = canais(hex)
+  const forte = forteDe(base)
+  const base2 = hex2 ? canais(hex2) : girar(base, 38)
+  const forte2 = hex2 ? forteDe(base2) : forte
   const [r, g, b] = base
-  const vizinha = girar(base, 38)
-  const clara = base.map(c => Math.round(c + (255 - c) * 0.93)) as Rgb
   return {
     '--cor': hex,
-    '--cor-forte': `rgb(${forte.join(' ')})`,
-    '--cor-2': `rgb(${vizinha.join(' ')})`,
-    '--cor-clara': `rgb(${clara.join(' ')})`,
+    '--cor-forte': rgb(forte),
+    '--cor-2': rgb(base2),
+    '--cor-2-forte': rgb(forte2),
+    '--cor-clara': rgb(claraDe(base)),
+    '--cor-2-clara': rgb(claraDe(hex2 ? base2 : base)),
+    '--degrade': `linear-gradient(120deg, ${rgb(forte)}, ${rgb(forte2)})`,
     '--cor-suave': `rgb(${r} ${g} ${b} / 0.22)`,
     '--cor-fundo': `rgb(${r} ${g} ${b} / 0.07)`
   }

@@ -10,10 +10,11 @@ withDefaults(defineProps<{
 
 <template>
   <div class="pointer-events-none inset-0 -z-10 overflow-hidden" :class="contido ? 'absolute' : 'fixed'" aria-hidden="true">
-    <div class="absolute inset-0 bg-[linear-gradient(165deg,var(--cor-clara)_0%,#ffffff_48%,var(--cor-clara)_100%)]" />
+    <!-- Do tom claro da 1ª cor (alto) ao da 2ª (pé); sem 2ª cor, os dois são iguais. -->
+    <div class="absolute inset-0 bg-[linear-gradient(165deg,var(--cor-clara)_0%,#ffffff_48%,var(--cor-2-clara)_100%)]" />
     <div class="luz luz-1 bg-[color:var(--cor)]" />
     <div class="luz luz-2 bg-[color:var(--cor-2)]" />
-    <div class="luz luz-3 bg-[color:var(--cor)]" />
+    <div class="luz luz-3 bg-[color:var(--cor-2)]" />
     <div class="grade absolute inset-0" />
     <div class="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-white/70 to-transparent" />
   </div>

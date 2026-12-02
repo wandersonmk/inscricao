@@ -99,7 +99,7 @@ function recomecar() {
       class="font-marca text-slate-900"
       :class="rolagem ? [classeRolagem, 'overflow-y-auto overscroll-contain'] : ''"
     >
-      <FormularioPalco :cor="formulario.aparencia.cor" contido>
+      <FormularioPalco :cor="formulario.aparencia.cor" :cor2="formulario.aparencia.cor2" contido>
         <FormularioEtapas
           v-if="modo === 'pessoa'"
           ref="etapas"

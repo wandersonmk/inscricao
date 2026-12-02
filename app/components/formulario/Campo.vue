@@ -245,6 +245,21 @@ function classeOpcao(marcada: boolean) {
         <i class="fa-solid fa-chevron-down pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-sm text-slate-600" aria-hidden="true" />
       </div>
 
+      <!-- Cidade: busca com a lista da região e opção de escrever livre -->
+      <FormularioCampoCidade
+        v-else-if="campo.tipo === 'cidade'"
+        :id-campo="id"
+        :model-value="texto"
+        :placeholder="campo.placeholder"
+        :obrigatorio="campo.obrigatorio"
+        :erro="erro"
+        :descritores="descritores"
+        :classe-caixa="classeCaixa"
+        :altura-caixa="alturaCaixa"
+        :compacto="compacto || !grande"
+        @update:model-value="emit('update:modelValue', $event)"
+      />
+
       <input
         v-else
         :id="id"

@@ -22,6 +22,16 @@ export const LISTA_TIPOS_CAMPO = Object.keys(TIPOS_CAMPO) as TipoCampo[]
 /** Cores de destaque sugeridas para o formulário. */
 export const CORES_FORMULARIO = ['#7c3aed', '#4f46e5', '#2563eb', '#0891b2', '#059669', '#d97706', '#e11d48', '#0f172a']
 
+/** Combinações prontas de degradê (1ª cor → 2ª cor). */
+export const DEGRADES_FORMULARIO: { nome: string, cor: string, cor2: string }[] = [
+  { nome: 'Violeta e rosa', cor: '#7c3aed', cor2: '#db2777' },
+  { nome: 'Preto e roxo', cor: '#0f172a', cor2: '#7c3aed' },
+  { nome: 'Azul e ciano', cor: '#2563eb', cor2: '#0891b2' },
+  { nome: 'Índigo e violeta', cor: '#4338ca', cor2: '#a21caf' },
+  { nome: 'Verde e azul', cor: '#059669', cor2: '#2563eb' },
+  { nome: 'Laranja e rosa', cor: '#ea580c', cor2: '#e11d48' }
+]
+
 export const APARENCIA_PADRAO: Required<Pick<AparenciaFormulario, 'cor' | 'botao' | 'sucessoTitulo' | 'sucessoTexto'>> = {
   cor: '#7c3aed',
   botao: 'Enviar',
@@ -96,6 +106,7 @@ export function normalizarAparencia(entrada: unknown): AparenciaFormulario {
   const a = (entrada ?? {}) as AparenciaFormulario
   const saida: AparenciaFormulario = {}
   if (typeof a.cor === 'string' && /^#[0-9a-f]{6}$/i.test(a.cor)) saida.cor = a.cor.toLowerCase()
+  if (typeof a.cor2 === 'string' && /^#[0-9a-f]{6}$/i.test(a.cor2)) saida.cor2 = a.cor2.toLowerCase()
   const botao = texto(a.botao, 40)
   if (botao) saida.botao = botao
   const sucessoTitulo = texto(a.sucessoTitulo, 120)

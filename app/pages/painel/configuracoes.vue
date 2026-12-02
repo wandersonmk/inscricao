@@ -157,7 +157,7 @@ const USOS = [
                 {{ situacao.texto }}
               </span>
             </div>
-            <p class="mt-1 text-sm text-muted-foreground">Inteligência artificial do painel e do assistente do site. Modelo: Claude Opus 5.5.</p>
+            <p class="mt-1 text-sm text-muted-foreground">Inteligência artificial do painel e do assistente do site. Modelo: Claude Sonnet 5.5 (inteligente e econômico).</p>
           </div>
           <PainelInterruptor v-if="claude" v-model="ativo" rotulo="Ligado" :disabled="mudandoAtivo" />
         </header>

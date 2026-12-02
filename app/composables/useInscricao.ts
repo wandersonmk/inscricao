@@ -28,8 +28,13 @@ async function focarPrimeiroErro() {
  * A mesma chave de envio vale até salvar: tocar duas vezes ou tentar de novo
  * depois de uma falha não cria inscrição repetida.
  */
-export function useInscricao(tipo: TipoInscricao, opcoes: { aoCursoIndisponivel?: () => void } = {}) {
-  const form = reactive<InscricaoFormulario>(formularioVazio())
+export function useInscricao(
+  tipo: TipoInscricao,
+  opcoes: { aoCursoIndisponivel?: () => void, cursoInicial?: string } = {}
+) {
+  // O curso já vem marcado quando a pessoa chega por um link de curso; isso
+  // não conta como "começou a preencher" (o observador abaixo nasce depois).
+  const form = reactive<InscricaoFormulario>({ ...formularioVazio(), cursoId: opcoes.cursoInicial ?? '' })
   const erros = ref<ErrosInscricao>({})
   const erroGeral = ref('')
   const enviando = ref(false)
@@ -43,6 +48,16 @@ export function useInscricao(tipo: TipoInscricao, opcoes: { aoCursoIndisponivel?
     })
   }
 
+  // Dashboard: a primeira coisa que a pessoa digita ou escolhe conta como
+  // "começou a preencher". "Outro curso" marcado sozinho pela tela não conta.
+  const pararDeOuvir = watch(
+    () => [form.nome, form.whatsapp, form.cpf, form.cep, form.cursoId === OUTRO_CURSO ? form.cursoSugerido : form.cursoId],
+    () => {
+      registrarEvento('inicio')
+      pararDeOuvir()
+    }
+  )
+
   async function enviar() {
     if (enviando.value) return
     erroGeral.value = ''
@@ -55,7 +70,7 @@ export function useInscricao(tipo: TipoInscricao, opcoes: { aoCursoIndisponivel?
     chaveEnvio ||= novaChaveEnvio()
     enviando.value = true
     try {
-      const corpo: EnvioInscricao = { ...form, tipo, chaveEnvio }
+      const corpo: EnvioInscricao = { ...form, tipo, chaveEnvio, visitanteId: visitanteId() }
       resultado.value = await $fetch<ResultadoEnvio>('/api/inscricoes', { method: 'POST', body: corpo })
       chaveEnvio = ''
       window.scrollTo({ top: 0 })

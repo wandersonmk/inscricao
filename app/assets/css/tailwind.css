@@ -2,18 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Cores do tema. Mesmos valores do Agzap Aplicativo: claro em :root e o
-   escuro roxo do painel em .dark (o app abre sempre no escuro; ver
-   nuxt.config.ts).
+/* Cores do tema. Base do Agzap Aplicativo: claro em :root e o escuro roxo
+   em .dark. O site público é sempre claro; o painel alterna (ver app.vue e
+   useTemaPainel.ts).
    Fica FORA do @layer de propósito: dentro dele o Tailwind apaga o .dark,
-   porque a classe só aparece no nuxt.config.ts, que ele não lê. */
+   porque a classe só aparece em código que ele não lê. */
 :root {
   --background: 0 0% 100%;
   --foreground: 222.2 84% 4.9%;
   --card: 0 0% 100%;
   --card-foreground: 222.2 84% 4.9%;
-  --primary: 222.2 47.4% 11.2%;
-  --primary-foreground: 210 40% 98%;
+  --primary: 262.1 83.3% 57.8%;    /* #7c3aed: o violeta da Academy também no claro (o Agzap usa azul-marinho) */
+  --primary-foreground: 0 0% 100%;
   --secondary: 210 40% 96.1%;
   --secondary-foreground: 222.2 47.4% 11.2%;
   --muted: 210 40% 96.1%;
@@ -24,7 +24,7 @@
   --destructive-foreground: 210 40% 98%;
   --border: 214.3 31.8% 91.4%;
   --input: 214.3 31.8% 91.4%;
-  --ring: 222.2 84% 4.9%;
+  --ring: 262.1 83.3% 57.8%;
 }
 
 .dark {
@@ -55,6 +55,63 @@
 
   body {
     @apply bg-background text-foreground antialiased;
+  }
+}
+
+@layer components {
+  /* Botão principal do site público (referência: Stripe). Violeta sólido,
+     uma linha de luz por dentro e sombra em camadas. No hover, um brilho
+     passa uma vez. Arredondado em pílula; nos cartões, troque com rounded-xl. */
+  .botao-site {
+    @apply relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full bg-violet-600 px-6 text-[15px] text-white transition-[background-color,transform] duration-200 hover:bg-violet-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.18),
+      0 1px 2px rgb(76 29 149 / 0.3),
+      0 10px 24px -8px rgb(124 58 237 / 0.55);
+  }
+  .botao-site::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.22) 50%, transparent 65%);
+    transform: translateX(-120%);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .botao-site::after {
+      transition: transform 0.8s ease;
+    }
+    .botao-site:hover::after {
+      transform: translateX(120%);
+    }
+  }
+
+  /* Cartão do site público: borda fina (a 1ª sombra) e sombra em camadas,
+     do contato com o fundo até a luz violeta longe. Sem ring do Tailwind:
+     ele também usa box-shadow e apagaria esta. */
+  .cartao-site {
+    @apply rounded-2xl bg-white;
+    box-shadow:
+      0 0 0 1px rgb(15 23 42 / 0.06),
+      0 1px 2px rgb(15 23 42 / 0.06),
+      0 8px 16px -6px rgb(15 23 42 / 0.10),
+      0 28px 56px -16px rgb(76 29 149 / 0.24);
+  }
+  /* Cartão que sobe um pouco no hover (passos, dúvidas). */
+  .cartao-elevar {
+    transition: transform 0.25s ease, box-shadow 0.25s ease;
+  }
+  .cartao-elevar:hover {
+    box-shadow:
+      0 0 0 1px rgb(124 58 237 / 0.16),
+      0 2px 4px rgb(15 23 42 / 0.06),
+      0 14px 24px -8px rgb(15 23 42 / 0.12),
+      0 40px 72px -20px rgb(76 29 149 / 0.34);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .cartao-elevar:hover {
+      transform: translateY(-4px);
+    }
   }
 }
 

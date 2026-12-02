@@ -1,11 +1,9 @@
 <template>
-  <div class="relative flex min-h-screen flex-col bg-background">
-    <!-- Brilhos roxos de fundo, como nas telas públicas do Agzap -->
-    <div class="pointer-events-none fixed inset-0 overflow-hidden" aria-hidden="true">
-      <div class="absolute left-0 top-0 h-96 w-96 -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-br from-purple-900/30 via-purple-800/20 to-transparent blur-3xl" />
-      <div class="absolute right-0 top-0 h-80 w-80 -translate-y-1/3 translate-x-1/3 rounded-full bg-gradient-to-bl from-violet-900/25 via-purple-700/15 to-transparent blur-3xl" />
-      <div class="absolute bottom-0 left-0 h-72 w-72 -translate-x-1/3 translate-y-1/3 rounded-full bg-gradient-to-tr from-indigo-900/20 via-purple-800/15 to-transparent blur-3xl" />
-      <div class="absolute bottom-0 right-0 h-96 w-96 translate-x-1/4 translate-y-1/4 rounded-full bg-gradient-to-tl from-purple-900/25 via-violet-800/20 to-transparent blur-3xl" />
+  <div class="fonte-site relative flex min-h-screen flex-col overflow-x-clip bg-white font-marca text-slate-900">
+    <!-- Fundo: grade fina que some para baixo e luz violeta no alto -->
+    <div class="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[760px]" aria-hidden="true">
+      <div class="grade absolute inset-0" />
+      <div class="absolute inset-x-0 top-0 h-[560px] bg-[radial-gradient(60%_60%_at_50%_0%,theme(colors.violet.100/70%),transparent)]" />
     </div>
 
     <AppHeader />
@@ -15,5 +13,22 @@
     </main>
 
     <AppFooter class="relative" />
+
+    <AppVoltarTopo />
   </div>
 </template>
+
+<style scoped>
+/* Inter com os números e letras alternativos que deixam a leitura mais limpa. */
+.fonte-site {
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+}
+.grade {
+  background-image:
+    linear-gradient(to right, rgb(15 23 42 / 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(15 23 42 / 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  background-position: center top;
+  mask-image: radial-gradient(ellipse 70% 65% at 50% 0%, black 30%, transparent 100%);
+}
+</style>

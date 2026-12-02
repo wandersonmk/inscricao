@@ -23,6 +23,9 @@ interface LinhaResultado {
   curso_sugerido: string | null
   valor: number | null
   link_pagamento: string | null
+  chave_pix: string | null
+  pix_titular: string | null
+  whatsapp_comprovante: string | null
 }
 
 export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
@@ -64,6 +67,15 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
         curso_sugerido: outro ? form.cursoSugerido : null
       }
     })
+
+    // Dashboard: liga esta inscrição à visita. Se falhar, a inscrição já está salva.
+    const visitante = String(corpo?.visitanteId ?? '')
+    if (UUID.test(visitante)) {
+      await chamarFuncaoSupabase('academy_registrar_evento', {
+        dados: { visitante, evento: 'envio', pagina: tipo === 'matricula' ? '/matricula' : '/pre-matricula' }
+      }).catch(falha => console.error('[api/inscricoes] não registrou o envio:', erroDoSupabase(falha) ?? falha))
+    }
+
     return {
       id: r.id,
       tipo: r.tipo,
@@ -71,7 +83,11 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
       cursoNome: r.curso_nome,
       cursoSugerido: r.curso_sugerido,
       valor: r.valor === null ? null : Number(r.valor),
-      linkPagamento: r.link_pagamento
+      linkPagamento: r.link_pagamento,
+      nome: form.nome.trim().replace(/\s+/g, ' '),
+      chavePix: r.chave_pix ?? null,
+      pixTitular: r.pix_titular ?? null,
+      whatsappComprovante: r.whatsapp_comprovante ?? null
     }
   } catch (erro) {
     const pg = erroDoSupabase(erro)

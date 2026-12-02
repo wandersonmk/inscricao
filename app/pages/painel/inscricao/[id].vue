@@ -97,13 +97,13 @@ async function mudarStatus(novo: StatusInscricao) {
 
 <template>
   <div class="space-y-5">
-    <NuxtLink to="/painel" class="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+    <NuxtLink to="/painel/inscricoes" class="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
       <i class="fa-solid fa-arrow-left text-xs" aria-hidden="true" /> Inscrições
     </NuxtLink>
 
     <div v-if="carregando" class="space-y-3">
-      <div class="h-10 w-64 animate-pulse rounded-lg bg-card" />
-      <div class="h-64 animate-pulse rounded-2xl bg-card" />
+      <div class="h-10 w-64 rounded-lg bg-muted motion-safe:animate-pulse" />
+      <div class="h-64 rounded-2xl bg-muted motion-safe:animate-pulse" />
     </div>
 
     <div v-else-if="erro" class="rounded-2xl border border-border bg-card px-6 py-12 text-center">
@@ -174,10 +174,10 @@ async function mudarStatus(novo: StatusInscricao) {
                 </div>
                 <div>
                   <dt class="text-xs text-muted-foreground">Pagamento</dt>
-                  <dd v-if="inscricao.pagamento_confirmado_em" class="mt-1 text-green-300">
+                  <dd v-if="inscricao.pagamento_confirmado_em" class="mt-1 text-green-700 dark:text-green-300">
                     Confirmado em {{ formatarDataHora(inscricao.pagamento_confirmado_em) }}{{ inscricao.pagamento_confirmado_por === membro?.id ? ' (por você)' : '' }}
                   </dd>
-                  <dd v-else class="mt-1 text-amber-300">Ainda não confirmado</dd>
+                  <dd v-else class="mt-1 text-amber-700 dark:text-amber-300">Ainda não confirmado</dd>
                 </div>
                 <div v-if="linkPagamento" class="sm:col-span-2">
                   <dt class="text-xs text-muted-foreground">Link de pagamento</dt>
@@ -232,7 +232,7 @@ async function mudarStatus(novo: StatusInscricao) {
               </AppButton>
             </template>
 
-            <p v-if="erroAcao && !confirmar" role="alert" class="text-sm text-red-300">{{ erroAcao }}</p>
+            <p v-if="erroAcao && !confirmar" role="alert" class="text-sm text-red-600 dark:text-red-300">{{ erroAcao }}</p>
           </section>
 
           <section class="rounded-2xl border border-border bg-card p-5">
@@ -264,12 +264,12 @@ async function mudarStatus(novo: StatusInscricao) {
       <div v-if="inscricao" class="space-y-3 text-sm">
         <template v-if="confirmar === 'pagamento_confirmado'">
           <p>Confira no serviço de pagamento se o valor de <strong class="font-medium">{{ formatarMoeda(inscricao.valor) }}</strong> de <strong class="font-medium">{{ inscricao.nome }}</strong> entrou.</p>
-          <p class="text-muted-foreground">A matrícula passa para <span class="text-green-300">{{ STATUS.pagamento_confirmado.rotulo }}</span>. Dá para desfazer depois, se precisar.</p>
+          <p class="text-muted-foreground">A matrícula passa para <span class="text-green-700 dark:text-green-300">{{ STATUS.pagamento_confirmado.rotulo }}</span>. Dá para desfazer depois, se precisar.</p>
         </template>
         <p v-else class="text-muted-foreground">
-          A matrícula de {{ inscricao.nome }} volta para <span class="text-amber-300">{{ STATUS.aguardando_pagamento.rotulo }}</span> e a data da confirmação é apagada.
+          A matrícula de {{ inscricao.nome }} volta para <span class="text-amber-700 dark:text-amber-300">{{ STATUS.aguardando_pagamento.rotulo }}</span> e a data da confirmação é apagada.
         </p>
-        <p v-if="erroAcao" role="alert" class="text-red-300">{{ erroAcao }}</p>
+        <p v-if="erroAcao" role="alert" class="text-red-600 dark:text-red-300">{{ erroAcao }}</p>
       </div>
       <template #rodape>
         <AppButton variant="ghost" :disabled="salvando" @click="confirmar = null">Cancelar</AppButton>

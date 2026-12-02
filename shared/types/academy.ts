@@ -16,6 +16,18 @@ export interface CursoPublico {
   valor: number | null
   aceitaMatricula: boolean
   aceitaPreMatricula: boolean
+  /** Detalhes da turma (todos opcionais; o site só mostra o que tiver). */
+  subtitulo: string | null
+  cargaHoras: number | null
+  encontros: number | null
+  /** Primeiro encontro, "AAAA-MM-DD". */
+  inicio: string | null
+  agenda: string | null
+  horario: string | null
+  nivel: string | null
+  professor: string | null
+  /** Máximo de parcelas sem juros no cartão (só com matrícula aberta). */
+  parcelas: number | null
 }
 
 /** O que a pessoa preenche. `cursoId` é o id do curso, "outro" ou vazio. */
@@ -44,6 +56,8 @@ export interface EnvioInscricao extends InscricaoFormulario {
   tipo: TipoInscricao
   /** Gerada pela página a cada envio: repetir o envio não duplica a inscrição. */
   chaveEnvio: string
+  /** Código anônimo do navegador, para o dashboard ligar visita e envio. */
+  visitanteId?: string
 }
 
 /** Resposta do POST /api/inscricoes. */
@@ -55,6 +69,13 @@ export interface ResultadoEnvio {
   cursoSugerido: string | null
   valor: number | null
   linkPagamento: string | null
+  /** Nome de quem se inscreveu (vai na mensagem do comprovante). */
+  nome: string
+  /** Pix direto do curso (só na matrícula): chave para copiar e WhatsApp do comprovante. */
+  chavePix: string | null
+  /** Nome de quem recebe o Pix (ex.: Agzap Systems). */
+  pixTitular: string | null
+  whatsappComprovante: string | null
 }
 
 /** Linha de public.academy_cursos (painel). */
@@ -66,6 +87,19 @@ export interface Curso {
   mostrar_na_pre_matricula: boolean
   matricula_aberta: boolean
   ordem: number
+  subtitulo: string | null
+  carga_horas: number | null
+  encontros: number | null
+  inicio: string | null
+  agenda: string | null
+  horario: string | null
+  nivel: string | null
+  professor: string | null
+  parcelas: number | null
+  chave_pix: string | null
+  pix_titular: string | null
+  /** DDD + número, só dígitos. */
+  whatsapp_comprovante: string | null
   criado_em: string
   atualizado_em: string
 }

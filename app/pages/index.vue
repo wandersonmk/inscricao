@@ -1,52 +1,359 @@
 <script setup lang="ts">
+// Página inicial (referência: Stripe). Texto à esquerda e o cartão da turma à
+// direita, como um resumo de compra. Depois: como funciona, dúvidas e chamada final.
+// A pré-matrícula só aparece quando algum curso estiver aberto para ela.
 import { APP } from '~/constants/app'
+import { tomDaTurma } from '~/constants/turmas'
 
-// Os links que a escola compartilha são /pre-matricula e /matricula.
-// Esta página só aponta para os dois.
-const caminhos = [
+useHead({ title: 'Inscrições' })
+
+const { data: cursos, error, status, refresh } = await useCursosPublicos()
+const abertos = computed(() => cursos.value.filter(c => c.aceitaMatricula))
+const comPre = computed(() => cursos.value.filter(c => c.aceitaPreMatricula))
+/** Um curso só: ele vira o destaque e os botões já levam direto para ele. */
+const destaque = computed(() => (abertos.value.length === 1 ? abertos.value[0]! : null))
+const linkPrincipal = computed(() => (destaque.value ? `/matricula?curso=${destaque.value.id}` : '/matricula'))
+/** Várias turmas: um cartão por curso no topo e a seção "Turmas abertas" com os detalhes. */
+const variasTurmas = computed(() => abertos.value.length > 1)
+/** 3 ou mais: a seção "Turmas abertas" fica com 3 colunas no computador. */
+const tresColunas = computed(() => abertos.value.length >= 3)
+
+// As seções alternam fundo tingido e branco, com ou sem "Turmas abertas".
+const FUNDO_TINGIDO = 'border-y border-slate-900/[0.06] bg-gradient-to-b from-slate-50 via-slate-50 to-violet-50/60'
+const FUNDO_BRANCO = 'bg-white'
+const fundoComo = computed(() => (variasTurmas.value ? FUNDO_BRANCO : FUNDO_TINGIDO))
+const fundoDuvidas = computed(() => (variasTurmas.value ? FUNDO_TINGIDO : FUNDO_BRANCO))
+
+/** Maior número de parcelas sem juros entre as turmas abertas. */
+const maxParcelas = computed(() => Math.max(0, ...abertos.value.map(c => c.parcelas ?? 0)))
+const parcelasIguais = computed(() => abertos.value.every(c => (c.parcelas ?? 0) === maxParcelas.value))
+
+const numeros = [
+  { valor: '2 min', rotulo: 'para preencher' },
+  { valor: 'Sem papel', rotulo: 'tudo pela internet' },
+  { valor: 'Pix ou cartão', rotulo: 'pagamento seguro' }
+]
+
+const passos = [
+  { icone: 'fa-graduation-cap', titulo: 'Escolha o curso', texto: 'Veja a turma e o valor antes de começar.' },
+  { icone: 'fa-pen-to-square', titulo: 'Preencha seus dados', texto: 'Uma pergunta por vez: nome, WhatsApp, CPF e endereço. Leva uns 2 minutos.' },
+  { icone: 'fa-credit-card', titulo: 'Pague e pronto', texto: 'Pix ou cartão de crédito. Depois do pagamento, a equipe confirma sua matrícula.' }
+]
+
+const duvidas = computed(() => [
   {
-    para: '/pre-matricula',
-    icone: 'fa-lightbulb',
-    titulo: 'Ainda estou escolhendo',
-    texto: 'Conte qual curso você gostaria de fazer. A equipe pode falar com você pelo WhatsApp.',
-    acao: 'Fazer pré-matrícula'
+    pergunta: 'Quais são as formas de pagamento?',
+    resposta: 'Pix ou cartão de crédito. Assim que você envia seus dados, aparece o botão que abre o pagamento no link seguro da InfinitePay.'
+  },
+  ...(maxParcelas.value > 1
+    ? [{
+        pergunta: 'Posso parcelar?',
+        resposta: parcelasIguais.value
+          ? `Sim. No cartão de crédito, em até ${maxParcelas.value}x sem juros. No Pix, o pagamento é à vista.`
+          : `Sim. No cartão de crédito, em até ${maxParcelas.value}x sem juros, conforme o curso (o número de parcelas aparece em cada turma). No Pix, o pagamento é à vista.`
+      }]
+    : []),
+  {
+    pergunta: 'Onde são as aulas?',
+    resposta: `Na Agzap Academy: ${APP.local.endereco}, ${APP.local.cidade} (CEP ${APP.local.cep}).`
   },
   {
-    para: '/matricula',
-    icone: 'fa-user-graduate',
-    titulo: 'Já escolhi minha turma',
-    texto: 'Escolha o curso, confira o valor, preencha seus dados e siga para o pagamento.',
-    acao: 'Fazer matrícula'
-  }
-]
+    pergunta: 'Quando a minha matrícula fica confirmada?',
+    resposta: 'Depois do pagamento, a equipe da Agzap Academy confere e confirma a sua matrícula. Qualquer novidade, falamos com você pelo WhatsApp que você informou.'
+  },
+  {
+    pergunta: 'Por que vocês pedem CPF e endereço?',
+    resposta: 'Eles são usados só para registrar a sua matrícula, e só a equipe da Academy tem acesso a esses dados.'
+  },
+  {
+    pergunta: 'Errei um dado. E agora?',
+    resposta: 'Antes de enviar, você confere tudo numa tela de revisão e pode alterar qualquer informação.'
+  },
+  ...(comPre.value.length
+    ? [{
+        pergunta: 'Ainda não decidi. Posso só deixar meu interesse?',
+        resposta: 'Pode. Faça a pré-matrícula: você não paga nada agora e a equipe fala com você pelo WhatsApp.'
+      }]
+    : [])
+])
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-4xl px-4 py-14 sm:px-6 sm:py-20">
-    <div class="text-center">
-      <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">{{ APP.nome }}</h1>
-      <p class="mx-auto mt-3 max-w-lg text-sm text-muted-foreground sm:text-base">
-        Escolha como você quer começar.
-      </p>
-    </div>
+  <div>
+    <!-- ============ Topo ============ -->
+    <!-- Uma turma: texto à esquerda e o cartão à direita. Várias: título no
+         centro e as turmas lado a lado logo abaixo. -->
+    <section
+      class="mx-auto w-full max-w-6xl px-4 pb-16 pt-10 sm:px-6 sm:pt-16 lg:pb-24"
+      :class="variasTurmas ? 'lg:pt-16' : 'grid items-center gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:pt-20'"
+    >
+      <div :class="variasTurmas ? 'mx-auto max-w-4xl text-center' : 'text-center lg:text-left'">
+        <NuxtLink
+          v-if="abertos.length"
+          :to="linkPrincipal"
+          class="surgir group inline-flex max-w-full items-center gap-2.5 rounded-full bg-white py-1 pl-1 pr-3 text-xs text-slate-600 shadow-[0_1px_2px_rgb(15_23_42/0.05)] ring-1 ring-inset ring-slate-900/10 transition-shadow hover:ring-slate-900/20"
+        >
+          <AppSelo tom="sucesso" ponto pulsar forma="pilula">Matrículas abertas</AppSelo>
+          <span class="truncate">{{ destaque ? destaque.nome : `${abertos.length} turmas disponíveis` }}</span>
+          <i class="fa-solid fa-chevron-right text-[9px] text-slate-400 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+        </NuxtLink>
 
-    <div class="mt-10 grid gap-4 sm:grid-cols-2">
-      <NuxtLink
-        v-for="caminho in caminhos"
-        :key="caminho.para"
-        :to="caminho.para"
-        class="group flex flex-col rounded-2xl border border-border bg-card p-6 transition-colors hover:border-primary/50"
+        <h1 class="surgir mt-6 text-[2.3rem] font-medium leading-[1.06] tracking-[-0.035em] text-slate-950 sm:text-6xl lg:text-[3.6rem]" style="--atraso: 60ms">
+          Sua matrícula na
+          <span class="bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-500 bg-clip-text text-transparent">Agzap Academy</span>
+          em poucos minutos
+        </h1>
+        <p class="surgir mx-auto mt-6 max-w-xl text-lg leading-relaxed text-slate-600" :class="{ 'lg:mx-0': !variasTurmas }" style="--atraso: 120ms">
+          Escolha o curso, responda algumas perguntas rápidas e pague com Pix ou cartão de crédito. Sem fila e sem papelada.
+        </p>
+
+        <div
+          v-if="abertos.length"
+          class="surgir mt-9 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-center"
+          :class="{ 'lg:justify-start': !variasTurmas }"
+          style="--atraso: 180ms"
+        >
+          <NuxtLink :to="linkPrincipal" class="botao-site group h-12">
+            Começar minha matrícula
+            <i class="fa-solid fa-arrow-right text-sm transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+          </NuxtLink>
+          <a
+            href="#como-funciona"
+            class="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-white px-6 text-[15px] text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-slate-50 hover:text-slate-900"
+          >
+            Como funciona
+            <i class="fa-solid fa-chevron-down text-[10px] text-slate-400" aria-hidden="true" />
+          </a>
+        </div>
+
+        <dl v-if="!variasTurmas" class="surgir mx-auto mt-12 grid max-w-lg grid-cols-3 divide-x divide-slate-900/[0.07] lg:mx-0" style="--atraso: 240ms">
+          <div v-for="n in numeros" :key="n.valor" class="px-3 first:pl-0 last:pr-0 sm:px-5">
+            <dt class="sr-only">{{ n.rotulo }}</dt>
+            <dd class="text-base font-medium tracking-tight text-slate-900 sm:text-lg">{{ n.valor }}</dd>
+            <dd class="mt-0.5 text-xs text-slate-500">{{ n.rotulo }}</dd>
+          </div>
+        </dl>
+      </div>
+
+      <!-- Várias turmas: lado a lado, abaixo do título, cada uma com a sua cor -->
+      <div
+        v-if="variasTurmas"
+        class="surgir mx-auto mt-14 max-w-xl"
+        :class="tresColunas ? 'lg:max-w-none' : 'md:max-w-4xl'"
+        style="--atraso: 220ms"
       >
-        <span class="flex h-11 w-11 items-center justify-center rounded-lg bg-primary/15 text-primary">
-          <i class="fa-solid" :class="caminho.icone" aria-hidden="true" />
-        </span>
-        <h2 class="mt-5 text-lg font-medium">{{ caminho.titulo }}</h2>
-        <p class="mt-2 flex-1 text-sm text-muted-foreground">{{ caminho.texto }}</p>
-        <span class="mt-6 inline-flex items-center gap-2 text-sm text-primary">
-          {{ caminho.acao }}
-          <i class="fa-solid fa-arrow-right text-xs transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-        </span>
-      </NuxtLink>
-    </div>
+        <div class="mb-3 flex items-center justify-between gap-3 px-1">
+          <h2 class="text-sm text-slate-500">Turmas abertas</h2>
+          <AppSelo tom="sucesso" ponto>{{ abertos.length }} disponíveis</AppSelo>
+        </div>
+        <div class="grid gap-4" :class="tresColunas ? 'lg:grid-cols-3' : 'md:grid-cols-2'">
+          <InscricaoTurmaDestaque v-for="(curso, i) in abertos" :key="curso.id" :curso="curso" :tom="tomDaTurma(i)" />
+        </div>
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3 px-1">
+          <AppPagamentos />
+          <a href="#turmas" class="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-violet-700 transition-colors hover:bg-violet-50">
+            Ver detalhes das turmas
+            <i class="fa-solid fa-chevron-down text-[9px]" aria-hidden="true" />
+          </a>
+        </div>
+      </div>
+
+      <!-- Uma turma (ou carregando, erro, nenhuma): cartão à direita, como no checkout -->
+      <div v-else class="surgir relative mx-auto w-full max-w-md lg:max-w-none" style="--atraso: 160ms">
+        <div class="aura" aria-hidden="true" />
+
+        <div v-if="status === 'pending'" class="cartao-site relative h-[420px] motion-safe:animate-pulse" />
+
+        <div v-else-if="error" class="cartao-site relative p-8 text-center">
+          <p class="text-sm text-slate-600">Não conseguimos carregar as turmas agora.</p>
+          <button type="button" class="mt-4 inline-flex h-10 items-center rounded-full px-5 text-sm text-slate-700 ring-1 ring-inset ring-slate-900/10 hover:bg-slate-50" @click="refresh()">
+            Tentar de novo
+          </button>
+        </div>
+
+        <div v-else-if="!abertos.length" class="cartao-site relative p-8 text-center">
+          <span class="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-violet-50 text-violet-600 ring-1 ring-inset ring-violet-600/10">
+            <i class="fa-regular fa-calendar" aria-hidden="true" />
+          </span>
+          <p class="mt-4 font-medium">No momento não há turmas com matrícula aberta.</p>
+          <p class="mt-1 text-sm text-slate-500">
+            {{ comPre.length ? 'Você já pode deixar seu interesse na pré-matrícula.' : 'Volte em breve para ver as próximas turmas.' }}
+          </p>
+          <NuxtLink v-if="comPre.length" to="/pre-matricula" class="botao-site mt-6 h-12 w-full rounded-xl">Fazer pré-matrícula</NuxtLink>
+        </div>
+
+        <InscricaoCursoCartao v-else-if="destaque" :curso="destaque" titulo-tag="h2" class="relative" />
+      </div>
+    </section>
+
+    <!-- ============ Turmas abertas (só com várias turmas; fundo tingido) ============ -->
+    <section v-if="variasTurmas" id="turmas" class="scroll-mt-16 border-y border-slate-900/[0.06] bg-gradient-to-b from-slate-50 via-slate-50 to-violet-50/60" aria-labelledby="titulo-turmas">
+      <div class="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
+        <header class="mx-auto max-w-2xl text-center">
+          <AppSelo tom="sucesso" ponto pulsar forma="pilula">Turmas abertas</AppSelo>
+          <h2 id="titulo-turmas" class="mt-4 text-3xl font-medium tracking-[-0.025em] text-slate-950 sm:text-4xl">Escolha a sua turma</h2>
+          <p class="mt-4 text-slate-600">Veja carga horária, datas e valor de cada curso antes de começar.</p>
+        </header>
+        <div class="mt-14 grid items-stretch gap-6 md:grid-cols-2" :class="{ 'lg:grid-cols-3': tresColunas }">
+          <InscricaoCursoCartao
+            v-for="(curso, i) in abertos"
+            :key="curso.id"
+            :curso="curso"
+            :tom="tomDaTurma(i)"
+            :colunas-detalhes="tresColunas ? 1 : 2"
+            class="cartao-elevar"
+          />
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Como funciona (tingido com uma turma; branco com várias) ============ -->
+    <section id="como-funciona" class="scroll-mt-16" :class="fundoComo" aria-labelledby="titulo-como">
+      <div class="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
+        <header class="mx-auto max-w-2xl text-center">
+          <AppSelo tom="marca" forma="pilula">Como funciona</AppSelo>
+          <h2 id="titulo-como" class="mt-4 text-3xl font-medium tracking-[-0.025em] text-slate-950 sm:text-4xl">
+            Da inscrição à matrícula confirmada em três passos
+          </h2>
+          <p class="mt-4 text-slate-600">Você faz tudo pelo celular ou pelo computador, no seu tempo.</p>
+        </header>
+
+        <ol class="mt-14 grid gap-6 md:grid-cols-3">
+          <li v-for="(passo, i) in passos" :key="passo.titulo" class="cartao-site cartao-elevar relative p-7">
+            <div class="flex items-center justify-between">
+              <span class="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-purple-500 text-white shadow-[0_6px_16px_-4px_rgb(124_58_237/0.55)]">
+                <i class="fa-solid" :class="passo.icone" aria-hidden="true" />
+              </span>
+              <AppSelo>Passo {{ String(i + 1).padStart(2, '0') }}</AppSelo>
+            </div>
+            <h3 class="mt-7 text-lg font-medium tracking-tight text-slate-900">{{ passo.titulo }}</h3>
+            <p class="mt-2 text-sm leading-relaxed text-slate-600">{{ passo.texto }}</p>
+            <span
+              v-if="i < passos.length - 1"
+              class="absolute -right-[26px] top-1/2 z-10 hidden h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-white text-violet-500 shadow-[0_0_0_1px_rgb(15_23_42/0.08),0_4px_10px_-2px_rgb(15_23_42/0.12)] md:flex"
+              aria-hidden="true"
+            >
+              <i class="fa-solid fa-chevron-right text-[10px]" />
+            </span>
+          </li>
+        </ol>
+
+        <!-- Pré-matrícula (só com curso aberto para ela) -->
+        <div v-if="comPre.length && abertos.length" class="cartao-site mt-6 flex flex-col items-center gap-5 p-6 text-center sm:flex-row sm:p-7 sm:text-left">
+          <span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-600 ring-1 ring-inset ring-violet-600/10">
+            <i class="fa-regular fa-lightbulb" aria-hidden="true" />
+          </span>
+          <div class="flex-1">
+            <div class="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+              <h3 class="font-medium">Ainda está decidindo?</h3>
+              <AppSelo tom="marca">Sem pagamento agora</AppSelo>
+            </div>
+            <p class="mt-1 text-sm text-slate-600">
+              Deixe seu interesse em {{ comPre.map(c => c.nome).join(', ') }} e a equipe fala com você pelo WhatsApp.
+            </p>
+          </div>
+          <NuxtLink
+            to="/pre-matricula"
+            class="inline-flex h-11 w-full shrink-0 items-center justify-center rounded-full bg-white px-5 text-sm text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-slate-50 sm:w-auto"
+          >Fazer pré-matrícula</NuxtLink>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Dúvidas (branco com uma turma; tingido com várias) ============ -->
+    <section id="duvidas" class="scroll-mt-16" :class="fundoDuvidas" aria-labelledby="titulo-duvidas">
+      <div class="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
+        <header class="mx-auto max-w-2xl text-center">
+          <AppSelo tom="marca" forma="pilula">Dúvidas</AppSelo>
+          <h2 id="titulo-duvidas" class="mt-4 text-3xl font-medium tracking-[-0.025em] text-slate-950 sm:text-4xl">Perguntas frequentes</h2>
+          <p class="mt-4 text-slate-600">O que as pessoas costumam perguntar antes de se matricular.</p>
+        </header>
+
+        <div class="mx-auto mt-14 max-w-3xl space-y-4">
+          <details v-for="d in duvidas" :key="d.pergunta" class="duvida cartao-site group">
+            <summary class="flex cursor-pointer list-none items-center justify-between gap-6 rounded-2xl px-5 py-5 text-left text-[15px] text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500 sm:px-6 [&::-webkit-details-marker]:hidden">
+              {{ d.pergunta }}
+              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-50 text-slate-500 ring-1 ring-inset ring-slate-900/10 transition-[transform,background-color,color] duration-200 group-open:rotate-45 group-open:bg-violet-600 group-open:text-white group-open:ring-violet-600">
+                <i class="fa-solid fa-plus text-[11px]" aria-hidden="true" />
+              </span>
+            </summary>
+            <p class="resposta -mt-1 px-5 pb-5 pr-16 text-sm leading-relaxed text-slate-600 sm:px-6 sm:pr-20">{{ d.resposta }}</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ Chamada final ============ -->
+    <section v-if="abertos.length" class="bg-white px-4 pb-24 sm:px-6">
+      <div class="relative mx-auto w-full max-w-6xl overflow-hidden rounded-3xl bg-slate-950 px-6 py-14 text-center shadow-[0_0_0_1px_rgb(15_23_42/0.1),0_24px_48px_-12px_rgb(15_23_42/0.35),0_48px_96px_-32px_rgb(76_29_149/0.55)] sm:px-12 sm:py-16">
+        <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(55%_90%_at_50%_0%,theme(colors.violet.600/55%),transparent)]" aria-hidden="true" />
+        <div class="grade-escura pointer-events-none absolute inset-0" aria-hidden="true" />
+        <h2 class="relative text-3xl font-medium tracking-[-0.025em] text-white sm:text-4xl">Pronto para começar?</h2>
+        <p class="relative mx-auto mt-3 max-w-md text-slate-300">
+          Faça sua matrícula{{ destaque ? ` no ${destaque.nome}` : '' }} agora. Leva uns 2 minutos.
+        </p>
+        <NuxtLink
+          :to="linkPrincipal"
+          class="group relative mt-8 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-white px-6 text-[15px] text-slate-900 shadow-lg shadow-violet-950/40 transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
+        >
+          Começar minha matrícula
+          <i class="fa-solid fa-arrow-right text-sm text-violet-600 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+        </NuxtLink>
+      </div>
+    </section>
   </div>
 </template>
+
+<style scoped>
+/* Dúvida aberta: contorno violeta e sombra um pouco maior. */
+.duvida[open] {
+  box-shadow:
+    0 0 0 1px rgb(124 58 237 / 0.22),
+    0 1px 2px rgb(15 23 42 / 0.06),
+    0 10px 20px -6px rgb(15 23 42 / 0.10),
+    0 32px 64px -16px rgb(76 29 149 / 0.3);
+}
+
+/* Luz colorida atrás do cartão da turma (gira devagar). */
+.aura {
+  position: absolute;
+  inset: -12% -10%;
+  border-radius: 48px;
+  background:
+    radial-gradient(40% 50% at 25% 25%, theme('colors.violet.400'), transparent 70%),
+    radial-gradient(40% 50% at 80% 20%, theme('colors.fuchsia.300'), transparent 70%),
+    radial-gradient(45% 50% at 75% 80%, theme('colors.sky.300'), transparent 70%),
+    radial-gradient(40% 45% at 20% 85%, theme('colors.indigo.300'), transparent 70%);
+  filter: blur(48px);
+  opacity: 0.55;
+  transform: rotate(-6deg);
+}
+.grade-escura {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.05) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 70% 80% at 50% 0%, black, transparent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .surgir {
+    animation: surgir 0.7s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+    animation-delay: var(--atraso, 0ms);
+  }
+  .aura {
+    animation: girar 18s ease-in-out infinite alternate;
+  }
+  .duvida[open] .resposta {
+    animation: surgir 0.3s ease-out;
+  }
+}
+@keyframes surgir {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes girar {
+  from { transform: rotate(-6deg) scale(1); }
+  to { transform: rotate(4deg) scale(1.06); }
+}
+</style>

@@ -1,12 +1,15 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
-  devtools: { enabled: true },
+  devtools: { enabled: false },
   modules: ['@nuxtjs/tailwindcss'],
   // O módulo procura o CSS em assets/ na raiz; no Nuxt 4 ele fica em app/assets.
   tailwindcss: {
     cssPath: '~/assets/css/tailwind.css'
   },
+  // Inter servida pelo próprio site (sem Google Fonts). Só o site público usa
+  // (classe font-marca no layout); o navegador só baixa onde aparece.
+  css: ['@fontsource-variable/inter/index.css'],
   routeRules: {
     // Painel da equipe: login guardado no navegador, então sem SSR.
     '/painel': { ssr: false },
@@ -22,12 +25,25 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
-      // Tema escuro fixo, igual às telas públicas do Agzap. A classe vai no
-      // <html> já no servidor, então a página não pisca clara ao carregar.
-      htmlAttrs: { lang: 'pt-BR', class: 'dark' },
-      meta: [{ name: 'theme-color', content: '#12101a' }],
+      // A classe do tema (dark/light) é do app.vue: público sempre claro,
+      // painel conforme a escolha da equipe.
+      htmlAttrs: { lang: 'pt-BR' },
+      script: [
+        {
+          // Roda antes de pintar a página: o painel (que não tem SSR) já abre
+          // no tema salvo, sem piscar. Mesma chave de useTemaPainel.ts.
+          innerHTML: "(function(){var c=document.documentElement.classList,p=location.pathname,escuro=false;try{escuro=(p==='/painel'||p.indexOf('/painel/')===0)&&localStorage.getItem('academy-painel-tema')!=='claro'}catch(e){}c.add(escuro?'dark':'light');c.remove(escuro?'light':'dark')})()"
+        },
+        {
+          // Abrir ou recarregar o site começa sempre no topo: tira o "#seção"
+          // do endereço antes do navegador pular para ela e não restaura a
+          // rolagem antiga. Junto com app/router.options.ts.
+          innerHTML: "(function(){try{if('scrollRestoration' in history)history.scrollRestoration='manual';if(location.hash)history.replaceState(history.state,'',location.pathname+location.search)}catch(e){}})()"
+        }
+      ],
       link: [
         { rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' },
+        { rel: 'apple-touch-icon', href: '/marca/apple-touch-icon.png' },
         {
           rel: 'stylesheet',
           href: 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css',

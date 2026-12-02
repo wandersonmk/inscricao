@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// Cursos do painel: cartões compactos (situação, valor, turma e pagamento) com
+// ações em ícone: visualizar, editar, copiar link da matrícula e excluir.
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
 useHead({ title: 'Cursos' })
 
@@ -10,6 +12,12 @@ const erro = ref('')
 
 const modalAberto = ref(false)
 const editando = ref<Curso | null>(null)
+
+const vendo = ref<Curso | null>(null)
+const vendoAberto = computed({
+  get: () => vendo.value !== null,
+  set: (aberto) => { if (!aberto) vendo.value = null }
+})
 
 const removendo = ref<Curso | null>(null)
 const removendoAberto = computed({
@@ -35,6 +43,7 @@ function novo() {
 }
 
 function editar(curso: Curso) {
+  vendo.value = null
   editando.value = curso
   modalAberto.value = true
 }
@@ -60,13 +69,25 @@ async function excluir() {
   removendo.value = null
 }
 
-/** Por que a matrícula marcada como aberta ainda não aparece no link. */
-function pendenciaMatricula(curso: Curso) {
-  if (!curso.matricula_aberta) return ''
-  if (curso.valor === null) return 'Falta o valor'
-  if (!curso.link_pagamento) return 'Falta o link'
-  return ''
+const resumo = computed(() => ({
+  total: cursos.value.length,
+  noSite: cursos.value.filter(cursoNoSite).length,
+  naPre: cursos.value.filter(c => c.mostrar_na_pre_matricula).length
+}))
+
+// Copiar o link da matrícula de um curso.
+const { copiar } = useCopiar()
+const copiado = ref<string | null>(null)
+let esperaCopia: ReturnType<typeof setTimeout> | undefined
+async function copiarLink(curso: Curso) {
+  if (!(await copiar(linkDaMatricula(curso)))) return
+  copiado.value = curso.id
+  clearTimeout(esperaCopia)
+  esperaCopia = setTimeout(() => { copiado.value = null }, 2500)
 }
+onBeforeUnmount(() => clearTimeout(esperaCopia))
+
+const BOTAO_ICONE = 'flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50'
 </script>
 
 <template>
@@ -74,20 +95,27 @@ function pendenciaMatricula(curso: Curso) {
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 class="text-xl font-semibold">Cursos</h1>
-        <p class="mt-1 text-sm text-muted-foreground">O que aparece nos links de pré-matrícula e de matrícula.</p>
+        <p class="mt-1 text-sm text-muted-foreground">
+          O que aparece nos links de pré-matrícula e de matrícula.
+          <template v-if="!carregando && resumo.total">
+            <span class="whitespace-nowrap">{{ resumo.total }} {{ resumo.total === 1 ? 'curso' : 'cursos' }}</span> ·
+            <span class="whitespace-nowrap">{{ resumo.noSite }} no site</span> ·
+            <span class="whitespace-nowrap">{{ resumo.naPre }} na pré-matrícula</span>
+          </template>
+        </p>
       </div>
       <AppButton @click="novo">
         <i class="fa-solid fa-plus text-xs" aria-hidden="true" /> Novo curso
       </AppButton>
     </div>
 
-    <p v-if="erro" role="alert" class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-300">
+    <p v-if="erro" role="alert" class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">
       {{ erro }}
       <button type="button" class="ml-2 underline" @click="carregar">Tentar de novo</button>
     </p>
 
-    <div v-if="carregando" class="grid gap-3 lg:grid-cols-2">
-      <div v-for="n in 4" :key="n" class="h-36 animate-pulse rounded-2xl bg-card" />
+    <div v-if="carregando" class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div v-for="n in 3" :key="n" class="h-44 rounded-xl bg-muted motion-safe:animate-pulse" />
     </div>
 
     <div v-else-if="!cursos.length && !erro" class="rounded-2xl border border-dashed border-border px-6 py-16 text-center">
@@ -96,48 +124,108 @@ function pendenciaMatricula(curso: Curso) {
       <AppButton class="mt-5" @click="novo">Cadastrar o primeiro curso</AppButton>
     </div>
 
-    <div v-else class="grid items-start gap-3 lg:grid-cols-2">
-      <article v-for="curso in cursos" :key="curso.id" class="rounded-2xl border border-border bg-card p-5">
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <h2 class="font-medium">{{ curso.nome }}</h2>
-            <p class="mt-1 text-sm text-muted-foreground">{{ curso.valor === null ? 'Sem valor' : formatarMoeda(curso.valor) }}</p>
+    <div v-else class="grid items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <article v-for="curso in cursos" :key="curso.id" class="flex flex-col rounded-xl border border-border bg-card transition-colors hover:border-violet-500/40">
+        <div class="flex-1 p-4">
+          <!-- Nome e ações -->
+          <div class="flex items-start justify-between gap-2">
+            <button type="button" class="min-w-0 text-left" @click="vendo = curso">
+              <h2 class="truncate text-[15px] font-medium leading-snug hover:text-violet-700 dark:hover:text-violet-300">{{ curso.nome }}</h2>
+              <p v-if="curso.subtitulo" class="mt-0.5 truncate text-xs text-muted-foreground">{{ curso.subtitulo }}</p>
+            </button>
+            <div class="-mr-1.5 -mt-1 flex shrink-0">
+              <button type="button" :class="BOTAO_ICONE" aria-label="Visualizar curso" title="Visualizar" @click="vendo = curso">
+                <i class="fa-regular fa-eye text-[13px]" aria-hidden="true" />
+              </button>
+              <button type="button" :class="BOTAO_ICONE" aria-label="Editar curso" title="Editar" @click="editar(curso)">
+                <i class="fa-solid fa-pen text-xs" aria-hidden="true" />
+              </button>
+              <button type="button" :class="[BOTAO_ICONE, 'hover:!text-red-600 dark:hover:!text-red-300']" aria-label="Excluir curso" title="Excluir" @click="removendo = curso">
+                <i class="fa-solid fa-trash text-xs" aria-hidden="true" />
+              </button>
+            </div>
           </div>
-          <div class="flex shrink-0 gap-1">
-            <AppButton variant="ghost" size="sm" aria-label="Editar curso" @click="editar(curso)">
-              <i class="fa-solid fa-pen text-xs" aria-hidden="true" />
-            </AppButton>
-            <AppButton variant="ghost" size="sm" aria-label="Excluir curso" @click="removendo = curso">
-              <i class="fa-solid fa-trash text-xs text-red-300" aria-hidden="true" />
-            </AppButton>
+
+          <!-- Situação -->
+          <div class="mt-3 flex flex-wrap gap-1.5 text-[11px]">
+            <span
+              class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5"
+              :class="cursoNoSite(curso) ? 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-300' : 'border-border text-muted-foreground'"
+            >
+              <span class="h-1.5 w-1.5 rounded-full" :class="cursoNoSite(curso) ? 'bg-green-500' : 'bg-muted-foreground/50'" aria-hidden="true" />
+              {{ curso.matricula_aberta ? 'Matrícula aberta' : 'Matrícula fechada' }}
+            </span>
+            <span v-if="curso.mostrar_na_pre_matricula" class="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-sky-700 dark:text-sky-300">
+              Na pré-matrícula
+            </span>
+            <span v-if="pendenciaMatricula(curso)" class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-amber-700 dark:text-amber-300">
+              {{ pendenciaMatricula(curso) }}
+            </span>
           </div>
+
+          <!-- Valor e turma -->
+          <div class="mt-3 flex items-baseline gap-2">
+            <p class="text-lg font-medium tracking-tight tabular-nums">{{ curso.valor === null ? 'Sem valor' : formatarMoeda(curso.valor) }}</p>
+            <p v-if="curso.parcelas && curso.parcelas > 1" class="text-xs text-muted-foreground">até {{ curso.parcelas }}x</p>
+          </div>
+          <p class="mt-1 truncate text-xs text-muted-foreground" :title="resumoDaTurma(curso)">
+            <i class="fa-regular fa-calendar mr-1.5" aria-hidden="true" />{{ resumoDaTurma(curso) || 'Sem detalhes da turma' }}
+          </p>
         </div>
 
-        <div class="mt-4 flex flex-wrap gap-2 text-xs">
-          <span
-            class="rounded-full border px-2.5 py-0.5"
-            :class="curso.mostrar_na_pre_matricula ? 'border-sky-500/30 bg-sky-500/10 text-sky-300' : 'border-border text-muted-foreground'"
-          >
-            {{ curso.mostrar_na_pre_matricula ? 'Na pré-matrícula' : 'Fora da pré-matrícula' }}
-          </span>
-          <span
-            class="rounded-full border px-2.5 py-0.5"
-            :class="curso.matricula_aberta && !pendenciaMatricula(curso) ? 'border-green-500/30 bg-green-500/10 text-green-300' : 'border-border text-muted-foreground'"
-          >
-            {{ curso.matricula_aberta ? 'Matrícula aberta' : 'Matrícula fechada' }}
-          </span>
-          <span v-if="pendenciaMatricula(curso)" class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-amber-300">
-            {{ pendenciaMatricula(curso) }}: não aparece no link
-          </span>
+        <!-- Rodapé: link da matrícula e pagamento -->
+        <div class="flex items-center justify-between gap-2 border-t border-border px-4 py-2">
+          <div class="flex items-center gap-1">
+            <template v-if="cursoNoSite(curso)">
+              <button
+                type="button"
+                class="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs transition-colors"
+                :class="copiado === curso.id ? 'text-green-700 dark:text-green-300' : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+                @click="copiarLink(curso)"
+              >
+                <i :class="copiado === curso.id ? 'fa-solid fa-check' : 'fa-regular fa-copy'" class="text-xs" aria-hidden="true" />
+                {{ copiado === curso.id ? 'Copiado!' : 'Copiar link' }}
+              </button>
+              <a
+                :href="`/matricula?curso=${curso.id}`"
+                target="_blank"
+                rel="noopener"
+                :class="BOTAO_ICONE"
+                aria-label="Abrir a matrícula deste curso"
+                title="Abrir no site"
+              >
+                <i class="fa-solid fa-arrow-up-right-from-square text-xs" aria-hidden="true" />
+              </a>
+              <span class="sr-only" aria-live="polite">{{ copiado === curso.id ? 'Link da matrícula copiado' : '' }}</span>
+            </template>
+            <span v-else class="px-2 text-xs text-muted-foreground">Fora do site</span>
+          </div>
+          <div class="flex items-center gap-2.5 text-xs">
+            <span
+              class="inline-flex items-center gap-1"
+              :class="curso.link_pagamento ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-300'"
+              :title="curso.link_pagamento ? 'Link de pagamento informado' : 'Sem link de pagamento'"
+            >
+              <i class="fa-solid fa-link text-[11px]" aria-hidden="true" />
+              <i :class="curso.link_pagamento ? 'fa-solid fa-check text-green-600 dark:text-green-400' : 'fa-solid fa-xmark'" class="text-[10px]" aria-hidden="true" />
+              <span class="sr-only">{{ curso.link_pagamento ? 'Link de pagamento informado' : 'Sem link de pagamento' }}</span>
+            </span>
+            <span
+              class="inline-flex items-center gap-1"
+              :class="curso.chave_pix ? 'text-teal-600 dark:text-teal-300' : 'text-muted-foreground/70'"
+              :title="curso.chave_pix ? 'Chave Pix informada' : 'Sem chave Pix'"
+            >
+              <i class="fa-brands fa-pix text-[11px]" aria-hidden="true" />
+              <i :class="curso.chave_pix ? 'fa-solid fa-check text-green-600 dark:text-green-400' : 'fa-solid fa-minus'" class="text-[10px]" aria-hidden="true" />
+              <span class="sr-only">{{ curso.chave_pix ? 'Chave Pix informada' : 'Sem chave Pix' }}</span>
+            </span>
+          </div>
         </div>
-
-        <p v-if="curso.link_pagamento" class="mt-3 truncate text-xs text-muted-foreground">
-          <i class="fa-solid fa-link mr-1" aria-hidden="true" />{{ curso.link_pagamento }}
-        </p>
       </article>
     </div>
 
     <PainelCursoModal v-model="modalAberto" :curso="editando" @salvo="aoSalvar" />
+    <PainelCursoVisualizar v-model="vendoAberto" :curso="vendo" @editar="editar" />
 
     <AppModal v-model="removendoAberto" titulo="Excluir curso" :travado="excluindo">
       <div v-if="removendo" class="space-y-3 text-sm">
@@ -147,7 +235,7 @@ function pendenciaMatricula(curso: Curso) {
           <li>As inscrições já feitas continuam no painel, com o nome e o valor do curso.</li>
           <li>Para só pausar, edite o curso e desmarque as opções.</li>
         </ul>
-        <p v-if="erroExclusao" role="alert" class="text-red-300">{{ erroExclusao }}</p>
+        <p v-if="erroExclusao" role="alert" class="text-red-600 dark:text-red-300">{{ erroExclusao }}</p>
       </div>
       <template #rodape>
         <AppButton variant="ghost" :disabled="excluindo" @click="removendo = null">Cancelar</AppButton>

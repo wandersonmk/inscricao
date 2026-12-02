@@ -5,7 +5,11 @@ const props = defineProps<{ error: NuxtError }>()
 
 const naoEncontrada = computed(() => props.error.statusCode === 404)
 
-useHead({ title: () => (naoEncontrada.value ? 'Página não encontrada' : 'Erro') })
+// A página de erro substitui o app.vue inteiro, então o tema vem daqui.
+useHead({
+  title: () => (naoEncontrada.value ? 'Página não encontrada' : 'Erro'),
+  htmlAttrs: { class: 'light' }
+})
 
 function voltar() {
   clearError({ redirect: '/' })
@@ -13,7 +17,7 @@ function voltar() {
 </script>
 
 <template>
-  <div class="flex min-h-screen items-center justify-center bg-background p-4">
+  <div class="flex min-h-screen items-center justify-center bg-background p-4 font-marca">
     <div class="w-full max-w-md text-center">
       <p class="text-7xl font-semibold text-primary">
         {{ props.error.statusCode || 500 }}

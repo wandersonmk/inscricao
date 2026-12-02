@@ -1,13 +1,14 @@
 -- Agzap Academy · banco de dados
 -- Cópia do que foi aplicado em 02/12/2026 no projeto Supabase do Agzap
--- (qiqfbfbgxychkqgmkdmb), em 7 migrations: academy_01_cursos ...
--- academy_07_funcoes_publicas. Tabelas isoladas, com prefixo academy_ e sem
--- ligação com as tabelas do Agzap.
+-- (qiqfbfbgxychkqgmkdmb), em migrations: academy_01_cursos ...
+-- academy_07_funcoes_publicas (02/12/2026) e academy_08_eventos ...
+-- academy_10_metricas (dashboard, 02/12/2026). Tabelas isoladas, com prefixo
+-- academy_ e sem ligação com as tabelas do Agzap.
 --
--- Visitante (anon): nenhuma tabela; só as funções academy_cursos_publicos e
--- academy_enviar_inscricao.
+-- Visitante (anon): nenhuma tabela; só as funções academy_cursos_publicos,
+-- academy_enviar_inscricao e academy_registrar_evento.
 -- Equipe (authenticated + linha em academy_equipe): lê inscrições, muda só o
--- status, gerencia cursos.
+-- status, gerencia cursos e vê os números pela academy_metricas.
 
 -- 01 · Cursos -------------------------------------------------------------
 create table public.academy_cursos (
@@ -309,3 +310,379 @@ grant execute on function public.academy_enviar_inscricao(jsonb) to anon, authen
 -- Equipe inicial (02/12/2026): a conta principal do Agzap.
 -- insert into public.academy_equipe (user_id, nome)
 -- select id, 'Conta principal' from auth.users where email = '<e-mail da conta>';
+
+-- 08 · Eventos (dashboard) ------------------------------------------------
+-- Visitas e passos do formulário. Visitante = código aleatório guardado no
+-- navegador; nenhum dado pessoal.
+create table public.academy_eventos (
+  id bigint generated always as identity primary key,
+  visitante uuid not null,
+  evento text not null check (evento in ('visita', 'inicio', 'envio')),
+  pagina text check (char_length(pagina) <= 100),
+  origem text check (char_length(origem) <= 60),
+  criado_em timestamptz not null default now()
+);
+comment on table public.academy_eventos is 'Agzap Academy: visitas e passos do formulário (visitante anônimo, sem dados pessoais). Só entra pela função academy_registrar_evento; só é lida pela academy_metricas.';
+create index academy_eventos_criado_em_idx on public.academy_eventos (criado_em desc);
+create index academy_eventos_visitante_idx on public.academy_eventos (visitante, evento);
+alter table public.academy_eventos enable row level security;
+revoke all on public.academy_eventos from anon, authenticated;
+
+-- 09 · Registrar evento (público) ------------------------------------------
+create or replace function public.academy_registrar_evento(dados jsonb)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_visitante uuid;
+  v_evento text := dados ->> 'evento';
+  v_pagina text := left(nullif(btrim(coalesce(dados ->> 'pagina', '')), ''), 100);
+  v_origem text := left(lower(nullif(btrim(coalesce(dados ->> 'origem', '')), '')), 60);
+begin
+  begin
+    v_visitante := (dados ->> 'visitante')::uuid;
+  exception when invalid_text_representation then
+    v_visitante := null;
+  end;
+  if v_visitante is null or v_evento is null or v_evento not in ('visita', 'inicio', 'envio') then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+
+  -- Mesmo visitante, mesmo passo e mesma página há menos de 30 min: já contou
+  -- (recarregar a página não infla os números). Envio sempre conta.
+  if v_evento <> 'envio' and exists (
+    select 1 from public.academy_eventos e
+    where e.visitante = v_visitante
+      and e.evento = v_evento
+      and e.pagina is not distinct from v_pagina
+      and e.criado_em > now() - interval '30 minutes'
+  ) then
+    return;
+  end if;
+
+  insert into public.academy_eventos (visitante, evento, pagina, origem)
+  values (v_visitante, v_evento, v_pagina, v_origem);
+end;
+$$;
+revoke all on function public.academy_registrar_evento(jsonb) from public;
+grant execute on function public.academy_registrar_evento(jsonb) to anon, authenticated;
+
+-- 10 · Métricas do dashboard (equipe) --------------------------------------
+-- Números do período [inicio, fim). Dias no horário de Brasília. O gráfico
+-- mostra pelo menos 7 dias.
+create or replace function public.academy_metricas(inicio timestamptz, fim timestamptz)
+returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_dia_fim date;
+  v_dia_inicio date;
+  v_inicio_grafico timestamptz;
+  r jsonb;
+begin
+  if not public.academy_eh_equipe() then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  if inicio is null or fim is null or fim <= inicio or fim - inicio > interval '400 days' then
+    raise exception 'periodo_invalido' using errcode = '22023';
+  end if;
+
+  v_dia_fim := ((fim - interval '1 microsecond') at time zone 'America/Sao_Paulo')::date;
+  v_dia_inicio := least((inicio at time zone 'America/Sao_Paulo')::date, v_dia_fim - 6);
+  v_inicio_grafico := v_dia_inicio::timestamp at time zone 'America/Sao_Paulo';
+
+  with ev as (
+    select e.visitante, e.evento, e.origem
+    from public.academy_eventos e
+    where e.criado_em >= inicio and e.criado_em < fim
+  ),
+  enviou as (
+    select distinct e.visitante
+    from public.academy_eventos e
+    where e.evento = 'envio' and e.criado_em < fim
+  ),
+  ins as (
+    select i.tipo, i.status, i.valor, i.curso_nome
+    from public.academy_inscricoes i
+    where i.criada_em >= inicio and i.criada_em < fim
+  ),
+  conf as (
+    select i.valor
+    from public.academy_inscricoes i
+    where i.status = 'pagamento_confirmado'
+      and i.pagamento_confirmado_em >= inicio and i.pagamento_confirmado_em < fim
+  ),
+  pend as (
+    select i.valor from public.academy_inscricoes i where i.status = 'aguardando_pagamento'
+  )
+  select jsonb_build_object(
+    'visitantes', (select count(distinct visitante) from ev where evento = 'visita'),
+    'comecaram', (select count(distinct visitante) from ev where evento = 'inicio'),
+    'enviaram', (select count(distinct visitante) from ev where evento = 'envio'),
+    'sem_inscricao', (
+      select count(distinct ev.visitante) from ev
+      where ev.evento = 'visita' and ev.visitante not in (select visitante from enviou)
+    ),
+    'pararam_no_formulario', (
+      select count(distinct ev.visitante) from ev
+      where ev.evento = 'inicio' and ev.visitante not in (select visitante from enviou)
+    ),
+    'inscricoes', (select count(*) from ins),
+    'matriculas', (select count(*) from ins where tipo = 'matricula'),
+    'pre_matriculas', (select count(*) from ins where tipo = 'pre_matricula'),
+    'aguardando', (select count(*) from ins where status = 'aguardando_pagamento'),
+    'aguardando_valor', (select coalesce(sum(valor), 0) from ins where status = 'aguardando_pagamento'),
+    'confirmados', (select count(*) from conf),
+    'confirmados_valor', (select coalesce(sum(valor), 0) from conf),
+    'pendentes_total', (select count(*) from pend),
+    'pendentes_valor', (select coalesce(sum(valor), 0) from pend),
+    'origens', (
+      select coalesce(jsonb_agg(o order by o.visitantes desc, o.origem), '[]'::jsonb) from (
+        select coalesce(ev.origem, 'direto') as origem,
+               count(distinct ev.visitante) as visitantes,
+               count(distinct ev.visitante) filter (where ev.visitante in (select visitante from enviou)) as inscritos
+        from ev where ev.evento = 'visita'
+        group by 1 order by 2 desc limit 8
+      ) o
+    ),
+    'cursos', (
+      select coalesce(jsonb_agg(c order by c.inscricoes desc, c.curso), '[]'::jsonb) from (
+        select coalesce(ins.curso_nome, 'Outro curso') as curso,
+               count(*) as inscricoes,
+               count(*) filter (where ins.status = 'pagamento_confirmado') as confirmados
+        from ins group by 1 order by 2 desc limit 10
+      ) c
+    ),
+    'por_dia', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'dia', d.dia, 'visitantes', coalesce(v.n, 0), 'inscricoes', coalesce(i.n, 0)
+             ) order by d.dia), '[]'::jsonb)
+      from (select g::date as dia from generate_series(v_dia_inicio, v_dia_fim, interval '1 day') g) d
+      left join (
+        select (e.criado_em at time zone 'America/Sao_Paulo')::date as dia, count(distinct e.visitante) as n
+        from public.academy_eventos e
+        where e.evento = 'visita' and e.criado_em >= v_inicio_grafico and e.criado_em < fim
+        group by 1
+      ) v using (dia)
+      left join (
+        select (x.criada_em at time zone 'America/Sao_Paulo')::date as dia, count(*) as n
+        from public.academy_inscricoes x
+        where x.criada_em >= v_inicio_grafico and x.criada_em < fim
+        group by 1
+      ) i using (dia)
+    )
+  ) into r;
+
+  return r;
+end;
+$$;
+revoke all on function public.academy_metricas(timestamptz, timestamptz) from public, anon;
+grant execute on function public.academy_metricas(timestamptz, timestamptz) to authenticated;
+
+-- 11 · Detalhes da turma (site) --------------------------------------------
+-- Todos opcionais: o site mostra só o que estiver preenchido.
+alter table public.academy_cursos
+  add column subtitulo text check (subtitulo is null or char_length(btrim(subtitulo)) between 2 and 160),
+  add column carga_horas smallint check (carga_horas is null or carga_horas between 1 and 1000),
+  add column encontros smallint check (encontros is null or encontros between 1 and 200),
+  add column inicio date,
+  add column agenda text check (agenda is null or char_length(btrim(agenda)) between 2 and 120),
+  add column horario text check (horario is null or char_length(btrim(horario)) between 2 and 60),
+  add column nivel text check (nivel is null or char_length(btrim(nivel)) between 2 and 40),
+  add column professor text check (professor is null or char_length(btrim(professor)) between 2 and 80),
+  add column parcelas smallint check (parcelas is null or parcelas between 1 and 24);
+
+comment on column public.academy_cursos.subtitulo is 'Frase curta abaixo do nome (site).';
+comment on column public.academy_cursos.carga_horas is 'Carga horária total, em horas.';
+comment on column public.academy_cursos.encontros is 'Quantidade de encontros/aulas.';
+comment on column public.academy_cursos.inicio is 'Data do primeiro encontro da turma.';
+comment on column public.academy_cursos.agenda is 'Dias das aulas, em texto (ex.: Segundas, quartas e sextas).';
+comment on column public.academy_cursos.horario is 'Horário das aulas, em texto (ex.: 18h às 21h).';
+comment on column public.academy_cursos.nivel is 'Nível (ex.: Iniciante, Avançado).';
+comment on column public.academy_cursos.professor is 'Nome do professor.';
+comment on column public.academy_cursos.parcelas is 'Máximo de parcelas sem juros no cartão (vazio = não mostra).';
+
+-- 12 · Lista do site com os detalhes (público) ------------------------------
+-- Função nova, ao lado da academy_cursos_publicos (que ficou sem uso pelo
+-- site, mas não foi apagada). O site chama esta (server/api/cursos.get.ts).
+create function public.academy_cursos_site()
+returns table (
+  id uuid, nome text, valor numeric, aceita_matricula boolean, aceita_pre_matricula boolean,
+  subtitulo text, carga_horas smallint, encontros smallint, inicio date, agenda text,
+  horario text, nivel text, professor text, parcelas smallint
+)
+language sql stable security definer set search_path = ''
+as $$
+  select
+    c.id,
+    c.nome,
+    case when c.matricula_aberta and c.link_pagamento is not null then c.valor end,
+    (c.matricula_aberta and c.valor is not null and c.link_pagamento is not null),
+    c.mostrar_na_pre_matricula,
+    c.subtitulo,
+    c.carga_horas,
+    c.encontros,
+    c.inicio,
+    c.agenda,
+    c.horario,
+    c.nivel,
+    c.professor,
+    case when c.matricula_aberta and c.link_pagamento is not null then c.parcelas end
+  from public.academy_cursos c
+  where c.mostrar_na_pre_matricula
+     or (c.matricula_aberta and c.valor is not null and c.link_pagamento is not null)
+  order by c.ordem, c.nome;
+$$;
+
+revoke all on function public.academy_cursos_site() from public;
+grant execute on function public.academy_cursos_site() to anon, authenticated;
+
+
+-- 13 · Pix direto por curso (migrações academy_13, 14, 16 e 17) -----------------
+-- Chave Pix que o aluno copia depois da matrícula, titular (para conferir) e o
+-- WhatsApp que recebe o comprovante. A função de envio passa a devolver os três.
+alter table public.academy_cursos
+  add column if not exists chave_pix text
+    constraint academy_cursos_chave_pix_tamanho check (chave_pix is null or char_length(chave_pix) between 1 and 140),
+  add column if not exists whatsapp_comprovante text
+    constraint academy_cursos_whatsapp_comprovante_formato check (whatsapp_comprovante is null or whatsapp_comprovante ~ '^[0-9]{10,11}$'),
+  add column if not exists pix_titular text
+    constraint academy_cursos_pix_titular_tamanho check (pix_titular is null or char_length(pix_titular) between 2 and 120);
+
+comment on column public.academy_cursos.chave_pix is 'Chave Pix para pagamento direto (aparece depois da matrícula, com botão de copiar).';
+comment on column public.academy_cursos.whatsapp_comprovante is 'WhatsApp (DDD + número) que recebe o comprovante do Pix.';
+comment on column public.academy_cursos.pix_titular is 'Titular da chave Pix (ex.: Agzap Systems), mostrado ao aluno junto da chave.';
+
+-- Mesma regra da seção 07; só a resposta da matrícula ganhou chave_pix, pix_titular e whatsapp_comprovante.
+create or replace function public.academy_enviar_inscricao(dados jsonb)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to ''
+as $function$
+declare
+  v_chave uuid;
+  v_curso_id uuid;
+  v_tipo text := dados->>'tipo';
+  v_nome text := btrim(regexp_replace(coalesce(dados->>'nome', ''), '[[:space:]]+', ' ', 'g'));
+  v_whatsapp text := regexp_replace(coalesce(dados->>'whatsapp', ''), '[^0-9]', '', 'g');
+  v_cpf text := nullif(regexp_replace(coalesce(dados->>'cpf', ''), '[^0-9]', '', 'g'), '');
+  v_cep text := nullif(regexp_replace(coalesce(dados->>'cep', ''), '[^0-9]', '', 'g'), '');
+  v_rua text := nullif(btrim(coalesce(dados->>'rua', '')), '');
+  v_numero text := nullif(btrim(coalesce(dados->>'numero', '')), '');
+  v_complemento text := nullif(btrim(coalesce(dados->>'complemento', '')), '');
+  v_bairro text := nullif(btrim(coalesce(dados->>'bairro', '')), '');
+  v_cidade text := nullif(btrim(coalesce(dados->>'cidade', '')), '');
+  v_uf text := nullif(upper(btrim(coalesce(dados->>'uf', ''))), '');
+  v_sugerido text := nullif(btrim(regexp_replace(coalesce(dados->>'curso_sugerido', ''), '[[:space:]]+', ' ', 'g')), '');
+  v_curso public.academy_cursos;
+  v_inscricao public.academy_inscricoes;
+  v_pix text;
+  v_pix_titular text;
+  v_whatsapp_comprovante text;
+begin
+  begin
+    v_chave := (dados->>'chave_envio')::uuid;
+    v_curso_id := nullif(dados->>'curso_id', '')::uuid;
+  exception when invalid_text_representation then
+    raise exception 'dados_invalidos' using errcode = '22023', detail = 'identificador';
+  end;
+  if v_chave is null then
+    raise exception 'dados_invalidos' using errcode = '22023', detail = 'chave_envio';
+  end if;
+
+  -- Mesmo envio de novo (toque duplo ou nova tentativa): devolve o que já foi salvo.
+  select * into v_inscricao from public.academy_inscricoes i where i.chave_envio = v_chave;
+  if found then
+    if v_inscricao.tipo = 'matricula' then
+      select c.chave_pix, c.pix_titular, c.whatsapp_comprovante into v_pix, v_pix_titular, v_whatsapp_comprovante
+        from public.academy_cursos c where c.id = v_inscricao.curso_id;
+    end if;
+    return jsonb_build_object(
+      'id', v_inscricao.id, 'tipo', v_inscricao.tipo, 'status', v_inscricao.status,
+      'curso_nome', v_inscricao.curso_nome, 'curso_sugerido', v_inscricao.curso_sugerido,
+      'valor', v_inscricao.valor, 'link_pagamento', v_inscricao.link_pagamento,
+      'chave_pix', v_pix, 'pix_titular', v_pix_titular, 'whatsapp_comprovante', v_whatsapp_comprovante);
+  end if;
+
+  if v_tipo is null or v_tipo not in ('pre_matricula', 'matricula') then
+    raise exception 'dados_invalidos' using errcode = '22023', detail = 'tipo';
+  end if;
+  if coalesce(array_length(string_to_array(v_nome, ' '), 1), 0) < 2 or length(v_nome) > 120 then
+    raise exception 'dados_invalidos' using errcode = '22023', detail = 'nome';
+  end if;
+  if length(v_whatsapp) not between 10 and 11 then
+    raise exception 'dados_invalidos' using errcode = '22023', detail = 'whatsapp';
+  end if;
+  if v_cpf is not null and not public.academy_cpf_valido(v_cpf) then
+    raise exception 'dados_invalidos' using errcode = '22023', detail = 'cpf';
+  end if;
+  if v_cep is not null and length(v_cep) <> 8 then
+    raise exception 'dados_invalidos' using errcode = '22023', detail = 'cep';
+  end if;
+  if v_uf is not null and v_uf !~ '^[A-Z]{2}$' then
+    raise exception 'dados_invalidos' using errcode = '22023', detail = 'uf';
+  end if;
+  if length(coalesce(v_rua, '')) > 200 or length(coalesce(v_numero, '')) > 20
+     or length(coalesce(v_complemento, '')) > 100 or length(coalesce(v_bairro, '')) > 100
+     or length(coalesce(v_cidade, '')) > 100 or length(coalesce(v_sugerido, '')) > 200 then
+    raise exception 'dados_invalidos' using errcode = '22023', detail = 'tamanho';
+  end if;
+
+  if v_tipo = 'matricula' then
+    if v_cpf is null then raise exception 'dados_invalidos' using errcode = '22023', detail = 'cpf'; end if;
+    if v_cep is null then raise exception 'dados_invalidos' using errcode = '22023', detail = 'cep'; end if;
+    if v_rua is null then raise exception 'dados_invalidos' using errcode = '22023', detail = 'rua'; end if;
+    if v_numero is null then raise exception 'dados_invalidos' using errcode = '22023', detail = 'numero'; end if;
+    if v_bairro is null then raise exception 'dados_invalidos' using errcode = '22023', detail = 'bairro'; end if;
+    if v_cidade is null then raise exception 'dados_invalidos' using errcode = '22023', detail = 'cidade'; end if;
+    if v_uf is null then raise exception 'dados_invalidos' using errcode = '22023', detail = 'uf'; end if;
+
+    select * into v_curso from public.academy_cursos c
+     where c.id = v_curso_id and c.matricula_aberta
+       and c.valor is not null and c.link_pagamento is not null;
+    if not found then
+      raise exception 'curso_indisponivel' using errcode = 'P0001';
+    end if;
+    v_sugerido := null;
+  elsif v_curso_id is not null then
+    select * into v_curso from public.academy_cursos c
+     where c.id = v_curso_id and c.mostrar_na_pre_matricula;
+    if not found then
+      raise exception 'curso_indisponivel' using errcode = 'P0001';
+    end if;
+    v_sugerido := null;
+  elsif v_sugerido is null then
+    raise exception 'dados_invalidos' using errcode = '22023', detail = 'curso';
+  end if;
+
+  insert into public.academy_inscricoes (
+    chave_envio, tipo, status, nome, whatsapp, cpf,
+    cep, rua, numero, complemento, bairro, cidade, uf,
+    curso_id, curso_nome, curso_sugerido, valor, link_pagamento
+  ) values (
+    v_chave, v_tipo,
+    case when v_tipo = 'matricula' then 'aguardando_pagamento' else 'novo_interesse' end,
+    v_nome, v_whatsapp, v_cpf,
+    v_cep, v_rua, v_numero, v_complemento, v_bairro, v_cidade, v_uf,
+    v_curso.id, v_curso.nome, v_sugerido,
+    case when v_tipo = 'matricula' then v_curso.valor end,
+    case when v_tipo = 'matricula' then v_curso.link_pagamento end
+  )
+  on conflict (chave_envio) do nothing
+  returning * into v_inscricao;
+
+  if v_inscricao.id is null then
+    select * into v_inscricao from public.academy_inscricoes i where i.chave_envio = v_chave;
+  end if;
+
+  if v_inscricao.tipo = 'matricula' then
+    select c.chave_pix, c.pix_titular, c.whatsapp_comprovante into v_pix, v_pix_titular, v_whatsapp_comprovante
+      from public.academy_cursos c where c.id = v_inscricao.curso_id;
+  end if;
+
+  return jsonb_build_object(
+    'id', v_inscricao.id, 'tipo', v_inscricao.tipo, 'status', v_inscricao.status,
+    'curso_nome', v_inscricao.curso_nome, 'curso_sugerido', v_inscricao.curso_sugerido,
+    'valor', v_inscricao.valor, 'link_pagamento', v_inscricao.link_pagamento,
+    'chave_pix', v_pix, 'pix_titular', v_pix_titular, 'whatsapp_comprovante', v_whatsapp_comprovante);
+end;
+$function$;

@@ -5,7 +5,8 @@ const aberto = defineModel<boolean>({ default: false })
 
 const props = withDefaults(defineProps<{
   titulo?: string
-  largura?: 'sm' | 'md' | 'lg'
+  /** xl: formulários longos (seções em duas colunas no computador). */
+  largura?: 'sm' | 'md' | 'lg' | 'xl'
   /** Impede fechar (ex.: enquanto salva). */
   travado?: boolean
 }>(), {
@@ -19,7 +20,8 @@ const idTitulo = useId()
 const classeLargura = computed(() => ({
   sm: 'max-w-sm',
   md: 'max-w-md',
-  lg: 'max-w-2xl'
+  lg: 'max-w-2xl',
+  xl: 'max-w-5xl'
 }[props.largura]))
 
 function fechar() {
@@ -56,10 +58,11 @@ onBeforeUnmount(() => ligarEventos(false))
           role="dialog"
           aria-modal="true"
           :aria-labelledby="props.titulo ? idTitulo : undefined"
-          class="cartao w-full rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
+          class="cartao flex max-h-[calc(100dvh-2rem)] w-full flex-col rounded-2xl border border-border bg-card text-card-foreground shadow-2xl"
           :class="classeLargura"
         >
-          <div v-if="props.titulo" class="flex items-center justify-between gap-4 border-b border-border px-5 py-4">
+          <!-- Título e botões ficam fixos; só o conteúdo rola (nunca passa da tela). -->
+          <div v-if="props.titulo" class="flex shrink-0 items-center justify-between gap-4 border-b border-border px-5 py-4">
             <h2 :id="idTitulo" class="text-base font-semibold">{{ props.titulo }}</h2>
             <button
               type="button"
@@ -72,11 +75,11 @@ onBeforeUnmount(() => ligarEventos(false))
             </button>
           </div>
 
-          <div class="px-5 py-4">
+          <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
             <slot />
           </div>
 
-          <div v-if="$slots.rodape" class="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-4">
+          <div v-if="$slots.rodape" class="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border px-5 py-4">
             <slot name="rodape" />
           </div>
         </div>

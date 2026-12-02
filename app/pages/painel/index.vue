@@ -1,223 +1,386 @@
 <script setup lang="ts">
-import { STATUS, STATUS_DO_TIPO, TIPOS } from '~/constants/app'
+import { TIPOS } from '~/constants/app'
 
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
-useHead({ title: 'Inscrições' })
-
-type Linha = Pick<Inscricao, 'id' | 'criada_em' | 'nome' | 'whatsapp' | 'tipo' | 'curso_nome' | 'curso_sugerido' | 'status'>
-
-const POR_PAGINA = 50
-/** Filtro de curso para as sugestões feitas em "Outro curso". */
-const SUGESTOES = 'sugestoes'
+useHead({ title: 'Dashboard' })
 
 const supabase = useSupabase()
 
-const busca = ref('')
-const filtroTipo = ref('')
-const filtroCurso = ref('')
-const filtroStatus = ref('')
+const periodo = ref<Periodo>('hoje')
+const { atual, anterior, carregando, erro, carregar } = useMetricas(periodo)
+const comparacao = computed(() => PERIODOS.find(p => p.valor === periodo.value)!.comparacao)
+const descricaoPeriodo = computed(() => ({
+  hoje: 'hoje',
+  '7d': 'nos últimos 7 dias',
+  '30d': 'nos últimos 30 dias'
+}[periodo.value]))
 
-const linhas = ref<Linha[]>([])
-const total = ref(0)
-const carregando = ref(true)
-const carregandoMais = ref(false)
-const erro = ref('')
-const cursos = ref<Pick<Curso, 'id' | 'nome'>[]>([])
+// ---- Números -------------------------------------------------------------
+const m = computed(() => atual.value)
+const a = computed(() => anterior.value)
 
-const opcoesTipo = Object.entries(TIPOS).map(([valor, rotulo]) => ({ valor, rotulo }))
-const opcoesStatus = computed(() =>
-  Object.entries(STATUS)
-    .filter(([valor]) => !filtroTipo.value || STATUS_DO_TIPO[filtroTipo.value as TipoInscricao].includes(valor as StatusInscricao))
-    .map(([valor, s]) => ({ valor, rotulo: s.rotulo }))
-)
-const opcoesCurso = computed(() => [
-  ...cursos.value.map(curso => ({ valor: curso.id, rotulo: curso.nome })),
-  { valor: SUGESTOES, rotulo: 'Sugestões ("Outro curso")' }
-])
+function pct(parte: number, todo: number) {
+  return todo > 0 ? Math.round((parte / todo) * 100) : null
+}
 
-const temFiltro = computed(() => !!(busca.value.trim() || filtroTipo.value || filtroCurso.value || filtroStatus.value))
+const conversao = computed(() => (m.value ? pct(m.value.enviaram, m.value.visitantes) : null))
+const conversaoAnterior = computed(() => (a.value ? pct(a.value.enviaram, a.value.visitantes) : null))
 
-// Status que não existe no tipo escolhido sai do filtro.
-watch(filtroTipo, (tipo) => {
-  if (tipo && filtroStatus.value && !STATUS_DO_TIPO[tipo as TipoInscricao].includes(filtroStatus.value as StatusInscricao)) {
-    filtroStatus.value = ''
-  }
+const detalheInscritos = computed(() => {
+  if (!m.value) return null
+  const { matriculas, pre_matriculas: pre } = m.value
+  if (!pre) return matriculas === 1 ? '1 matrícula' : `${matriculas} matrículas`
+  return `${matriculas} matr. · ${pre} pré`
 })
 
-let pedido = 0
-async function carregar(maisLinhas = false) {
-  const meu = ++pedido
-  erro.value = ''
-  if (maisLinhas) carregandoMais.value = true
-  else carregando.value = true
+const etapasFunil = computed(() => (m.value
+  ? [
+      { rotulo: 'Abriram o link', valor: m.value.visitantes, icone: 'fa-eye' },
+      { rotulo: 'Começaram a preencher', valor: m.value.comecaram, icone: 'fa-pen' },
+      { rotulo: 'Enviaram a inscrição', valor: m.value.enviaram, icone: 'fa-paper-plane' }
+    ]
+  : []))
 
-  const inicio = maisLinhas ? linhas.value.length : 0
-  let consulta = supabase
-    .from('academy_inscricoes')
-    .select('id, criada_em, nome, whatsapp, tipo, curso_nome, curso_sugerido, status', { count: 'exact' })
-    .order('criada_em', { ascending: false })
-    .range(inicio, inicio + POR_PAGINA - 1)
+const visitantesPorDia = computed(() => m.value?.por_dia.map(d => ({ dia: d.dia, valor: d.visitantes })) ?? [])
+const inscricoesPorDia = computed(() => m.value?.por_dia.map(d => ({ dia: d.dia, valor: d.inscricoes })) ?? [])
 
-  if (filtroTipo.value) consulta = consulta.eq('tipo', filtroTipo.value)
-  if (filtroStatus.value) consulta = consulta.eq('status', filtroStatus.value)
-  if (filtroCurso.value === SUGESTOES) consulta = consulta.not('curso_sugerido', 'is', null)
-  else if (filtroCurso.value) consulta = consulta.eq('curso_id', filtroCurso.value)
+// ---- De onde vêm -----------------------------------------------------------
+const ORIGENS: Record<string, { rotulo: string, icone: string }> = {
+  direto: { rotulo: 'Direto (link sem origem)', icone: 'fa-solid fa-link' },
+  instagram: { rotulo: 'Instagram', icone: 'fa-brands fa-instagram' },
+  facebook: { rotulo: 'Facebook', icone: 'fa-brands fa-facebook' },
+  whatsapp: { rotulo: 'WhatsApp', icone: 'fa-brands fa-whatsapp' },
+  google: { rotulo: 'Google', icone: 'fa-brands fa-google' },
+  youtube: { rotulo: 'YouTube', icone: 'fa-brands fa-youtube' },
+  tiktok: { rotulo: 'TikTok', icone: 'fa-brands fa-tiktok' },
+  linkedin: { rotulo: 'LinkedIn', icone: 'fa-brands fa-linkedin' },
+  x: { rotulo: 'X (Twitter)', icone: 'fa-brands fa-x-twitter' }
+}
+function origem(nome: string) {
+  return ORIGENS[nome] ?? { rotulo: nome, icone: 'fa-solid fa-globe' }
+}
+const maiorOrigem = computed(() => Math.max(1, ...(m.value?.origens.map(o => o.visitantes) ?? [])))
+const maiorCurso = computed(() => Math.max(1, ...(m.value?.cursos.map(c => c.inscricoes) ?? [])))
+const linkExemplo = ref('')
 
-  // Só números (e espaços, parênteses, traço): procura no WhatsApp. Senão, no nome.
-  const termo = busca.value.trim()
-  const digitos = somenteDigitos(termo)
-  if (digitos.length >= 3 && /^[\d\s()+-]+$/.test(termo)) consulta = consulta.like('whatsapp', `%${digitos}%`)
-  else if (termo) consulta = consulta.ilike('nome', `%${termo.replace(/[%_]/g, '')}%`)
+// ---- Listas: falta pagar e últimas inscrições -----------------------------
+type Pendente = Pick<Inscricao, 'id' | 'nome' | 'whatsapp' | 'curso_nome' | 'valor' | 'criada_em'>
+type Recente = Pick<Inscricao, 'id' | 'nome' | 'whatsapp' | 'tipo' | 'curso_nome' | 'curso_sugerido' | 'status' | 'criada_em'>
 
-  const { data, error, count } = await consulta
-  if (meu !== pedido) return // chegou resposta de um filtro antigo
+const pendentes = ref<Pendente[]>([])
+const recentes = ref<Recente[]>([])
+const carregandoListas = ref(true)
+const erroListas = ref(false)
 
-  carregando.value = false
-  carregandoMais.value = false
-  if (error) {
-    erro.value = 'Não foi possível carregar as inscrições. Tente de novo.'
+async function carregarListas() {
+  carregandoListas.value = true
+  erroListas.value = false
+  const [p, r] = await Promise.all([
+    supabase
+      .from('academy_inscricoes')
+      .select('id, nome, whatsapp, curso_nome, valor, criada_em')
+      .eq('status', 'aguardando_pagamento')
+      .order('criada_em', { ascending: false })
+      .limit(6),
+    supabase
+      .from('academy_inscricoes')
+      .select('id, nome, whatsapp, tipo, curso_nome, curso_sugerido, status, criada_em')
+      .order('criada_em', { ascending: false })
+      .limit(6)
+  ])
+  carregandoListas.value = false
+  if (p.error || r.error) {
+    erroListas.value = true
     return
   }
-  linhas.value = maisLinhas ? [...linhas.value, ...(data as Linha[])] : (data as Linha[])
-  total.value = count ?? linhas.value.length
+  pendentes.value = p.data as Pendente[]
+  recentes.value = r.data as Recente[]
 }
 
-let espera: ReturnType<typeof setTimeout> | undefined
-watch(busca, () => {
-  clearTimeout(espera)
-  espera = setTimeout(() => carregar(), 300)
-})
-watch([filtroTipo, filtroCurso, filtroStatus], () => carregar())
-
-function limparFiltros() {
-  busca.value = ''
-  filtroTipo.value = ''
-  filtroCurso.value = ''
-  filtroStatus.value = ''
+const atualizando = computed(() => carregando.value || carregandoListas.value)
+function atualizarTudo() {
+  carregar()
+  carregarListas()
 }
 
-function cursoDaLinha(linha: Linha) {
-  return linha.curso_nome || linha.curso_sugerido || '—'
-}
-
-onMounted(async () => {
-  const [{ data }] = await Promise.all([
-    supabase.from('academy_cursos').select('id, nome').order('nome'),
-    carregar()
-  ])
-  cursos.value = data ?? []
+onMounted(() => {
+  linkExemplo.value = `${location.origin}/?origem=instagram`
+  atualizarTudo()
 })
 </script>
 
 <template>
   <div class="space-y-5">
+    <!-- Título e período -->
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 class="text-xl font-semibold">Inscrições</h1>
-        <p class="mt-1 text-sm text-muted-foreground">
-          <template v-if="carregando">Carregando...</template>
-          <template v-else>{{ total }} {{ total === 1 ? 'inscrição' : 'inscrições' }}{{ temFiltro ? ' com esses filtros' : '' }}</template>
+        <h1 class="text-xl font-semibold">Dashboard</h1>
+        <p class="mt-1 text-sm text-muted-foreground">Como estão as inscrições {{ descricaoPeriodo }}.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="flex rounded-xl bg-muted p-[3px]" role="group" aria-label="Período">
+          <button
+            v-for="p in PERIODOS"
+            :key="p.valor"
+            type="button"
+            class="h-8 rounded-lg px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+            :class="periodo === p.valor ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
+            :aria-pressed="periodo === p.valor"
+            @click="periodo = p.valor"
+          >
+            {{ p.rotulo }}
+          </button>
+        </div>
+        <button
+          type="button"
+          class="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
+          :disabled="atualizando"
+          aria-label="Atualizar números"
+          title="Atualizar números"
+          @click="atualizarTudo"
+        >
+          <i class="fa-solid fa-rotate-right text-sm" :class="{ 'motion-safe:animate-spin': atualizando }" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+
+    <!-- Números principais -->
+    <section aria-label="Números do período" class="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-6">
+      <PainelKpi
+        rotulo="Inscritos"
+        icone="fa-user-check"
+        :valor="String(m?.inscricoes ?? 0)"
+        :detalhe="detalheInscritos"
+        :atual="m?.inscricoes"
+        :anterior="a?.inscricoes"
+        :comparacao="comparacao"
+        :carregando="carregando"
+        :erro="erro"
+        to="/painel/inscricoes"
+        dica="Inscrições enviadas no período"
+        @tentar-de-novo="carregar"
+      />
+      <PainelKpi
+        rotulo="Abriram o link"
+        icone="fa-eye"
+        :valor="String(m?.visitantes ?? 0)"
+        detalhe="pessoas diferentes"
+        :atual="m?.visitantes"
+        :anterior="a?.visitantes"
+        :comparacao="comparacao"
+        :carregando="carregando"
+        :erro="erro"
+        dica="Navegadores diferentes que abriram o site de inscrição"
+        @tentar-de-novo="carregar"
+      />
+      <PainelKpi
+        rotulo="Abriram e não se inscreveram"
+        icone="fa-person-walking-arrow-right"
+        :valor="String(m?.sem_inscricao ?? 0)"
+        :detalhe="m && m.visitantes ? `${pct(m.sem_inscricao, m.visitantes)}% de quem abriu` : null"
+        :atual="m?.sem_inscricao"
+        :anterior="a?.sem_inscricao"
+        :comparacao="comparacao"
+        inverter
+        :carregando="carregando"
+        :erro="erro"
+        dica="Abriram o link no período e não enviaram a inscrição"
+        @tentar-de-novo="carregar"
+      />
+      <PainelKpi
+        rotulo="Conversão"
+        icone="fa-percent"
+        :valor="conversao === null ? '—' : `${conversao}%`"
+        :detalhe="m ? `${m.enviaram} de ${m.visitantes} se inscreveram` : null"
+        :atual="conversao"
+        :anterior="conversaoAnterior"
+        :comparacao="comparacao"
+        :carregando="carregando"
+        :erro="erro"
+        dica="De quem abriu o link no período, quantos enviaram a inscrição"
+        @tentar-de-novo="carregar"
+      />
+      <PainelKpi
+        rotulo="Falta pagar"
+        icone="fa-hourglass-half"
+        :valor="String(m?.pendentes_total ?? 0)"
+        :detalhe="m ? `${formatarMoeda(m.pendentes_valor)} no total` : null"
+        :carregando="carregando"
+        :erro="erro"
+        to="/painel/inscricoes?status=aguardando_pagamento"
+        dica="Todas as matrículas aguardando pagamento, de qualquer data"
+        @tentar-de-novo="carregar"
+      />
+      <PainelKpi
+        rotulo="Pagamentos confirmados"
+        icone="fa-circle-check"
+        :valor="String(m?.confirmados ?? 0)"
+        :detalhe="m ? formatarMoeda(m.confirmados_valor) : null"
+        :atual="m?.confirmados"
+        :anterior="a?.confirmados"
+        :comparacao="comparacao"
+        :carregando="carregando"
+        :erro="erro"
+        to="/painel/inscricoes?status=pagamento_confirmado"
+        dica="Pagamentos confirmados pela equipe no período"
+        @tentar-de-novo="carregar"
+      />
+    </section>
+
+    <!-- Funil e gráficos -->
+    <div class="grid gap-4 lg:grid-cols-12">
+      <PainelCartao
+        class="lg:col-span-5"
+        titulo="Do link à inscrição"
+        :subtitulo="`Quem abriu, começou e enviou ${descricaoPeriodo}`"
+        icone="fa-solid fa-filter"
+      >
+        <div v-if="carregando" class="space-y-4">
+          <div v-for="n in 3" :key="n" class="h-9 rounded-lg bg-muted motion-safe:animate-pulse" />
+        </div>
+        <p v-else-if="erro" class="py-6 text-center text-sm text-muted-foreground">Não carregou. Use o botão de atualizar no topo.</p>
+        <template v-else-if="m">
+          <PainelFunil :etapas="etapasFunil" />
+          <p v-if="m.pararam_no_formulario" class="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">
+            <i class="fa-solid fa-circle-info mr-1" aria-hidden="true" />
+            {{ m.pararam_no_formulario }} {{ m.pararam_no_formulario === 1 ? 'pessoa começou' : 'pessoas começaram' }} a preencher e não enviou.
+          </p>
+          <p v-if="!m.visitantes" class="mt-4 text-xs text-muted-foreground">
+            A contagem de visitas começou em 02/12/2026. Os números aparecem conforme as pessoas abrem o link.
+          </p>
+        </template>
+      </PainelCartao>
+
+      <PainelCartao class="lg:col-span-7" titulo="Por dia" subtitulo="Passe o mouse ou toque numa barra" icone="fa-solid fa-chart-column">
+        <div v-if="carregando" class="h-40 rounded-lg bg-muted motion-safe:animate-pulse" />
+        <p v-else-if="erro" class="py-6 text-center text-sm text-muted-foreground">Não carregou. Use o botão de atualizar no topo.</p>
+        <div v-else class="grid gap-6 sm:grid-cols-2">
+          <PainelGraficoDias titulo="Abriram o link" :dias="visitantesPorDia" :unidade="['pessoa', 'pessoas']" />
+          <PainelGraficoDias titulo="Inscrições" :dias="inscricoesPorDia" :unidade="['inscrição', 'inscrições']" />
+        </div>
+      </PainelCartao>
+    </div>
+
+    <!-- Falta pagar e origem -->
+    <div class="grid gap-4 lg:grid-cols-12">
+      <PainelCartao
+        class="lg:col-span-7"
+        titulo="Falta pagar"
+        subtitulo="Matrículas salvas sem pagamento confirmado"
+        icone="fa-solid fa-hourglass-half"
+        link="/painel/inscricoes?status=aguardando_pagamento"
+        link-texto="Ver todas"
+      >
+        <div v-if="carregandoListas" class="space-y-2">
+          <div v-for="n in 3" :key="n" class="h-14 rounded-xl bg-muted motion-safe:animate-pulse" />
+        </div>
+        <p v-else-if="erroListas" class="py-6 text-center text-sm text-muted-foreground">
+          Não carregou.
+          <button type="button" class="underline" @click="carregarListas">Tentar de novo</button>
         </p>
-      </div>
+        <p v-else-if="!pendentes.length" class="py-6 text-center text-sm text-muted-foreground">
+          <i class="fa-solid fa-circle-check mr-1 text-green-600 dark:text-green-400" aria-hidden="true" />
+          Ninguém aguardando pagamento.
+        </p>
+        <ul v-else class="divide-y divide-border">
+          <li v-for="p in pendentes" :key="p.id" class="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+            <NuxtLink :to="`/painel/inscricao/${p.id}`" class="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+              <p class="truncate text-sm font-medium hover:text-violet-700 dark:hover:text-violet-300">{{ p.nome }}</p>
+              <p class="truncate text-xs text-muted-foreground">
+                {{ p.curso_nome }}<template v-if="p.valor !== null"> · {{ formatarMoeda(p.valor) }}</template> · {{ formatarDataHora(p.criada_em) }}
+              </p>
+            </NuxtLink>
+            <PainelBotaoWhatsApp :numero="p.whatsapp" :nome="p.nome" />
+          </li>
+        </ul>
+      </PainelCartao>
+
+      <PainelCartao class="lg:col-span-5" titulo="De onde vêm" :subtitulo="`Quem abriu o link ${descricaoPeriodo}`" icone="fa-solid fa-signs-post">
+        <div v-if="carregando" class="space-y-3">
+          <div v-for="n in 3" :key="n" class="h-8 rounded-lg bg-muted motion-safe:animate-pulse" />
+        </div>
+        <p v-else-if="erro" class="py-6 text-center text-sm text-muted-foreground">Não carregou. Use o botão de atualizar no topo.</p>
+        <template v-else-if="m">
+          <p v-if="!m.origens.length" class="py-4 text-center text-sm text-muted-foreground">Nenhuma visita no período.</p>
+          <ul v-else class="space-y-3">
+            <li v-for="o in m.origens" :key="o.origem">
+              <div class="flex items-center justify-between gap-3 text-sm">
+                <span class="flex min-w-0 items-center gap-2">
+                  <i :class="origem(o.origem).icone" class="w-4 text-center text-muted-foreground" aria-hidden="true" />
+                  <span class="truncate">{{ origem(o.origem).rotulo }}</span>
+                </span>
+                <span class="shrink-0 tabular-nums">
+                  {{ o.visitantes }}
+                  <span class="text-xs text-muted-foreground">· {{ o.inscritos }} {{ o.inscritos === 1 ? 'inscrito' : 'inscritos' }}</span>
+                </span>
+              </div>
+              <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                <div class="h-full rounded-full bg-violet-600 dark:bg-violet-500" :style="{ width: `${(o.visitantes / maiorOrigem) * 100}%` }" />
+              </div>
+            </li>
+          </ul>
+          <p class="mt-4 text-xs text-muted-foreground">
+            Para saber de onde vem cada pessoa, divulgue o link com a origem no fim, por exemplo
+            <span class="break-all text-foreground">{{ linkExemplo }}</span>.
+          </p>
+        </template>
+      </PainelCartao>
     </div>
 
-    <!-- Busca e filtros -->
-    <div class="grid gap-3 rounded-2xl border border-border bg-card p-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))_auto]">
-      <div class="relative sm:col-span-2 lg:col-span-1">
-        <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground" aria-hidden="true" />
-        <input
-          v-model="busca"
-          type="search"
-          placeholder="Buscar por nome ou WhatsApp"
-          aria-label="Buscar por nome ou WhatsApp"
-          class="h-11 w-full rounded-lg border border-border bg-secondary pl-9 pr-3 text-sm placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-        >
-      </div>
-      <AppSelect v-model="filtroTipo" :opcoes="opcoesTipo" placeholder="Todos os tipos" permitir-vazio aria-label="Tipo" />
-      <AppSelect v-model="filtroCurso" :opcoes="opcoesCurso" placeholder="Todos os cursos" permitir-vazio aria-label="Curso" />
-      <AppSelect v-model="filtroStatus" :opcoes="opcoesStatus" placeholder="Todos os status" permitir-vazio aria-label="Status" />
-      <AppButton v-if="temFiltro" variant="ghost" class="h-11" @click="limparFiltros">
-        <i class="fa-solid fa-xmark text-xs" aria-hidden="true" /> Limpar
-      </AppButton>
+    <!-- Últimas inscrições e cursos -->
+    <div class="grid gap-4 lg:grid-cols-12">
+      <PainelCartao
+        class="lg:col-span-7"
+        titulo="Últimas inscrições"
+        icone="fa-solid fa-clock-rotate-left"
+        link="/painel/inscricoes"
+        link-texto="Ver todas"
+      >
+        <div v-if="carregandoListas" class="space-y-2">
+          <div v-for="n in 3" :key="n" class="h-14 rounded-xl bg-muted motion-safe:animate-pulse" />
+        </div>
+        <p v-else-if="erroListas" class="py-6 text-center text-sm text-muted-foreground">
+          Não carregou.
+          <button type="button" class="underline" @click="carregarListas">Tentar de novo</button>
+        </p>
+        <p v-else-if="!recentes.length" class="py-6 text-center text-sm text-muted-foreground">Nenhuma inscrição ainda.</p>
+        <ul v-else class="divide-y divide-border">
+          <li v-for="r in recentes" :key="r.id" class="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+            <NuxtLink :to="`/painel/inscricao/${r.id}`" class="min-w-0 flex-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+              <p class="truncate text-sm font-medium hover:text-violet-700 dark:hover:text-violet-300">{{ r.nome }}</p>
+              <p class="truncate text-xs text-muted-foreground">
+                {{ r.curso_nome || r.curso_sugerido }} · {{ TIPOS[r.tipo] }} · {{ formatarDataHora(r.criada_em) }}
+              </p>
+            </NuxtLink>
+            <InscricaoStatusEtiqueta :status="r.status" class="hidden sm:inline-flex" />
+            <PainelBotaoWhatsApp :numero="r.whatsapp" :nome="r.nome" />
+          </li>
+        </ul>
+      </PainelCartao>
+
+      <PainelCartao class="lg:col-span-5" titulo="Por curso" :subtitulo="`Inscrições ${descricaoPeriodo}`" icone="fa-solid fa-book-open" link="/painel/cursos" link-texto="Cursos">
+        <div v-if="carregando" class="space-y-3">
+          <div v-for="n in 3" :key="n" class="h-8 rounded-lg bg-muted motion-safe:animate-pulse" />
+        </div>
+        <p v-else-if="erro" class="py-6 text-center text-sm text-muted-foreground">Não carregou. Use o botão de atualizar no topo.</p>
+        <template v-else-if="m">
+          <p v-if="!m.cursos.length" class="py-4 text-center text-sm text-muted-foreground">Nenhuma inscrição no período.</p>
+          <ul v-else class="space-y-3">
+            <li v-for="c in m.cursos" :key="c.curso">
+              <div class="flex items-center justify-between gap-3 text-sm">
+                <span class="truncate">{{ c.curso }}</span>
+                <span class="shrink-0 tabular-nums">
+                  {{ c.inscricoes }}
+                  <span v-if="c.confirmados" class="text-xs text-muted-foreground">· {{ c.confirmados }} {{ c.confirmados === 1 ? 'pago' : 'pagos' }}</span>
+                </span>
+              </div>
+              <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                <div class="h-full rounded-full bg-violet-600 dark:bg-violet-500" :style="{ width: `${(c.inscricoes / maiorCurso) * 100}%` }" />
+              </div>
+            </li>
+          </ul>
+        </template>
+      </PainelCartao>
     </div>
-
-    <p v-if="erro" role="alert" class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-300">
-      {{ erro }}
-      <button type="button" class="ml-2 underline" @click="carregar()">Tentar de novo</button>
-    </p>
-
-    <!-- Carregando -->
-    <div v-if="carregando" class="space-y-2">
-      <div v-for="n in 6" :key="n" class="h-14 animate-pulse rounded-xl bg-card" />
-    </div>
-
-    <!-- Vazio -->
-    <div v-else-if="!linhas.length && !erro" class="rounded-2xl border border-dashed border-border px-6 py-16 text-center">
-      <i class="fa-regular fa-folder-open text-2xl text-muted-foreground" aria-hidden="true" />
-      <p class="mt-3 text-sm text-muted-foreground">
-        {{ temFiltro ? 'Nenhuma inscrição com esses filtros.' : 'Nenhuma inscrição ainda. Elas aparecem aqui assim que alguém envia um dos formulários.' }}
-      </p>
-    </div>
-
-    <template v-else-if="linhas.length">
-      <!-- Tabela (computador) -->
-      <div class="hidden overflow-hidden rounded-2xl border border-border md:block">
-        <table class="w-full text-left text-sm">
-          <thead class="bg-card text-xs text-muted-foreground">
-            <tr>
-              <th class="px-4 py-3 font-normal">Data</th>
-              <th class="px-4 py-3 font-normal">Nome</th>
-              <th class="px-4 py-3 font-normal">WhatsApp</th>
-              <th class="px-4 py-3 font-normal">Tipo</th>
-              <th class="px-4 py-3 font-normal">Curso ou sugestão</th>
-              <th class="px-4 py-3 font-normal">Status</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <tr
-              v-for="linha in linhas"
-              :key="linha.id"
-              class="cursor-pointer transition-colors hover:bg-card/70"
-              @click="navigateTo(`/painel/inscricao/${linha.id}`)"
-            >
-              <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ formatarDataHora(linha.criada_em) }}</td>
-              <td class="px-4 py-3">
-                <NuxtLink :to="`/painel/inscricao/${linha.id}`" class="hover:text-primary" @click.stop>{{ linha.nome }}</NuxtLink>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ formatarTelefone(linha.whatsapp) }}</td>
-              <td class="whitespace-nowrap px-4 py-3">{{ TIPOS[linha.tipo] }}</td>
-              <td class="max-w-xs px-4 py-3">
-                <span class="line-clamp-2" :class="{ 'italic text-muted-foreground': !linha.curso_nome }">{{ cursoDaLinha(linha) }}</span>
-              </td>
-              <td class="px-4 py-3"><InscricaoStatusEtiqueta :status="linha.status" /></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Cartões (celular) -->
-      <div class="space-y-2 md:hidden">
-        <NuxtLink
-          v-for="linha in linhas"
-          :key="linha.id"
-          :to="`/painel/inscricao/${linha.id}`"
-          class="block rounded-xl border border-border bg-card p-4 active:bg-card/70"
-        >
-          <div class="flex items-start justify-between gap-3">
-            <p class="font-medium">{{ linha.nome }}</p>
-            <InscricaoStatusEtiqueta :status="linha.status" />
-          </div>
-          <p class="mt-1 text-sm text-muted-foreground">{{ formatarTelefone(linha.whatsapp) }}</p>
-          <p class="mt-2 line-clamp-2 text-sm" :class="{ 'italic text-muted-foreground': !linha.curso_nome }">{{ cursoDaLinha(linha) }}</p>
-          <p class="mt-2 text-xs text-muted-foreground">{{ TIPOS[linha.tipo] }} · {{ formatarDataHora(linha.criada_em) }}</p>
-        </NuxtLink>
-      </div>
-
-      <div v-if="linhas.length < total" class="flex justify-center">
-        <AppButton variant="outline" :loading="carregandoMais" @click="carregar(true)">
-          Carregar mais ({{ total - linhas.length }})
-        </AppButton>
-      </div>
-    </template>
   </div>
 </template>

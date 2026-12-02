@@ -1,6 +1,9 @@
 <script setup lang="ts">
-// Cadastro e edição de curso (<PainelCursoModal />).
+// Cadastro e edição de curso (<PainelCursoModal />), em seções:
+// Curso · Pagamento (valor, parcelas, link e Pix direto) · Turma · Onde aparece.
 // Matrícula aberta exige valor e link de pagamento (Pix e cartão).
+// Chave Pix: depois da matrícula a pessoa copia a chave e manda o comprovante
+// pelo WhatsApp informado aqui.
 const aberto = defineModel<boolean>({ default: false })
 
 const props = defineProps<{ curso: Curso | null }>()
@@ -8,13 +11,28 @@ const emit = defineEmits<{ salvo: [curso: Curso] }>()
 
 const supabase = useSupabase()
 
+type CampoErro = 'nome' | 'valor' | 'link' | 'ordem' | 'subtitulo' | 'carga' | 'encontros' | 'inicio'
+  | 'agenda' | 'horario' | 'nivel' | 'professor' | 'parcelas' | 'chavePix' | 'pixTitular' | 'whatsappComprovante'
+
 const campoNome = ref('')
 const campoValor = ref('')
 const campoLink = ref('')
 const campoPre = ref(true)
 const campoMatricula = ref(false)
 const campoOrdem = ref('0')
-const erros = ref<Partial<Record<'nome' | 'valor' | 'link' | 'ordem', string>>>({})
+const campoSubtitulo = ref('')
+const campoCarga = ref('')
+const campoEncontros = ref('')
+const campoInicio = ref('')
+const campoAgenda = ref('')
+const campoHorario = ref('')
+const campoNivel = ref('')
+const campoProfessor = ref('')
+const campoParcelas = ref('')
+const campoChavePix = ref('')
+const campoPixTitular = ref('')
+const campoWhatsappComprovante = ref('')
+const erros = ref<Partial<Record<CampoErro, string>>>({})
 const erroGeral = ref('')
 const salvando = ref(false)
 
@@ -28,9 +46,48 @@ watch(aberto, (agora) => {
   campoPre.value = c?.mostrar_na_pre_matricula ?? true
   campoMatricula.value = c?.matricula_aberta ?? false
   campoOrdem.value = String(c?.ordem ?? 0)
+  campoSubtitulo.value = c?.subtitulo ?? ''
+  campoCarga.value = c?.carga_horas ? String(c.carga_horas) : ''
+  campoEncontros.value = c?.encontros ? String(c.encontros) : ''
+  campoInicio.value = c?.inicio ? formatarDia(c.inicio) : ''
+  campoAgenda.value = c?.agenda ?? ''
+  campoHorario.value = c?.horario ?? ''
+  campoNivel.value = c?.nivel ?? ''
+  campoProfessor.value = c?.professor ?? ''
+  campoParcelas.value = c?.parcelas ? String(c.parcelas) : ''
+  campoChavePix.value = c?.chave_pix ?? ''
+  campoPixTitular.value = c?.pix_titular ?? ''
+  campoWhatsappComprovante.value = formatarTelefone(c?.whatsapp_comprovante)
   erros.value = {}
   erroGeral.value = ''
 })
+
+/** Número inteiro opcional entre min e max. undefined = inválido. */
+function lerInteiro(texto: string, min: number, max: number): number | null | undefined {
+  const t = texto.trim()
+  if (!t) return null
+  if (!/^\d+$/.test(t)) return undefined
+  const n = Number(t)
+  return n >= min && n <= max ? n : undefined
+}
+
+/** "18/01/2027" -> "2027-01-18". Vazio -> null; data impossível -> undefined. */
+function lerData(texto: string): string | null | undefined {
+  const t = texto.trim()
+  if (!t) return null
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t)
+  if (!m) return undefined
+  const iso = `${m[3]}-${m[2]}-${m[1]}`
+  const data = new Date(`${iso}T00:00:00Z`)
+  return !Number.isNaN(data.getTime()) && data.toISOString().startsWith(iso) ? iso : undefined
+}
+
+/** Texto opcional: vazio vira null; fora do tamanho, erro. */
+function lerTexto(texto: string, max: number, min = 2): string | null | undefined {
+  const t = texto.trim()
+  if (!t) return null
+  return t.length >= min && t.length <= max ? t : undefined
+}
 
 function validar() {
   const e: typeof erros.value = {}
@@ -43,26 +100,75 @@ function validar() {
   if (link && !/^https:\/\/\S+$/i.test(link)) e.link = 'O link precisa começar com https://'
   else if (campoMatricula.value && !link) e.link = 'Para abrir a matrícula, informe o link de pagamento.'
   if (!/^-?\d+$/.test(campoOrdem.value.trim())) e.ordem = 'Use um número inteiro.'
+
+  const subtitulo = lerTexto(campoSubtitulo.value, 160)
+  if (subtitulo === undefined) e.subtitulo = 'Use de 2 a 160 caracteres.'
+  const carga = lerInteiro(campoCarga.value, 1, 1000)
+  if (carga === undefined) e.carga = 'Número de horas (ex.: 30).'
+  const encontros = lerInteiro(campoEncontros.value, 1, 200)
+  if (encontros === undefined) e.encontros = 'Número de encontros (ex.: 10).'
+  const inicio = lerData(campoInicio.value)
+  if (inicio === undefined) e.inicio = 'Use DD/MM/AAAA (ex.: 18/01/2027).'
+  const agenda = lerTexto(campoAgenda.value, 120)
+  if (agenda === undefined) e.agenda = 'Use de 2 a 120 caracteres.'
+  const horario = lerTexto(campoHorario.value, 60)
+  if (horario === undefined) e.horario = 'Use de 2 a 60 caracteres.'
+  const nivel = lerTexto(campoNivel.value, 40)
+  if (nivel === undefined) e.nivel = 'Use de 2 a 40 caracteres.'
+  const professor = lerTexto(campoProfessor.value, 80)
+  if (professor === undefined) e.professor = 'Use de 2 a 80 caracteres.'
+  const parcelas = lerInteiro(campoParcelas.value, 1, 24)
+  if (parcelas === undefined) e.parcelas = 'De 1 a 24.'
+
+  const chavePix = lerTexto(campoChavePix.value, 140, 1)
+  if (chavePix === undefined) e.chavePix = 'Use até 140 caracteres.'
+  const pixTitular = lerTexto(campoPixTitular.value, 120)
+  if (pixTitular === undefined) e.pixTitular = 'Use de 2 a 120 caracteres.'
+  const whatsappComprovante = campoWhatsappComprovante.value.replace(/\D/g, '')
+  if (whatsappComprovante && (whatsappComprovante.length < 10 || whatsappComprovante.length > 11)) {
+    e.whatsappComprovante = 'DDD + número (ex.: (11) 91234-5678).'
+  }
+  else if (chavePix && !whatsappComprovante) {
+    e.whatsappComprovante = 'Informe o WhatsApp que recebe o comprovante.'
+  }
+
   erros.value = e
-  return { ok: !Object.keys(e).length, valor, link, nome }
+  return {
+    ok: !Object.keys(e).length,
+    dados: {
+      nome,
+      valor,
+      link_pagamento: link || null,
+      subtitulo: subtitulo ?? null,
+      carga_horas: carga ?? null,
+      encontros: encontros ?? null,
+      inicio: inicio ?? null,
+      agenda: agenda ?? null,
+      horario: horario ?? null,
+      nivel: nivel ?? null,
+      professor: professor ?? null,
+      parcelas: parcelas ?? null,
+      chave_pix: chavePix ?? null,
+      pix_titular: pixTitular ?? null,
+      whatsapp_comprovante: whatsappComprovante || null
+    }
+  }
 }
 
 async function salvar() {
-  const { ok, valor, link, nome } = validar()
+  const { ok, dados } = validar()
   if (!ok) return
   salvando.value = true
   erroGeral.value = ''
-  const dados = {
-    nome,
-    valor,
-    link_pagamento: link || null,
+  const linha = {
+    ...dados,
     mostrar_na_pre_matricula: campoPre.value,
     matricula_aberta: campoMatricula.value,
     ordem: Number(campoOrdem.value.trim())
   }
   const consulta = props.curso
-    ? supabase.from('academy_cursos').update(dados).eq('id', props.curso.id)
-    : supabase.from('academy_cursos').insert(dados)
+    ? supabase.from('academy_cursos').update(linha).eq('id', props.curso.id)
+    : supabase.from('academy_cursos').insert(linha)
   const { data, error } = await consulta.select('*').single()
   salvando.value = false
   if (error) {
@@ -75,42 +181,119 @@ async function salvar() {
 </script>
 
 <template>
-  <AppModal v-model="aberto" :titulo="props.curso ? 'Editar curso' : 'Novo curso'" largura="lg" :travado="salvando">
-    <form id="form-curso" class="space-y-5" novalidate @submit.prevent="salvar">
-      <AppInput v-model="campoNome" label="Nome do curso" :erro="erros.nome" />
+  <AppModal v-model="aberto" :titulo="props.curso ? 'Editar curso' : 'Novo curso'" largura="xl" :travado="salvando">
+    <form id="form-curso" novalidate @submit.prevent="salvar">
+      <div class="grid lg:grid-cols-2">
+        <!-- Coluna 1: curso e pagamento -->
+        <div class="divide-y divide-border lg:pr-7">
+          <section class="space-y-3.5 pb-5">
+            <PainelSecaoTitulo icone="fa-book-open" titulo="Curso" texto="Nome e frase que aparecem no site." />
+            <AppInput v-model="campoNome" label="Nome do curso" :erro="erros.nome" />
+            <AppInput v-model="campoSubtitulo" label="Frase abaixo do nome (opcional)" placeholder="Aplicativos profissionais com Inteligência Artificial" :erro="erros.subtitulo" />
+          </section>
 
-      <div class="grid gap-5 sm:grid-cols-[12rem_1fr]">
-        <AppInput v-model="campoValor" label="Valor (R$)" inputmode="decimal" placeholder="497,00" :erro="erros.valor" />
-        <AppInput
-          v-model="campoLink"
-          label="Link de pagamento (Pix e cartão)"
-          type="url"
-          inputmode="url"
-          placeholder="https://"
-          :erro="erros.link"
-        />
+          <section class="space-y-3.5 py-5 lg:pb-0">
+            <PainelSecaoTitulo icone="fa-wallet" titulo="Pagamento" texto="Valor, parcelas e onde a pessoa paga." />
+            <div class="grid gap-3.5 sm:grid-cols-2">
+              <AppInput
+                v-model="campoValor"
+                label="Valor"
+                inputmode="numeric"
+                placeholder="R$ 0,00"
+                :formatar="formatarReais"
+                :erro="erros.valor"
+              />
+              <AppInput v-model="campoParcelas" label="Parcelas sem juros" inputmode="numeric" placeholder="6" :erro="erros.parcelas" />
+            </div>
+            <AppInput
+              v-model="campoLink"
+              label="Link de pagamento (InfinitePay)"
+              type="url"
+              inputmode="url"
+              placeholder="https://"
+              :erro="erros.link"
+            />
+
+            <div class="space-y-3 rounded-xl border border-border bg-muted/40 p-3.5">
+              <div class="flex items-start gap-2.5">
+                <i class="fa-brands fa-pix mt-0.5 text-teal-600 dark:text-teal-300" aria-hidden="true" />
+                <div>
+                  <p class="text-sm">Pix direto <span class="text-xs text-muted-foreground">(opcional)</span></p>
+                  <p class="text-xs text-muted-foreground">Depois da matrícula, a pessoa copia a chave e aparece o botão para mandar o comprovante pelo WhatsApp.</p>
+                </div>
+              </div>
+              <div class="grid gap-3.5 sm:grid-cols-2">
+                <AppInput
+                  v-model="campoChavePix"
+                  label="Chave Pix"
+                  placeholder="CNPJ, e-mail, telefone..."
+                  :maxlength="140"
+                  :erro="erros.chavePix"
+                />
+                <AppInput
+                  v-model="campoPixTitular"
+                  label="Titular da chave"
+                  placeholder="Agzap Systems"
+                  :erro="erros.pixTitular"
+                />
+                <AppInput
+                  v-model="campoWhatsappComprovante"
+                  label="WhatsApp do comprovante"
+                  type="tel"
+                  inputmode="tel"
+                  placeholder="(11) 91234-5678"
+                  :formatar="formatarTelefone"
+                  :erro="erros.whatsappComprovante"
+                  class="sm:col-span-2"
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Coluna 2: turma e onde aparece -->
+        <div class="divide-y divide-border border-t border-border lg:border-l lg:border-t-0 lg:pl-7">
+          <section class="space-y-3.5 py-5 lg:pt-0">
+            <PainelSecaoTitulo icone="fa-calendar-days" titulo="Turma" texto="Opcional: o site mostra só o que estiver preenchido." />
+            <div class="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
+              <AppInput v-model="campoCarga" label="Horas" inputmode="numeric" placeholder="30" :erro="erros.carga" />
+              <AppInput v-model="campoEncontros" label="Encontros" inputmode="numeric" placeholder="10" :erro="erros.encontros" />
+              <AppInput v-model="campoInicio" label="Início" inputmode="numeric" placeholder="18/01/2027" :formatar="formatarDataDigitada" :erro="erros.inicio" class="col-span-2 sm:col-span-1" />
+            </div>
+            <div class="grid gap-3.5 sm:grid-cols-[1fr_9rem]">
+              <AppInput v-model="campoAgenda" label="Dias das aulas" placeholder="Segundas, quartas e sextas" :erro="erros.agenda" />
+              <AppInput v-model="campoHorario" label="Horário" placeholder="18h às 21h" :erro="erros.horario" />
+            </div>
+            <div class="grid gap-3.5 sm:grid-cols-2">
+              <AppInput v-model="campoNivel" label="Nível" placeholder="Iniciante" :erro="erros.nivel" />
+              <AppInput v-model="campoProfessor" label="Professor" placeholder="Nome" :erro="erros.professor" />
+            </div>
+          </section>
+
+          <section class="space-y-3.5 pt-5">
+            <PainelSecaoTitulo icone="fa-eye" titulo="Onde aparece" texto="Em quais links o curso entra e em que ordem." />
+            <div class="space-y-3 rounded-xl border border-border p-3.5">
+              <label class="flex cursor-pointer items-start gap-3 text-sm">
+                <input v-model="campoMatricula" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-violet-500">
+                <span>
+                  Matrícula aberta
+                  <span class="block text-xs text-muted-foreground">Aparece no site com o valor e o pagamento. Precisa de valor e link.</span>
+                </span>
+              </label>
+              <label class="flex cursor-pointer items-start gap-3 text-sm">
+                <input v-model="campoPre" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-violet-500">
+                <span>
+                  Aparece na pré-matrícula
+                  <span class="block text-xs text-muted-foreground">Na lista de cursos de interesse (sem pagamento).</span>
+                </span>
+              </label>
+            </div>
+            <AppInput v-model="campoOrdem" label="Ordem na lista (menor primeiro)" inputmode="numeric" class="sm:max-w-[14rem]" :erro="erros.ordem" />
+          </section>
+        </div>
       </div>
 
-      <div class="space-y-3 rounded-xl border border-border p-4">
-        <label class="flex cursor-pointer items-start gap-3 text-sm">
-          <input v-model="campoPre" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-violet-500">
-          <span>
-            Aparece na pré-matrícula
-            <span class="block text-xs text-muted-foreground">Na lista de cursos de interesse.</span>
-          </span>
-        </label>
-        <label class="flex cursor-pointer items-start gap-3 text-sm">
-          <input v-model="campoMatricula" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-violet-500">
-          <span>
-            Matrícula aberta
-            <span class="block text-xs text-muted-foreground">Aparece no link de matrícula, com o valor e o botão de pagamento. Precisa de valor e link.</span>
-          </span>
-        </label>
-      </div>
-
-      <AppInput v-model="campoOrdem" label="Ordem na lista" inputmode="numeric" class="sm:max-w-[12rem]" :erro="erros.ordem" />
-
-      <p v-if="erroGeral" role="alert" class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-red-300">
+      <p v-if="erroGeral" role="alert" class="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-red-600 dark:text-red-300">
         {{ erroGeral }}
       </p>
     </form>

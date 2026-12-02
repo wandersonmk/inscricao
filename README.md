@@ -6,10 +6,18 @@ Pré-matrículas e matrículas da Agzap Academy, com painel para a equipe. O que
 
 | Endereço | Para quem | O que faz |
 |---|---|---|
-| `/pre-matricula` | Público | Registra interesse num curso (ou em "Outro curso"). |
-| `/matricula` | Público | Salva a matrícula e mostra o botão de pagamento do curso. |
-| `/painel` | Equipe | Lista, busca e filtros das inscrições; ficha com WhatsApp e status. |
+| `/` | Público | Página inicial: turmas abertas com valor, "Como funciona" e, só se algum curso aceitar, o convite para a pré-matrícula. |
+| `/matricula` | Público | Matrícula em etapas (curso, nome, WhatsApp, CPF, endereço, revisão) e o botão de pagamento. `?curso=<id>` já começa com o curso escolhido. |
+| `/pre-matricula` | Público | Pré-matrícula em etapas (curso ou "Outro curso", nome, WhatsApp, revisão). Só abre quando algum curso aceita pré-matrícula (marcado em Cursos, no painel). |
+| `/painel` | Equipe | Dashboard: inscritos, quem abriu o link e não se inscreveu, quem parou no formulário, conversão, falta pagar, pagos, gráfico por dia, origem e cursos. Hoje, 7 ou 30 dias. |
+| `/painel/inscricoes` | Equipe | Lista, busca e filtros das inscrições, com WhatsApp em cada linha; ficha com WhatsApp e status. |
 | `/painel/cursos` | Equipe | Cadastro de cursos: valor, link de pagamento, matrícula aberta. |
+
+O site público é sempre claro, com o logotipo (arquivos em `public/marca/`: `logo.webp`/`logo.png` leves para o site, `logo-original.png`, ícones). O visual segue o Stripe como referência: fonte Inter (servida pelo próprio site, só nas páginas públicas), selos com contorno fino (`AppSelo`), cartões com sombra em camadas (`.cartao-site`), botão `.botao-site` e a matrícula em formato de checkout (resumo do curso ao lado do formulário). O painel tem menu lateral e tema claro ou escuro (sol/lua no pé do menu; a escolha fica no navegador).
+
+### De onde vêm as pessoas
+
+Divulgue o link com a origem no fim: `/?origem=instagram`, `/?origem=whatsapp`, `/?origem=bio` etc. (também vale `utm_source`). Sem isso, o dashboard usa o site de onde a pessoa clicou; link aberto direto no app do WhatsApp aparece como "Direto".
 
 ## Rodar no computador
 
@@ -24,8 +32,9 @@ Abre em http://localhost:3000. Não precisa de `.env`: a URL e a chave publicáv
 
 As tabelas ficam no projeto Supabase do Agzap, com o prefixo `academy_`, e não têm ligação com as tabelas do Agzap. O SQL aplicado está em [supabase/academy.sql](supabase/academy.sql).
 
-- **Visitante:** não lê nenhuma tabela. Só usa duas funções: `academy_cursos_publicos` (lista os cursos, sem o link de pagamento) e `academy_enviar_inscricao` (confere tudo de novo e salva). O mesmo `chave_envio` nunca cria duas inscrições.
-- **Equipe:** entra com a conta do Agzap e precisa estar na tabela `academy_equipe`. Pode ler as inscrições e mudar só o status. Não apaga inscrições.
+- **Visitante:** não lê nenhuma tabela. Só usa três funções: `academy_cursos_site` (lista os cursos com os detalhes da turma, sem o link de pagamento; substituiu a `academy_cursos_publicos`, que ficou sem uso), `academy_enviar_inscricao` (confere tudo de novo e salva; o mesmo `chave_envio` nunca cria duas inscrições) e `academy_registrar_evento` (visita, começou a preencher, enviou).
+- **Contagem de visitas:** tabela `academy_eventos`. Cada navegador ganha um código aleatório (sem nome, telefone ou e-mail). A mesma página do mesmo visitante só conta uma vez a cada 30 minutos.
+- **Equipe:** entra com a conta do Agzap e precisa estar na tabela `academy_equipe`. Pode ler as inscrições e mudar só o status. Não apaga inscrições. Os números do dashboard vêm da função `academy_metricas`, que só responde para a equipe.
 
 ### Dar acesso ao painel
 
@@ -42,14 +51,15 @@ Para tirar o acesso, apague a linha dela em `academy_equipe`.
 
 ```
 app/
-  pages/         index, pre-matricula, matricula, painel/(login, index, cursos, inscricao/[id])
-  components/    App* (botão, campo, seleção, modal, cabeçalho, rodapé), inscricao/*, painel/*
-  composables/   useInscricao (envio), useBuscaCep (ViaCEP), useSupabase e useEquipe (painel)
-  layouts/       default (público) e painel
+  pages/         index, pre-matricula, matricula, painel/(login, index = dashboard, inscricoes, cursos, inscricao/[id])
+  components/    App* (botão, campo, seleção, modal, logo, selo, pagamentos, cabeçalho, rodapé), inscricao/* (Assistente = inscrição em etapas, CursoCartao, CursoDetalhes, TurmaDestaque = um cartão por curso no topo quando há várias turmas, Resumo, ProximosPassos, Confirmacao), painel/* (Kpi, Cartao, Funil, GraficoDias, BotaoWhatsApp, TemaBotao...)
+  composables/   useCursosPublicos (lista do site, uma busca só), useInscricao (envio), useBuscaCep (ViaCEP), useSupabase, useEquipe, useMetricas e useTemaPainel (painel)
+  layouts/       default (público) e painel (menu lateral)
   middleware/    equipe (protege o painel)
-  utils/         formatos (telefone, CPF, CEP, dinheiro, data, link do WhatsApp)
-  constants/     nome do app, tipos e status
-server/api/      cursos.get, inscricoes.post (falam com o banco pelas funções públicas)
+  plugins/       eventos.client (conta as visitas das páginas públicas)
+  utils/         formatos (telefone, CPF, CEP, dinheiro, data, link do WhatsApp), eventos (visitante e origem)
+  constants/     nome do app e endereço, tipos e status, turmas (cor de cada turma no site)
+server/api/      cursos.get, inscricoes.post, eventos.post (falam com o banco pelas funções públicas)
 shared/          tipos e validação usados pela tela e pelo servidor
 supabase/        SQL das tabelas, funções e regras de acesso
 ```

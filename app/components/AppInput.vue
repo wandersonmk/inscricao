@@ -13,6 +13,15 @@ const props = withDefaults(defineProps<{
   id?: string
   /** Máscara aplicada enquanto digita (ex.: formatarTelefone). */
   formatar?: (valor: string) => string
+  /** lg: campo grande das etapas da inscrição. */
+  tamanho?: 'md' | 'lg'
+  /** Texto da tecla Enter no teclado do celular. */
+  enterkeyhint?: 'next' | 'done' | 'go' | 'send' | 'enter'
+  maxlength?: number
+  /** Esconde o rótulo da tela (continua para leitor de tela), quando a pergunta já está no título. */
+  ocultarRotulo?: boolean
+  /** Campo do site público (sempre claro): fundo branco, borda e foco de checkout. */
+  site?: boolean
 }>(), {
   modelValue: '',
   label: undefined,
@@ -24,7 +33,23 @@ const props = withDefaults(defineProps<{
   inputmode: undefined,
   name: undefined,
   id: undefined,
-  formatar: undefined
+  formatar: undefined,
+  tamanho: 'md',
+  enterkeyhint: undefined,
+  maxlength: undefined,
+  ocultarRotulo: false,
+  site: false
+})
+
+const classesAparencia = computed(() => {
+  if (props.site) {
+    return props.erro
+      ? 'campo-site bg-white border-red-400 shadow-[0_1px_2px_rgb(15_23_42/0.05)] placeholder:text-slate-400 focus-visible:border-red-500 focus-visible:ring-4 focus-visible:ring-red-500/15'
+      : 'campo-site bg-white border-slate-300 shadow-[0_1px_2px_rgb(15_23_42/0.05)] placeholder:text-slate-400 hover:border-slate-400 focus-visible:border-violet-500 focus-visible:ring-4 focus-visible:ring-violet-500/15'
+  }
+  return props.erro
+    ? 'bg-secondary placeholder:text-muted-foreground/60 border-destructive focus-visible:ring-2 focus-visible:ring-destructive/50'
+    : 'bg-secondary placeholder:text-muted-foreground/60 border-border focus-visible:ring-2 focus-visible:ring-primary/50'
 })
 
 const emit = defineEmits<{ 'update:modelValue': [valor: string] }>()
@@ -49,7 +74,11 @@ function aoDigitar(evento: Event) {
 
 <template>
   <div>
-    <label v-if="props.label" :for="idCampo" class="mb-1.5 block text-sm text-muted-foreground">
+    <label
+      v-if="props.label"
+      :for="idCampo"
+      :class="props.ocultarRotulo ? 'sr-only' : ['mb-1.5 block text-sm', props.site ? 'text-slate-700' : 'text-muted-foreground']"
+    >
       {{ props.label }}
     </label>
 
@@ -63,11 +92,14 @@ function aoDigitar(evento: Event) {
         :disabled="props.disabled"
         :autocomplete="props.autocomplete"
         :inputmode="props.inputmode"
+        :enterkeyhint="props.enterkeyhint"
+        :maxlength="props.maxlength"
         :aria-invalid="props.erro ? true : undefined"
         :aria-describedby="props.erro ? idErro : undefined"
-        class="campo h-11 w-full rounded-lg border bg-secondary px-3 text-sm text-foreground transition-colors placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50"
+        class="campo w-full border text-foreground transition-[border-color,box-shadow] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
         :class="[
-          props.erro ? 'border-destructive focus-visible:ring-destructive/50' : 'border-border focus-visible:ring-primary/50',
+          props.tamanho === 'lg' ? 'h-14 rounded-xl px-4 text-lg' : (props.site ? 'h-11 rounded-lg px-3 text-[15px]' : 'h-11 rounded-lg px-3 text-sm'),
+          classesAparencia,
           { 'pr-10': ehSenha }
         ]"
         @input="aoDigitar"
@@ -85,7 +117,7 @@ function aoDigitar(evento: Event) {
       </button>
     </div>
 
-    <p v-if="props.erro" :id="idErro" class="mt-1.5 text-xs text-red-400">
+    <p v-if="props.erro" :id="idErro" class="mt-1.5 text-xs text-red-600 dark:text-red-400">
       {{ props.erro }}
     </p>
   </div>
@@ -98,5 +130,10 @@ function aoDigitar(evento: Event) {
 .campo:-webkit-autofill:focus {
   -webkit-box-shadow: 0 0 0 1000px hsl(var(--secondary)) inset !important;
   -webkit-text-fill-color: hsl(var(--foreground)) !important;
+}
+.campo-site:-webkit-autofill,
+.campo-site:-webkit-autofill:hover,
+.campo-site:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #fff inset !important;
 }
 </style>

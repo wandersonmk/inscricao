@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { APP } from '~/constants/app'
 
+// Tela própria: o layout público tem os brilhos roxos do site, que ficam
+// estranhos no tema claro do painel.
+definePageMeta({ layout: false })
+
 useHead({ title: 'Entrar no painel', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 
 const rota = useRoute()
@@ -37,19 +41,31 @@ async function aoEntrar() {
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-sm flex-col px-4 py-16 sm:py-24">
-    <h1 class="text-2xl font-semibold">Painel da equipe</h1>
-    <p class="mt-2 text-sm text-muted-foreground">Entre com a sua conta para ver as inscrições da {{ APP.nome }}.</p>
+  <div class="min-h-screen bg-background">
+    <header class="flex h-14 items-center justify-between px-3 sm:px-6">
+      <span class="flex items-center gap-2">
+        <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/15 text-primary">
+          <i class="fa-solid fa-graduation-cap text-sm" aria-hidden="true" />
+        </span>
+        <span class="text-sm font-medium">{{ APP.nome }}</span>
+      </span>
+      <PainelTemaBotao />
+    </header>
 
-    <form class="mt-8 space-y-5 rounded-2xl border border-border bg-card p-6" novalidate @submit.prevent="aoEntrar">
-      <AppInput v-model="email" label="E-mail" type="email" inputmode="email" autocomplete="username" />
-      <AppInput v-model="senha" label="Senha" type="password" autocomplete="current-password" />
+    <main class="mx-auto flex w-full max-w-sm flex-col px-4 py-12 sm:py-20">
+      <h1 class="text-2xl font-semibold">Painel da equipe</h1>
+      <p class="mt-2 text-sm text-muted-foreground">Entre com a sua conta para ver as inscrições da {{ APP.nome }}.</p>
 
-      <p v-if="erro" role="alert" class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-red-300">
-        {{ erro }}
-      </p>
+      <form class="mt-8 space-y-5 rounded-2xl border border-border bg-card p-6" novalidate @submit.prevent="aoEntrar">
+        <AppInput v-model="email" label="E-mail" type="email" inputmode="email" autocomplete="username" />
+        <AppInput v-model="senha" label="Senha" type="password" autocomplete="current-password" />
 
-      <AppButton type="submit" size="lg" block :loading="entrando">Entrar</AppButton>
-    </form>
+        <p v-if="erro" role="alert" class="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-red-600 dark:text-red-300">
+          {{ erro }}
+        </p>
+
+        <AppButton type="submit" size="lg" block :loading="entrando">Entrar</AppButton>
+      </form>
+    </main>
   </div>
 </template>

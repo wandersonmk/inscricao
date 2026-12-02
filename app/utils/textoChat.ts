@@ -17,6 +17,53 @@ function enfeitar(linha: string): string {
     .replace(/\*\*([^*]{1,300})\*\*/g, '<strong>$1</strong>')
 }
 
+/** Só as mensagens válidas de uma conversa salva (o jsonb do banco pode ter qualquer coisa). */
+export function limparMensagensAssistente(lista: unknown): { role: 'user' | 'assistant', content: string }[] {
+  if (!Array.isArray(lista)) return []
+  return lista.filter((m): m is { role: 'user' | 'assistant', content: string } =>
+    !!m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+}
+
+/** Pedaço de uma resposta do assistente: texto (balão) ou o cartão de um curso. */
+export type ParteResposta = { tipo: 'texto', texto: string } | { tipo: 'curso', id: string }
+
+const MARCADOR = /\[\[\s*curso\s*:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\s*\]\]/gi
+
+/** Texto entre cartões, sem o "- " que sobra quando o marcador vem como item de lista. */
+function limparTrecho(trecho: string): string {
+  return trecho
+    .replace(/(^|\n)[ \t]*(?:[-*•]|\d+[.)])[ \t]*$/, '$1')
+    .replace(/^[ \t]*[:;,.]?[ \t]*\n/, '')
+    .trim()
+}
+
+/**
+ * Separa a resposta em balões de texto e cartões de curso. O assistente marca
+ * cada curso com uma linha [[curso:<id>]] (veja server/utils/assistente.ts);
+ * a tela troca o marcador pelo cartão com os dados reais do curso.
+ * Enquanto a resposta chega, um marcador pela metade no fim fica escondido.
+ */
+export function partesDaResposta(texto: string): ParteResposta[] {
+  const partes: ParteResposta[] = []
+  const vistos = new Set<string>()
+  // Marcador ainda chegando ("[[cur", "[[curso:3e6d..."): some até fechar.
+  const completo = texto.replace(/\[\[[^\]\n]{0,60}\]?$/, '')
+  let inicio = 0
+  for (const m of completo.matchAll(MARCADOR)) {
+    const antes = limparTrecho(completo.slice(inicio, m.index))
+    if (antes) partes.push({ tipo: 'texto', texto: antes })
+    const id = m[1]!.toLowerCase()
+    if (!vistos.has(id)) {
+      vistos.add(id)
+      partes.push({ tipo: 'curso', id })
+    }
+    inicio = m.index + m[0].length
+  }
+  const resto = limparTrecho(completo.slice(inicio))
+  if (resto) partes.push({ tipo: 'texto', texto: resto })
+  return partes
+}
+
 export function htmlDoChat(texto: string): string {
   const linhas = escapar(texto.trim()).split('\n')
   const partes: string[] = []

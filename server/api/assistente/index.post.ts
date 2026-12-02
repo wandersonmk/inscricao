@@ -1,5 +1,5 @@
 import { BETA_RESERVA, MODELO_CLAUDE, clienteClaude, falhaClaude } from '../../utils/claude'
-import { dataDeHoje, instrucoesAssistente, type ContextoAssistente } from '../../utils/assistente'
+import { blocoDaPessoa, dataDeHoje, instrucoesAssistente, lerContato, type ContextoAssistente } from '../../utils/assistente'
 import { carregarCursosPublicos } from '../../utils/cursos'
 import { exigirEquipe } from '../../utils/equipe'
 import { createHash } from 'node:crypto'
@@ -50,6 +50,11 @@ export default defineEventHandler(async (event) => {
   if (!teste && (!UUID.test(conversa) || !UUID.test(visitante))) {
     throw createError({ statusCode: 400, statusMessage: 'Conversa sem identificação.' })
   }
+  // No site a conversa só começa depois do nome e do WhatsApp (o lead).
+  const contato = teste ? null : lerContato(corpo?.contato)
+  if (!teste && !contato) {
+    throw createError({ statusCode: 400, statusMessage: 'Informe seu nome e WhatsApp para conversar.' })
+  }
   const perguntas = mensagens.filter(m => m.role === 'user').length
   if (perguntas > MAX_PERGUNTAS) {
     throw createError({ statusCode: 429, statusMessage: 'Esta conversa ficou longa. Comece uma nova pelo botão "Nova conversa".' })
@@ -77,6 +82,8 @@ export default defineEventHandler(async (event) => {
 
   const claude = await clienteClaude()
   const site = getRequestURL(event, { xForwardedHost: true, xForwardedProto: true }).origin
+  // Depois do bloco em cache: data de hoje e o nome de quem conversa.
+  const variavel = [dataDeHoje(), blocoDaPessoa(contato)].filter(Boolean).join('\n')
   const fluxo = claude.beta.messages.stream({
     model: MODELO_CLAUDE,
     max_tokens: 4096,
@@ -85,7 +92,7 @@ export default defineEventHandler(async (event) => {
     output_config: { effort: 'low' },
     system: [
       { type: 'text', text: instrucoesAssistente(contexto, cursos, site), cache_control: { type: 'ephemeral' } },
-      { type: 'text', text: dataDeHoje() }
+      { type: 'text', text: variavel }
     ],
     messages: mensagens
   })
@@ -128,6 +135,8 @@ export default defineEventHandler(async (event) => {
             visitante,
             ip_hash: ipHash,
             pagina: String(corpo?.pagina ?? '').slice(0, 100),
+            // Liga a conversa ao lead (nome e WhatsApp).
+            contato,
             mensagens: [...mensagens, { role: 'assistant', content: resposta.slice(0, TAMANHO_RESPOSTA) }]
           }
         }).catch(falha => console.error('[api/assistente] não salvou a conversa:', erroDoSupabase(falha) ?? falha))

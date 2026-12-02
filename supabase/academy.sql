@@ -1935,3 +1935,158 @@ create policy "academy: equipe apaga inscrições"
   for delete
   to authenticated
   using ((select public.academy_eh_equipe()));
+
+
+-- 26 · Leads do assistente (migrações academy_47 a academy_50) --------------------
+-- Antes da primeira pergunta no site, o assistente pede nome e WhatsApp. O
+-- contato entra só pelo servidor (com o segredo); mesmo navegador + mesmo
+-- WhatsApp = mesmo lead. Cada conversa fica ligada ao lead; apagar o lead
+-- apaga as conversas dele. A equipe lê e apaga pela página Leads do painel.
+create table public.academy_assistente_leads (
+  id uuid primary key default gen_random_uuid(),
+  visitante uuid not null,
+  nome text not null check (length(btrim(nome)) between 2 and 80),
+  whatsapp text not null check (whatsapp ~ '^[1-9]{2}9?[0-9]{8}$'),
+  pagina text check (pagina is null or length(pagina) <= 100),
+  ip_hash text check (ip_hash is null or length(ip_hash) <= 64),
+  busca text generated always as (
+    translate(lower(nome), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn') || ' ' || whatsapp
+  ) stored,
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now(),
+  unique (visitante, whatsapp)
+);
+comment on table public.academy_assistente_leads is 'Agzap Academy: quem deixou nome e WhatsApp no assistente do site. Entra só pelo servidor (segredo).';
+comment on column public.academy_assistente_leads.pagina is 'Página do site onde a pessoa estava ao deixar o contato.';
+comment on column public.academy_assistente_leads.busca is 'Nome sem acento e WhatsApp, para a busca do painel.';
+create index academy_assistente_leads_criado_idx on public.academy_assistente_leads (criado_em desc);
+create index academy_assistente_leads_atualizado_idx on public.academy_assistente_leads (atualizado_em desc);
+create index academy_assistente_leads_ip_idx on public.academy_assistente_leads (ip_hash, criado_em desc);
+alter table public.academy_assistente_leads enable row level security;
+revoke all on public.academy_assistente_leads from anon, authenticated;
+grant select, delete on public.academy_assistente_leads to authenticated;
+create policy "academy: equipe lê leads" on public.academy_assistente_leads
+  for select to authenticated using ((select public.academy_eh_equipe()));
+create policy "academy: equipe apaga leads" on public.academy_assistente_leads
+  for delete to authenticated using ((select public.academy_eh_equipe()));
+
+-- Conversa ligada ao lead (academy_48).
+alter table public.academy_assistente_conversas
+  add column lead_id uuid references public.academy_assistente_leads (id) on delete cascade;
+comment on column public.academy_assistente_conversas.lead_id is 'Contato (nome e WhatsApp) de quem conversou. Apagar o lead apaga as conversas dele.';
+create index academy_assistente_conversas_lead_idx on public.academy_assistente_conversas (lead_id, criado_em);
+
+-- Interna: grava ou atualiza o lead (mesmo navegador + mesmo WhatsApp = mesmo lead).
+-- Devolve null quando o nome ou o WhatsApp não servem. Só as funções do servidor chamam.
+create or replace function public.academy_assistente_guardar_lead(p_visitante uuid, p_nome text, p_whatsapp text, p_pagina text, p_ip_hash text)
+returns uuid language plpgsql set search_path = ''
+as $$
+declare
+  v_nome text := left(regexp_replace(btrim(coalesce(p_nome, '')), '\s+', ' ', 'g'), 80);
+  v_whats text := regexp_replace(coalesce(p_whatsapp, ''), '\D', '', 'g');
+  v_id uuid;
+begin
+  if p_visitante is null or length(v_nome) < 2 or v_nome !~ '[[:alpha:]]' or v_whats !~ '^[1-9]{2}9?[0-9]{8}$' then
+    return null;
+  end if;
+  insert into public.academy_assistente_leads as l (visitante, nome, whatsapp, pagina, ip_hash)
+  values (p_visitante, v_nome, v_whats, left(nullif(btrim(coalesce(p_pagina, '')), ''), 100), left(nullif(p_ip_hash, ''), 64))
+  on conflict (visitante, whatsapp) do update set nome = excluded.nome, atualizado_em = now()
+  returning l.id into v_id;
+  return v_id;
+end;
+$$;
+revoke all on function public.academy_assistente_guardar_lead(uuid, text, text, text, text) from public, anon, authenticated;
+
+-- Servidor (segredo): nome e WhatsApp pedidos antes da primeira pergunta.
+-- Contra robôs: no máximo 10 contatos novos por hora do mesmo IP.
+create or replace function public.academy_assistente_salvar_lead(dados jsonb)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_visitante uuid;
+  v_ip text := left(nullif(dados ->> 'ip_hash', ''), 64);
+  v_whats text := regexp_replace(coalesce(dados ->> 'whatsapp', ''), '\D', '', 'g');
+  v_id uuid;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  begin
+    v_visitante := (dados ->> 'visitante')::uuid;
+  exception when invalid_text_representation then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end;
+  if not exists (select 1 from public.academy_assistente a where a.id and a.ativo) then
+    raise exception 'assistente_desligado' using errcode = 'P0001';
+  end if;
+  if v_ip is not null
+     and not exists (select 1 from public.academy_assistente_leads l where l.visitante = v_visitante and l.whatsapp = v_whats)
+     and (select count(*) from public.academy_assistente_leads l where l.ip_hash = v_ip and l.criado_em > now() - interval '1 hour') >= 10 then
+    raise exception 'muitos_contatos' using errcode = 'P0001';
+  end if;
+
+  v_id := public.academy_assistente_guardar_lead(v_visitante, dados ->> 'nome', v_whats, dados ->> 'pagina', v_ip);
+  if v_id is null then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+  return jsonb_build_object('id', v_id);
+end;
+$$;
+revoke all on function public.academy_assistente_salvar_lead(jsonb) from public;
+grant execute on function public.academy_assistente_salvar_lead(jsonb) to anon, authenticated;
+
+-- Servidor (segredo): guarda a conversa depois de cada resposta e liga ao lead
+-- (dados.contato = {nome, whatsapp}), se veio. Substitui a versão da seção 20.
+create or replace function public.academy_assistente_salvar_conversa(dados jsonb)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_visitante uuid;
+  v_mensagens jsonb := dados -> 'mensagens';
+  v_lead uuid;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  begin
+    v_id := (dados ->> 'id')::uuid;
+    v_visitante := (dados ->> 'visitante')::uuid;
+  exception when invalid_text_representation then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end;
+  if v_id is null or v_visitante is null or jsonb_typeof(v_mensagens) <> 'array' then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+
+  if jsonb_typeof(dados -> 'contato') = 'object' then
+    v_lead := public.academy_assistente_guardar_lead(v_visitante, dados -> 'contato' ->> 'nome', dados -> 'contato' ->> 'whatsapp',
+                                                     dados ->> 'pagina', dados ->> 'ip_hash');
+  end if;
+
+  insert into public.academy_assistente_conversas as c (id, visitante, ip_hash, pagina, mensagens, perguntas, lead_id)
+  values (v_id, v_visitante, left(nullif(dados ->> 'ip_hash', ''), 64), left(nullif(dados ->> 'pagina', ''), 100), v_mensagens,
+          (select count(*) from jsonb_array_elements(v_mensagens) m where m ->> 'role' = 'user'), v_lead)
+  on conflict (id) do update
+    set mensagens = excluded.mensagens, perguntas = excluded.perguntas, atualizado_em = now(),
+        lead_id = coalesce(excluded.lead_id, c.lead_id)
+    where c.visitante = excluded.visitante;
+end;
+$$;
+
+-- Lista do painel (Leads): cada lead com quantas conversas e mensagens teve
+-- (academy_50). security_invoker: vale o RLS das tabelas (só a equipe lê).
+create view public.academy_assistente_leads_painel with (security_invoker = true) as
+select l.id, l.visitante, l.nome, l.whatsapp, l.pagina, l.busca, l.criado_em, l.atualizado_em,
+  coalesce(c.conversas, 0)::integer as conversas,
+  coalesce(c.mensagens, 0)::integer as mensagens
+from public.academy_assistente_leads l
+left join lateral (
+  select count(*) as conversas, sum(x.perguntas) as mensagens
+  from public.academy_assistente_conversas x
+  where x.lead_id = l.id
+) c on true;
+comment on view public.academy_assistente_leads_painel is 'Agzap Academy: leads do assistente com o total de conversas e de mensagens (painel).';
+revoke all on public.academy_assistente_leads_painel from anon, authenticated;
+grant select on public.academy_assistente_leads_painel to authenticated;

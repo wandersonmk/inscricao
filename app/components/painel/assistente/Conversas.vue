@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import type { ConversaAssistente, MensagemAssistente } from '#shared/types/assistente'
+import type { ConversaAssistente } from '#shared/types/assistente'
+import AssistenteMensagens from '~/components/painel/assistente/Mensagens.vue'
 
 /**
  * Aba "Conversas" do Assistente: o que os visitantes perguntaram no site.
- * Lista à esquerda (50 por vez) e a conversa aberta à direita, em balões.
+ * Lista à esquerda (50 por vez) e a conversa aberta à direita, em balões
+ * (com os cartões dos cursos). Mostra o nome de quem deixou o contato (lead).
  * Os testes do painel não ficam salvos, então não aparecem aqui.
  */
 const emit = defineEmits<{ total: [total: number] }>()
 
 const supabase = useSupabase()
 const POR_PAGINA = 50
-const COLUNAS = 'id, visitante, pagina, mensagens, perguntas, criado_em, atualizado_em'
+const COLUNAS = 'id, visitante, pagina, mensagens, perguntas, criado_em, atualizado_em, lead_id, lead:academy_assistente_leads(id, nome, whatsapp)'
+
+// Cursos do site, para os cartões nas respostas.
+const { data: cursos, status: statusCursos } = useCursosPublicos()
 
 const conversas = ref<ConversaAssistente[]>([])
 const total = ref(0)
@@ -22,13 +27,6 @@ const selecionada = computed(() => conversas.value.find(c => c.id === selecionad
 
 function telaGrande() {
   return window.matchMedia('(min-width: 1024px)').matches
-}
-
-/** Só mensagens válidas (o jsonb pode ter qualquer coisa). */
-function limparMensagens(lista: unknown): MensagemAssistente[] {
-  if (!Array.isArray(lista)) return []
-  return lista.filter((m): m is MensagemAssistente =>
-    !!m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
 }
 
 let pedido = 0
@@ -52,7 +50,7 @@ async function carregar(mais = false) {
     erro.value = 'Não foi possível carregar as conversas. Tente de novo.'
     return
   }
-  const novas = ((data ?? []) as ConversaAssistente[]).map(c => ({ ...c, mensagens: limparMensagens(c.mensagens) }))
+  const novas = ((data ?? []) as unknown as ConversaAssistente[]).map(c => ({ ...c, mensagens: limparMensagensAssistente(c.mensagens) }))
   if (mais) {
     // Pode ter chegado conversa nova entre uma página e outra: sem repetir.
     const ja = new Set(conversas.value.map(c => c.id))
@@ -201,6 +199,10 @@ async function apagar() {
               @click="abrir(c.id)"
             >
               <span v-if="c.id === selecionadaId" class="absolute inset-y-2 left-0 w-0.5 rounded-full bg-violet-600 dark:bg-violet-400" aria-hidden="true" />
+              <p v-if="c.lead" class="mb-0.5 flex items-center gap-1.5 text-xs text-violet-700 dark:text-violet-300">
+                <i class="fa-solid fa-address-book text-[10px]" aria-hidden="true" />
+                <span class="truncate">{{ c.lead.nome }}</span>
+              </p>
               <p class="line-clamp-2 break-words text-sm" :class="c.id === selecionadaId ? 'text-violet-900 dark:text-violet-50' : 'text-foreground'">
                 {{ primeiraPergunta(c) }}
               </p>
@@ -249,34 +251,29 @@ async function apagar() {
                 <span v-if="selecionada.atualizado_em !== selecionada.criado_em" class="inline-flex items-center gap-1.5">
                   <i class="fa-solid fa-clock-rotate-left text-[10px]" aria-hidden="true" />Última mensagem: {{ quando(selecionada.atualizado_em) }}
                 </span>
-                <span class="inline-flex items-center gap-1.5" :title="`Código do visitante: ${selecionada.visitante}`">
+                <span v-if="selecionada.lead" class="inline-flex items-center gap-1.5 text-foreground">
+                  <i class="fa-solid fa-address-book text-[10px] text-violet-600 dark:text-violet-300" aria-hidden="true" />{{ selecionada.lead.nome }} · {{ formatarTelefone(selecionada.lead.whatsapp) }}
+                </span>
+                <span v-else class="inline-flex items-center gap-1.5" :title="`Código do visitante: ${selecionada.visitante}`">
                   <i class="fa-regular fa-user text-[10px]" aria-hidden="true" />Visitante {{ selecionada.visitante.slice(0, 8) }}
                 </span>
               </p>
             </div>
-            <AppButton variant="ghost" size="sm" class="!text-red-600 hover:!bg-red-500/10 dark:!text-red-400" @click="pedirApagar">
-              <i class="fa-regular fa-trash-can text-xs" aria-hidden="true" /> Apagar
-            </AppButton>
+            <div class="flex items-center gap-1.5">
+              <PainelBotaoWhatsApp v-if="selecionada.lead" :numero="selecionada.lead.whatsapp" :nome="selecionada.lead.nome" />
+              <AppButton variant="ghost" size="sm" class="!text-red-600 hover:!bg-red-500/10 dark:!text-red-400" @click="pedirApagar">
+                <i class="fa-regular fa-trash-can text-xs" aria-hidden="true" /> Apagar
+              </AppButton>
+            </div>
           </header>
 
-          <div ref="rolagem" class="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-muted/20 px-4 py-5 sm:px-6">
-            <p v-if="!selecionada.mensagens.length" class="py-10 text-center text-sm text-muted-foreground">Esta conversa não tem mensagens.</p>
-            <template v-for="(m, i) in selecionada.mensagens" :key="i">
-              <div v-if="m.role === 'user'" class="flex flex-col items-end">
-                <span class="mb-1 mr-1 text-[11px] text-muted-foreground">Visitante</span>
-                <div class="bolha bolha-pessoa whitespace-pre-wrap break-words">{{ m.content }}</div>
-              </div>
-              <div v-else class="flex items-end gap-2">
-                <span class="mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet-600 to-fuchsia-600 text-[11px] text-white" aria-hidden="true">
-                  <i class="fa-solid fa-graduation-cap" />
-                </span>
-                <div class="min-w-0 max-w-[85%]">
-                  <span class="mb-1 ml-1 block text-[11px] text-muted-foreground">Assistente</span>
-                  <!-- eslint-disable-next-line vue/no-v-html -- texto escapado em htmlDoChat -->
-                  <div class="bolha bolha-ia texto-chat break-words" v-html="htmlDoChat(m.content)" />
-                </div>
-              </div>
-            </template>
+          <div ref="rolagem" class="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/20 px-4 py-5 sm:px-6">
+            <AssistenteMensagens
+              :mensagens="selecionada.mensagens"
+              :cursos="cursos ?? []"
+              :carregando-cursos="statusCursos === 'pending'"
+              :pessoa="selecionada.lead ? primeiroNomeContato(selecionada.lead.nome) || 'Visitante' : 'Visitante'"
+            />
           </div>
         </template>
 
@@ -306,48 +303,3 @@ async function apagar() {
   </div>
 </template>
 
-<style scoped>
-/* Balões iguais aos da janela do site (AssistenteConversa). */
-.bolha {
-  max-width: min(85%, 46rem);
-  border-radius: 1.1rem;
-  padding: 0.55rem 0.85rem;
-  font-size: 0.9375rem;
-  line-height: 1.45;
-}
-.bolha-ia {
-  max-width: min(100%, 46rem);
-  border-bottom-left-radius: 0.35rem;
-  background: hsl(var(--muted));
-  color: hsl(var(--foreground));
-}
-.bolha-pessoa {
-  border-bottom-right-radius: 0.35rem;
-  background: rgb(124 58 237);
-  color: white;
-}
-.texto-chat :deep(p + p),
-.texto-chat :deep(p + ul),
-.texto-chat :deep(ul + p) {
-  margin-top: 0.5rem;
-}
-.texto-chat :deep(ul) {
-  list-style: disc;
-  padding-left: 1.1rem;
-}
-.texto-chat :deep(li + li) {
-  margin-top: 0.15rem;
-}
-.texto-chat :deep(a) {
-  color: rgb(109 40 217);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  word-break: break-word;
-}
-:global(.dark) .texto-chat :deep(a) {
-  color: rgb(196 181 253);
-}
-.texto-chat :deep(strong) {
-  font-weight: 600;
-}
-</style>

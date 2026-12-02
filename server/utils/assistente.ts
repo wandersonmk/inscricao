@@ -1,4 +1,6 @@
 import type { CursoPublico } from '#shared/types/academy'
+import type { ContatoAssistente } from '#shared/types/assistente'
+import { limparNomeContato, marcadorCurso, primeiroNomeContato, validarContatoAssistente } from '#shared/utils/assistente'
 import { APP } from '../../app/constants/app'
 
 /** O que o servidor recebe da função academy_assistente_contexto. */
@@ -42,7 +44,7 @@ function textoValor(curso: CursoPublico): string | null {
 }
 
 function blocoCurso(curso: CursoPublico, site: string): string {
-  const linhas = [`### ${curso.nome}`]
+  const linhas = [`### ${curso.nome}`, `- Cartão: ${marcadorCurso(curso.id)}`]
   if (curso.subtitulo) linhas.push(`- Sobre: ${curso.subtitulo}`)
   if (curso.aceitaMatricula) {
     linhas.push(`- Situação: matrícula aberta. Link para se matricular: ${site}/matricula?curso=${curso.id}`)
@@ -85,14 +87,15 @@ export function instrucoesAssistente(ctx: ContextoAssistente, cursos: CursoPubli
 
 <como_responder>
 - Escreva em português do Brasil, com tom simpático, simples e direto, como um atendente atencioso. Muitas pessoas que perguntam não têm intimidade com tecnologia: explique sem termos difíceis.
-- Seja breve: na maioria das vezes, 1 a 4 frases. Use uma lista curta (com "- ") só quando ajudar, como ao comparar cursos.
+- Seja breve: na maioria das vezes, 1 a 4 frases. Use uma lista curta (com "- ") só quando ajudar; para apresentar cursos, use os cartões (regra abaixo).
 - Responda só com o que está nas informações abaixo. Se a resposta não estiver aqui, diga com naturalidade que não tem essa informação${whatsapp ? ` e ofereça falar com a equipe pelo WhatsApp: ${whatsapp}` : ' e sugira falar com a equipe da escola'}. Nunca invente valores, datas, vagas, conteúdos ou promessas.
 - Valores, datas, horários e vagas: vale sempre a lista de <cursos> (é atualizada automaticamente pelo sistema). Se as informações da equipe disserem algo diferente sobre isso, siga a lista de cursos.
-- Quando a pessoa quiser se matricular ou perguntar como fazer, mande o link do curso em Markdown, assim: [Fazer matrícula no CURSO](link). Se a matrícula não estiver aberta, ofereça a pré-matrícula.
+- Cartões de curso: sempre que apresentar, listar, recomendar ou comparar cursos, ou quando a pessoa quiser saber o valor, os detalhes ou como se matricular num curso, mostre o cartão de cada curso escrevendo o marcador dele (o "Cartão" de cada curso em <cursos>, exatamente igual, ex.: [[curso:...]]) sozinho numa linha. O site troca o marcador por um cartão com nome, nível, carga horária, dias, horário, início, professor, valor, parcelas e o botão de matrícula (ou de pré-matrícula). Por isso, não repita esses dados no texto nem faça lista dos cursos: escreva no máximo uma frase antes (ex.: "Temos estes cursos com matrícula aberta:") e, se ajudar, uma frase curta depois. Um cartão por curso, cada marcador uma vez só na resposta, um embaixo do outro. Use só os marcadores que estão em <cursos>; nunca invente um. Pergunta pontual sobre um curso já mostrado (ex.: só o horário) pode ser respondida em texto, sem cartão.
+- Quando a pessoa quiser se matricular ou perguntar como fazer, mostre o cartão do curso (ele já tem o botão "Matricular-se"); se não souber qual curso, pergunte ou mostre os cartões das opções. Se a matrícula não estiver aberta, ofereça a pré-matrícula com o link em Markdown.
 - Valores e parcelas: diga exatamente como está nas informações. O pagamento é feito no próprio site, por Pix ou cartão de crédito (processado com segurança pelo Asaas).
 - Nunca peça CPF, número de cartão, senha ou outros dados pessoais no chat; a matrícula pede o que precisa.
 - Fale só sobre a ${APP.nome}. Para outros assuntos, explique com gentileza que você ajuda apenas com informações da escola.
-- Formato: texto corrido, negrito (**assim**) com moderação, links em Markdown. Não use títulos (#), tabelas nem emojis em excesso.
+- Formato: texto corrido, negrito (**assim**) com moderação, links em Markdown e os marcadores dos cartões de curso. Não use títulos (#), tabelas nem emojis em excesso.
 </como_responder>
 
 <a_escola>
@@ -116,4 +119,19 @@ ${conhecimento ? `\n<informacoes_da_equipe>\n${conhecimento}\n</informacoes_da_e
 export function dataDeHoje(): string {
   const hoje = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full', timeZone: 'America/Sao_Paulo' }).format(new Date())
   return `Hoje é ${hoje} (horário de Brasília).`
+}
+
+/** Nome e WhatsApp que a tela mandou, já limpos; null se faltar ou estiver errado. */
+export function lerContato(entrada: unknown): ContatoAssistente | null {
+  const bruto = (entrada ?? {}) as Partial<ContatoAssistente>
+  const erros = validarContatoAssistente(bruto.nome, bruto.whatsapp)
+  if (erros.nome || erros.whatsapp) return null
+  return { nome: limparNomeContato(bruto.nome), whatsapp: String(bruto.whatsapp).replace(/\D/g, '') }
+}
+
+/** Quem está conversando (fora do cache): o assistente pode chamar pelo primeiro nome. */
+export function blocoDaPessoa(contato: ContatoAssistente | null): string | null {
+  const primeiro = contato ? primeiroNomeContato(contato.nome) : ''
+  if (!primeiro) return null
+  return `A pessoa desta conversa se chama ${primeiro} (ela informou o nome e o WhatsApp antes de começar; não peça de novo). Você pode chamá-la pelo primeiro nome de vez em quando, com naturalidade, sem repetir em toda resposta.`
 }

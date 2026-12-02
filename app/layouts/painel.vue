@@ -15,6 +15,7 @@ const links = [
   { para: '/painel/turmas', rotulo: 'Turmas', icone: 'fa-chalkboard-user' },
   { para: '/painel/cursos', rotulo: 'Cursos', icone: 'fa-book-open' },
   { para: '/painel/formularios', rotulo: 'Formulários', icone: 'fa-clipboard-list' },
+  { para: '/painel/leads', rotulo: 'Leads', icone: 'fa-address-book' },
   { para: '/painel/assistente', rotulo: 'Assistente', icone: 'fa-comments' }
 ]
 /** Fica separado, no fim do menu. */

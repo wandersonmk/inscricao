@@ -104,7 +104,7 @@ const IDEIAS = [
           </li>
           <li class="flex items-start gap-2.5">
             <i class="fa-solid fa-eye-slash mt-1 w-4 shrink-0 text-center text-[11px] text-violet-600 dark:text-violet-300" aria-hidden="true" />
-            <span>A conversa de teste <span class="text-foreground">não fica salva</span> e não aparece em Conversas.</span>
+            <span>A conversa de teste <span class="text-foreground">não pede nome e WhatsApp, não fica salva</span> e não aparece em Conversas nem em Leads.</span>
           </li>
           <li class="flex items-start gap-2.5">
             <i class="fa-solid fa-floppy-disk mt-1 w-4 shrink-0 text-center text-[11px] text-violet-600 dark:text-violet-300" aria-hidden="true" />

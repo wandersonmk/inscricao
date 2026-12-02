@@ -5,6 +5,7 @@ import type { AssistentePublico } from '#shared/types/assistente'
  * Botão "Tire suas dúvidas" do site público e a janela de conversa com o
  * assistente (Claude). Só aparece quando o assistente está ligado no painel
  * (Assistente) e o Claude está conectado (Configurações).
+ * Antes da primeira pergunta pede nome e WhatsApp (vira um lead no painel).
  * Computador: janela no canto. Celular: tela cheia.
  */
 const visivel = useState('assistente-visivel', () => false)
@@ -14,6 +15,16 @@ const config = ref<AssistentePublico | null>(null)
 const montado = ref(false)
 const botao = ref<HTMLButtonElement | null>(null)
 const conversa = ref<{ recomecar: () => void, focar: () => void } | null>(null)
+const rota = useRoute()
+
+// Botão "Matricular-se" de um cartão leva para outra página: a janela fecha
+// (no celular ela cobre a tela toda).
+watch(() => rota.fullPath, () => {
+  if (aberto.value) {
+    aberto.value = false
+    travarRolagem(false)
+  }
+})
 
 onMounted(async () => {
   try {
@@ -150,6 +161,7 @@ function aoTeclar(e: KeyboardEvent) {
           :saudacao="config.saudacao"
           :sugestoes="config.sugestoes"
           guardar
+          pedir-contato
         />
       </section>
     </Transition>

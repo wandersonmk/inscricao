@@ -1,43 +1,83 @@
 <script setup lang="ts">
-// Resumo da matrícula ao lado do formulário (como o "resumo do pedido" de um
-// checkout). Sem curso escolhido ainda, mostra um aviso no lugar.
-const props = defineProps<{ curso: CursoPublico | null }>()
+// Resumo da matrícula (<InscricaoResumo :curso modo />), como o "resumo do
+// pedido" de um checkout.
+// - cartao: ao lado do formulário, no computador. Sem curso escolhido ainda,
+//   mostra um aviso no lugar.
+// - linha: em cima do formulário, no celular. Uma linha só (nome e valor) que
+//   abre os detalhes ao tocar. Sem curso escolhido, não aparece.
+const props = withDefaults(defineProps<{
+  curso: CursoPublico | null
+  modo?: 'cartao' | 'linha'
+}>(), { modo: 'cartao' })
+
+const aberto = ref(false)
+const idDetalhes = useId()
+const parcelas = computed(() => (props.curso ? textoParcelas(props.curso) : ''))
 </script>
 
 <template>
-  <div class="cartao-site overflow-hidden">
+  <!-- Celular: linha compacta que abre os detalhes -->
+  <div v-if="props.modo === 'linha' && props.curso" class="cartao-site overflow-hidden">
+    <button
+      type="button"
+      class="flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500"
+      :aria-expanded="aberto"
+      :aria-controls="idDetalhes"
+      @click="aberto = !aberto"
+    >
+      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-600/15" aria-hidden="true">
+        <i class="fa-solid fa-graduation-cap text-[13px]" />
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="block break-words text-[15px] font-medium leading-snug text-slate-950">{{ props.curso.nome }}</span>
+        <span class="flex items-center gap-1.5 text-[13px] text-violet-700">
+          {{ aberto ? 'Esconder detalhes' : 'Ver detalhes do curso' }}
+          <i class="fa-solid fa-chevron-down text-[9px] transition-transform duration-200" :class="{ 'rotate-180': aberto }" aria-hidden="true" />
+        </span>
+      </span>
+      <span v-if="props.curso.valor !== null" class="shrink-0 text-lg font-medium tracking-tight text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</span>
+    </button>
+
+    <div v-show="aberto" :id="idDetalhes" class="space-y-3 border-t border-slate-900/[0.07] px-4 py-3.5">
+      <p v-if="props.curso.subtitulo" class="text-sm leading-snug text-slate-700">{{ props.curso.subtitulo }}</p>
+      <InscricaoCursoDetalhes :curso="props.curso" variante="lista" />
+      <p v-if="parcelas" class="text-sm leading-snug text-slate-800">
+        Pague com Pix ou no cartão, <span class="text-violet-700">em até {{ parcelas }}</span>.
+      </p>
+      <AppPagamentos />
+    </div>
+  </div>
+
+  <!-- Computador: cartão ao lado do formulário -->
+  <div v-else-if="props.modo === 'cartao'" class="cartao-site overflow-hidden">
     <Transition name="troca" mode="out-in">
       <div v-if="props.curso" :key="props.curso.id">
-        <!-- No celular fica enxuto (curso e total); o resto aparece no computador. -->
-        <div class="flex items-start justify-between gap-3 px-5 py-4 lg:py-5">
-          <div class="min-w-0">
-            <p class="text-xs text-slate-500">Curso</p>
-            <p class="mt-1 break-words font-medium leading-snug text-slate-900">{{ props.curso.nome }}</p>
-            <p v-if="props.curso.subtitulo" class="mt-0.5 hidden text-sm text-slate-500 lg:block">{{ props.curso.subtitulo }}</p>
-          </div>
-          <AppSelo tom="sucesso" ponto class="hidden shrink-0 lg:inline-flex">Matrícula aberta</AppSelo>
+        <div class="px-4 pb-3 pt-4">
+          <p class="text-[13px] text-slate-600">Seu curso</p>
+          <p class="mt-0.5 break-words text-[15px] font-medium leading-snug text-slate-950">{{ props.curso.nome }}</p>
+          <p v-if="props.curso.subtitulo" class="mt-0.5 text-[13px] leading-snug text-slate-600">{{ props.curso.subtitulo }}</p>
         </div>
-        <InscricaoCursoDetalhes :curso="props.curso" :colunas="1" class="hidden border-t border-slate-900/[0.06] px-5 py-4 lg:grid" />
-        <div v-if="props.curso.valor !== null" class="flex items-center justify-between gap-4 border-t border-dashed border-slate-200 bg-slate-50/70 px-5 py-3 lg:py-4">
-          <span class="text-sm text-slate-600">Total</span>
-          <span class="text-right">
-            <span class="block text-xl font-medium tracking-tight text-slate-950 tabular-nums lg:text-2xl">{{ formatarMoeda(props.curso.valor) }}</span>
-            <span v-if="textoParcelas(props.curso)" class="block text-xs text-violet-700">ou até {{ textoParcelas(props.curso) }}</span>
-          </span>
+        <InscricaoCursoDetalhes :curso="props.curso" variante="lista" class="border-t border-slate-900/[0.07] px-4 py-3" />
+        <div v-if="props.curso.valor !== null" class="border-t border-dashed border-slate-200 bg-slate-50/80 px-4 py-3">
+          <p class="flex items-baseline justify-between gap-4">
+            <span class="text-sm text-slate-700">Total</span>
+            <span class="text-xl font-medium tracking-tight text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</span>
+          </p>
+          <p v-if="parcelas" class="text-right text-[13px] text-violet-700">ou até {{ parcelas }}</p>
         </div>
-        <div class="hidden flex-wrap items-center justify-between gap-2 border-t border-slate-900/[0.06] px-5 py-3 lg:flex">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/[0.07] px-4 py-2.5">
           <AppPagamentos />
-          <span class="flex items-center gap-1.5 text-xs text-slate-500">
+          <span class="flex items-center gap-1.5 text-xs text-slate-600">
             <i class="fa-solid fa-lock text-[10px]" aria-hidden="true" /> Asaas
           </span>
         </div>
       </div>
 
-      <div v-else key="vazio" class="flex items-center gap-4 p-5">
-        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-600 ring-1 ring-inset ring-violet-600/10">
-          <i class="fa-solid fa-graduation-cap text-sm" aria-hidden="true" />
+      <div v-else key="vazio" class="flex items-center gap-3 p-4">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-600/15" aria-hidden="true">
+          <i class="fa-solid fa-graduation-cap text-[13px]" />
         </span>
-        <p class="text-sm text-slate-600">Escolha o curso na primeira etapa para ver o valor aqui.</p>
+        <p class="text-sm leading-snug text-slate-700">Escolha o curso no primeiro passo para ver o valor aqui.</p>
       </div>
     </Transition>
   </div>

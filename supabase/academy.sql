@@ -1045,3 +1045,893 @@ as $$
   select c.id, c.parcelas, c.parcelas_max from public.academy_cursos c
    where c.matricula_aberta and c.valor is not null;
 $$;
+
+
+-- 19 · Integração com o Claude (migrações academy_26 a academy_31) ----------------
+-- A chave da API do Claude fica cifrada no Vault do Supabase; a tabela só guarda
+-- os 4 últimos caracteres e o resultado do teste. O 'sk-ant-' abaixo é só o
+-- prefixo esperado na validação, não uma chave. As funções academy_claude_chave
+-- (migrações 29 e 30) e academy_claude_salvar (28 e 31) aparecem aqui só na
+-- versão final.
+create table public.academy_integracoes (
+  nome text primary key check (nome in ('claude')),
+  final text,
+  atualizado_em timestamptz not null default now(),
+  atualizado_por uuid,
+  testado_em timestamptz,
+  ok boolean,
+  -- Liga/desliga o uso do Claude sem apagar a chave (migração 30).
+  ativo boolean not null default true
+);
+comment on table public.academy_integracoes is 'Agzap Academy: status das integrações (a chave fica no Vault, nunca aqui).';
+alter table public.academy_integracoes enable row level security;
+revoke all on public.academy_integracoes from anon, authenticated;
+grant select on public.academy_integracoes to authenticated;
+create policy "academy: equipe vê integrações" on public.academy_integracoes
+  for select to authenticated using ((select public.academy_eh_equipe()));
+
+-- Confere o segredo do servidor (o banco guarda só o hash em academy_segredos).
+create or replace function public.academy_segredo_ok(segredo text)
+returns boolean language sql stable security definer set search_path = ''
+as $$
+  select coalesce(segredo, '') <> '' and exists (
+    select 1 from public.academy_segredos s
+    where s.nome = 'servidor' and s.hash = encode(sha256(convert_to(segredo, 'UTF8')), 'hex')
+  );
+$$;
+revoke all on function public.academy_segredo_ok(text) from public, anon, authenticated;
+
+-- Salvar a chave no Vault: equipe (o servidor testa a chave antes e chama com o
+-- login da pessoa) ou o próprio servidor (com o segredo). Salvar religa a integração.
+create or replace function public.academy_claude_salvar(dados jsonb)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_chave text := btrim(coalesce(dados ->> 'chave', ''));
+  v_id uuid;
+begin
+  if not (public.academy_eh_equipe() or public.academy_segredo_ok(dados ->> 'segredo')) then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  if v_chave !~ '^sk-ant-[A-Za-z0-9_-]+$' or length(v_chave) not between 30 and 400 then
+    raise exception 'chave_invalida' using errcode = '22023';
+  end if;
+
+  select s.id into v_id from vault.secrets s where s.name = 'academy_claude_api_key';
+  if v_id is null then
+    perform vault.create_secret(v_chave, 'academy_claude_api_key', 'Agzap Academy: chave da API do Claude');
+  else
+    perform vault.update_secret(v_id, v_chave);
+  end if;
+
+  insert into public.academy_integracoes as i (nome, final, atualizado_em, atualizado_por, testado_em, ok, ativo)
+  values ('claude', right(v_chave, 4), now(), auth.uid(), now(), true, true)
+  on conflict (nome) do update
+    set final = excluded.final, atualizado_em = now(), atualizado_por = excluded.atualizado_por,
+        testado_em = now(), ok = true, ativo = true;
+
+  return jsonb_build_object('final', right(v_chave, 4));
+end;
+$$;
+revoke all on function public.academy_claude_salvar(jsonb) from public;
+grant execute on function public.academy_claude_salvar(jsonb) to anon, authenticated;
+
+-- Ler a chave: só o servidor, com o segredo, e só com a integração ligada.
+-- Nunca vai para o navegador.
+create or replace function public.academy_claude_chave(dados jsonb)
+returns text language plpgsql stable security definer set search_path = ''
+as $$
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.academy_integracoes i where i.nome = 'claude' and i.ativo) then
+    return null;
+  end if;
+  return (select d.decrypted_secret from vault.decrypted_secrets d where d.name = 'academy_claude_api_key' limit 1);
+end;
+$$;
+revoke all on function public.academy_claude_chave(jsonb) from public;
+grant execute on function public.academy_claude_chave(jsonb) to anon, authenticated;
+
+-- Resultado do botão "Testar conexão" do painel.
+create or replace function public.academy_claude_teste(dados jsonb)
+returns void language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not (public.academy_eh_equipe() or public.academy_segredo_ok(dados ->> 'segredo')) then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  update public.academy_integracoes set testado_em = now(), ok = coalesce((dados ->> 'ok')::boolean, false)
+  where nome = 'claude';
+end;
+$$;
+revoke all on function public.academy_claude_teste(jsonb) from public;
+grant execute on function public.academy_claude_teste(jsonb) to anon, authenticated;
+
+-- Liga/desliga o uso do Claude (só a equipe).
+create or replace function public.academy_claude_ativar(dados jsonb)
+returns void language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not public.academy_eh_equipe() then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  update public.academy_integracoes set ativo = coalesce((dados ->> 'ativo')::boolean, true), atualizado_em = now()
+  where nome = 'claude';
+end;
+$$;
+revoke all on function public.academy_claude_ativar(jsonb) from public, anon;
+grant execute on function public.academy_claude_ativar(jsonb) to authenticated;
+
+
+-- 20 · Assistente do site (migrações academy_32 a academy_35) ---------------------
+-- Chat do site respondido pelo Claude. A equipe configura e escreve a base de
+-- conhecimento no painel; as conversas só entram pelo servidor (com o segredo).
+
+-- Configuração única (uma linha só).
+create table public.academy_assistente (
+  id boolean primary key default true check (id),
+  ativo boolean not null default false,
+  nome text not null default 'Assistente da Academy' check (length(btrim(nome)) between 2 and 60),
+  saudacao text not null default 'Oi! Sou o assistente da Agzap Academy. Posso tirar suas dúvidas sobre cursos, valores, datas e matrícula.' check (length(saudacao) between 2 and 500),
+  instrucoes text not null default '' check (length(instrucoes) <= 8000),
+  sugestoes jsonb not null default '["Quais cursos vocês têm?", "Quanto custa e posso parcelar?", "Onde são as aulas?", "Quando começa a próxima turma?"]'::jsonb check (jsonb_typeof(sugestoes) = 'array'),
+  whatsapp text check (whatsapp is null or whatsapp ~ '^[0-9]{10,13}$'),
+  atualizado_em timestamptz not null default now()
+);
+comment on table public.academy_assistente is 'Agzap Academy: configuração do assistente do site (uma linha).';
+alter table public.academy_assistente enable row level security;
+revoke all on public.academy_assistente from anon, authenticated;
+grant select, update on public.academy_assistente to authenticated;
+create policy "academy: equipe gerencia assistente" on public.academy_assistente
+  for all to authenticated using ((select public.academy_eh_equipe())) with check ((select public.academy_eh_equipe()));
+insert into public.academy_assistente default values;
+
+-- Base de conhecimento (o que a equipe escreve no painel).
+create table public.academy_assistente_conhecimento (
+  id uuid primary key default gen_random_uuid(),
+  categoria text not null default 'outros' check (categoria in ('cursos', 'datas', 'local', 'valores', 'pagamento', 'duvidas', 'outros')),
+  titulo text not null check (length(btrim(titulo)) between 2 and 120),
+  conteudo text not null check (length(btrim(conteudo)) between 1 and 6000),
+  curso_id uuid references public.academy_cursos (id) on delete set null,
+  ativo boolean not null default true,
+  ordem integer not null default 0,
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+comment on table public.academy_assistente_conhecimento is 'Agzap Academy: informações que o assistente do site usa para responder.';
+create index academy_assistente_conhecimento_ordem_idx on public.academy_assistente_conhecimento (categoria, ordem);
+alter table public.academy_assistente_conhecimento enable row level security;
+revoke all on public.academy_assistente_conhecimento from anon, authenticated;
+grant select, insert, update, delete on public.academy_assistente_conhecimento to authenticated;
+create policy "academy: equipe gerencia conhecimento" on public.academy_assistente_conhecimento
+  for all to authenticated using ((select public.academy_eh_equipe())) with check ((select public.academy_eh_equipe()));
+
+-- Conversas (a equipe vê o que perguntam). A equipe lê e pode apagar.
+create table public.academy_assistente_conversas (
+  id uuid primary key,
+  visitante uuid not null,
+  ip_hash text,
+  pagina text,
+  mensagens jsonb not null default '[]'::jsonb check (jsonb_typeof(mensagens) = 'array'),
+  perguntas integer not null default 0,
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+comment on table public.academy_assistente_conversas is 'Agzap Academy: conversas do assistente do site (visitante anônimo).';
+create index academy_assistente_conversas_atualizado_idx on public.academy_assistente_conversas (atualizado_em desc);
+create index academy_assistente_conversas_visitante_idx on public.academy_assistente_conversas (visitante, atualizado_em desc);
+create index academy_assistente_conversas_ip_idx on public.academy_assistente_conversas (ip_hash, atualizado_em desc);
+alter table public.academy_assistente_conversas enable row level security;
+revoke all on public.academy_assistente_conversas from anon, authenticated;
+grant select, delete on public.academy_assistente_conversas to authenticated;
+create policy "academy: equipe lê conversas" on public.academy_assistente_conversas
+  for select to authenticated using ((select public.academy_eh_equipe()));
+create policy "academy: equipe apaga conversas" on public.academy_assistente_conversas
+  for delete to authenticated using ((select public.academy_eh_equipe()));
+
+-- Público: o que o botão do site precisa (nome, saudação, sugestões).
+create or replace function public.academy_assistente_publico()
+returns jsonb language sql stable security definer set search_path = ''
+as $$
+  select jsonb_build_object('ativo', a.ativo and exists (
+           select 1 from public.academy_integracoes i where i.nome = 'claude' and i.ativo),
+         'nome', a.nome, 'saudacao', a.saudacao, 'sugestoes', a.sugestoes)
+  from public.academy_assistente a where a.id;
+$$;
+revoke all on function public.academy_assistente_publico() from public;
+grant execute on function public.academy_assistente_publico() to anon, authenticated;
+
+-- Servidor (segredo): instruções, conhecimento e quantas perguntas o visitante
+-- (ou o mesmo IP) fez na última hora, para o limite de uso.
+create or replace function public.academy_assistente_contexto(dados jsonb)
+returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_cfg public.academy_assistente;
+  v_visitante uuid;
+  v_ip text := left(nullif(dados ->> 'ip_hash', ''), 64);
+  v_recentes integer := 0;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  begin
+    v_visitante := nullif(dados ->> 'visitante', '')::uuid;
+  exception when invalid_text_representation then
+    v_visitante := null;
+  end;
+
+  select * into v_cfg from public.academy_assistente a where a.id;
+  select coalesce(sum(c.perguntas), 0) into v_recentes
+  from public.academy_assistente_conversas c
+  where c.atualizado_em > now() - interval '1 hour'
+    and ((v_visitante is not null and c.visitante = v_visitante) or (v_ip is not null and c.ip_hash = v_ip));
+
+  return jsonb_build_object(
+    'ativo', v_cfg.ativo,
+    'nome', v_cfg.nome,
+    'saudacao', v_cfg.saudacao,
+    'instrucoes', v_cfg.instrucoes,
+    'whatsapp', v_cfg.whatsapp,
+    'recentes', v_recentes,
+    'conhecimento', coalesce((
+      select jsonb_agg(jsonb_build_object('categoria', k.categoria, 'titulo', k.titulo, 'conteudo', k.conteudo, 'curso', cu.nome)
+                       order by k.categoria, k.ordem, k.titulo)
+      from public.academy_assistente_conhecimento k
+      left join public.academy_cursos cu on cu.id = k.curso_id
+      where k.ativo), '[]'::jsonb)
+  );
+end;
+$$;
+revoke all on function public.academy_assistente_contexto(jsonb) from public;
+grant execute on function public.academy_assistente_contexto(jsonb) to anon, authenticated;
+
+-- Servidor (segredo): guarda a conversa depois de cada resposta.
+create or replace function public.academy_assistente_salvar_conversa(dados jsonb)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_visitante uuid;
+  v_mensagens jsonb := dados -> 'mensagens';
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  begin
+    v_id := (dados ->> 'id')::uuid;
+    v_visitante := (dados ->> 'visitante')::uuid;
+  exception when invalid_text_representation then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end;
+  if v_id is null or v_visitante is null or jsonb_typeof(v_mensagens) <> 'array' then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+
+  insert into public.academy_assistente_conversas as c (id, visitante, ip_hash, pagina, mensagens, perguntas)
+  values (v_id, v_visitante, left(nullif(dados ->> 'ip_hash', ''), 64), left(nullif(dados ->> 'pagina', ''), 100), v_mensagens,
+          (select count(*) from jsonb_array_elements(v_mensagens) m where m ->> 'role' = 'user'))
+  on conflict (id) do update
+    set mensagens = excluded.mensagens, perguntas = excluded.perguntas, atualizado_em = now()
+    where c.visitante = excluded.visitante;
+end;
+$$;
+revoke all on function public.academy_assistente_salvar_conversa(jsonb) from public;
+grant execute on function public.academy_assistente_salvar_conversa(jsonb) to anon, authenticated;
+
+
+-- 21 · Formulários de captação de leads (migrações academy_36 a academy_41) --------
+-- Cada formulário tem um link curto (/f/<codigo>). As respostas viram leads e
+-- entram só pela função academy_formulario_responder; a equipe lê, muda o
+-- status e guarda a análise de interesse feita pela IA.
+create or replace function public.academy_codigo_aleatorio()
+returns text language sql volatile set search_path = ''
+as $$
+  select string_agg(substr('abcdefghjkmnpqrstuvwxyz23456789', 1 + floor(random() * 31)::int, 1), '')
+  from generate_series(1, 6);
+$$;
+revoke all on function public.academy_codigo_aleatorio() from public, anon;
+grant execute on function public.academy_codigo_aleatorio() to authenticated;
+
+create table public.academy_formularios (
+  id uuid primary key default gen_random_uuid(),
+  codigo text not null unique default public.academy_codigo_aleatorio()
+    check (codigo ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'),
+  nome text not null check (length(btrim(nome)) between 2 and 120),
+  titulo text not null check (length(btrim(titulo)) between 2 and 160),
+  descricao text check (descricao is null or length(descricao) <= 1000),
+  campos jsonb not null default '[]'::jsonb check (jsonb_typeof(campos) = 'array'),
+  aparencia jsonb not null default '{}'::jsonb check (jsonb_typeof(aparencia) = 'object'),
+  ativo boolean not null default true,
+  insights jsonb,
+  insights_em timestamptz,
+  criado_por uuid default auth.uid(),
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+comment on table public.academy_formularios is 'Agzap Academy: formulários de captação de leads (link curto /f/<codigo>).';
+alter table public.academy_formularios enable row level security;
+revoke all on public.academy_formularios from anon, authenticated;
+grant select, insert, update, delete on public.academy_formularios to authenticated;
+create policy "academy: equipe gerencia formulários" on public.academy_formularios
+  for all to authenticated using ((select public.academy_eh_equipe())) with check ((select public.academy_eh_equipe()));
+
+-- Respostas (cada uma é um lead).
+create table public.academy_formulario_respostas (
+  id uuid primary key default gen_random_uuid(),
+  formulario_id uuid not null references public.academy_formularios (id) on delete cascade,
+  chave_envio uuid not null unique,
+  respostas jsonb not null check (jsonb_typeof(respostas) = 'object'),
+  nome text,
+  whatsapp text,
+  email text,
+  cidade text,
+  uf text,
+  pais text,
+  ddd text,
+  origem text,
+  utm jsonb,
+  dispositivo text check (dispositivo is null or dispositivo in ('celular', 'computador', 'tablet')),
+  visitante uuid,
+  status text not null default 'novo' check (status in ('novo', 'em_contato', 'convertido', 'descartado')),
+  analise jsonb,
+  analisada_em timestamptz,
+  criado_em timestamptz not null default now()
+);
+comment on table public.academy_formulario_respostas is 'Agzap Academy: respostas dos formulários (leads).';
+create index academy_formulario_respostas_form_idx on public.academy_formulario_respostas (formulario_id, criado_em desc);
+create index academy_formulario_respostas_criado_idx on public.academy_formulario_respostas (criado_em desc);
+alter table public.academy_formulario_respostas enable row level security;
+revoke all on public.academy_formulario_respostas from anon, authenticated;
+grant select, delete on public.academy_formulario_respostas to authenticated;
+grant update (status, analise, analisada_em) on public.academy_formulario_respostas to authenticated;
+create policy "academy: equipe lê respostas" on public.academy_formulario_respostas
+  for select to authenticated using ((select public.academy_eh_equipe()));
+create policy "academy: equipe atualiza respostas" on public.academy_formulario_respostas
+  for update to authenticated using ((select public.academy_eh_equipe())) with check ((select public.academy_eh_equipe()));
+create policy "academy: equipe apaga respostas" on public.academy_formulario_respostas
+  for delete to authenticated using ((select public.academy_eh_equipe()));
+
+-- Visitas e "começou a preencher" de cada formulário (sem dados pessoais).
+create table public.academy_formulario_eventos (
+  id bigint generated always as identity primary key,
+  formulario_id uuid not null references public.academy_formularios (id) on delete cascade,
+  visitante uuid not null,
+  evento text not null check (evento in ('visita', 'inicio')),
+  cidade text,
+  uf text,
+  pais text,
+  origem text,
+  dispositivo text,
+  criado_em timestamptz not null default now()
+);
+comment on table public.academy_formulario_eventos is 'Agzap Academy: visitas e inícios dos formulários. Entra pela academy_formulario_evento; lido pela academy_formularios_metricas.';
+create index academy_formulario_eventos_form_idx on public.academy_formulario_eventos (formulario_id, criado_em desc);
+create index academy_formulario_eventos_visitante_idx on public.academy_formulario_eventos (formulario_id, visitante, evento, criado_em desc);
+alter table public.academy_formulario_eventos enable row level security;
+revoke all on public.academy_formulario_eventos from anon, authenticated;
+
+-- Estado pelo DDD (a região do lead; o IP de celular costuma cair em outro estado).
+create or replace function public.academy_uf_do_ddd(ddd text)
+returns text language sql immutable set search_path = ''
+as $$
+  select case
+    when ddd ~ '^1[1-9]$' then 'SP'
+    when ddd in ('21', '22', '24') then 'RJ'
+    when ddd in ('27', '28') then 'ES'
+    when ddd in ('31', '32', '33', '34', '35', '37', '38') then 'MG'
+    when ddd in ('41', '42', '43', '44', '45', '46') then 'PR'
+    when ddd in ('47', '48', '49') then 'SC'
+    when ddd in ('51', '53', '54', '55') then 'RS'
+    when ddd = '61' then 'DF'
+    when ddd in ('62', '64') then 'GO'
+    when ddd = '63' then 'TO'
+    when ddd in ('65', '66') then 'MT'
+    when ddd = '67' then 'MS'
+    when ddd = '68' then 'AC'
+    when ddd = '69' then 'RO'
+    when ddd in ('71', '73', '74', '75', '77') then 'BA'
+    when ddd = '79' then 'SE'
+    when ddd in ('81', '87') then 'PE'
+    when ddd = '82' then 'AL'
+    when ddd = '83' then 'PB'
+    when ddd = '84' then 'RN'
+    when ddd in ('85', '88') then 'CE'
+    when ddd in ('86', '89') then 'PI'
+    when ddd in ('91', '93', '94') then 'PA'
+    when ddd in ('92', '97') then 'AM'
+    when ddd = '95' then 'RR'
+    when ddd = '96' then 'AP'
+    when ddd in ('98', '99') then 'MA'
+  end;
+$$;
+
+-- Público: o formulário pelo link curto (só se estiver ativo).
+create or replace function public.academy_formulario_publico(codigo text)
+returns jsonb language sql stable security definer set search_path = ''
+as $$
+  select jsonb_build_object('id', f.id, 'codigo', f.codigo, 'titulo', f.titulo, 'descricao', f.descricao,
+                            'campos', f.campos, 'aparencia', f.aparencia)
+  from public.academy_formularios f
+  where f.codigo = lower(btrim(coalesce($1, ''))) and f.ativo;
+$$;
+revoke all on function public.academy_formulario_publico(text) from public;
+grant execute on function public.academy_formulario_publico(text) to anon, authenticated;
+
+-- Público: visita ou "começou a preencher" (uma vez a cada 30 min por visitante).
+create or replace function public.academy_formulario_evento(dados jsonb)
+returns void language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_form uuid;
+  v_visitante uuid;
+  v_evento text := dados ->> 'evento';
+begin
+  begin
+    v_form := (dados ->> 'formulario')::uuid;
+    v_visitante := (dados ->> 'visitante')::uuid;
+  exception when invalid_text_representation then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end;
+  if v_form is null or v_visitante is null or v_evento is null or v_evento not in ('visita', 'inicio') then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.academy_formularios f where f.id = v_form and f.ativo) then
+    return;
+  end if;
+  if exists (select 1 from public.academy_formulario_eventos e
+             where e.formulario_id = v_form and e.visitante = v_visitante and e.evento = v_evento
+               and e.criado_em > now() - interval '30 minutes') then
+    return;
+  end if;
+
+  insert into public.academy_formulario_eventos (formulario_id, visitante, evento, cidade, uf, pais, origem, dispositivo)
+  values (v_form, v_visitante, v_evento,
+          left(nullif(btrim(coalesce(dados ->> 'cidade', '')), ''), 80),
+          upper(left(nullif(btrim(coalesce(dados ->> 'uf', '')), ''), 2)),
+          upper(left(nullif(btrim(coalesce(dados ->> 'pais', '')), ''), 2)),
+          left(lower(nullif(btrim(coalesce(dados ->> 'origem', '')), '')), 60),
+          case when dados ->> 'dispositivo' in ('celular', 'computador', 'tablet') then dados ->> 'dispositivo' end);
+end;
+$$;
+revoke all on function public.academy_formulario_evento(jsonb) from public;
+grant execute on function public.academy_formulario_evento(jsonb) to anon, authenticated;
+
+-- Público: enviar a resposta. Confere cada campo do formulário, guarda só os
+-- campos conhecidos e tira nome, WhatsApp, e-mail e cidade para o lead.
+-- Erros: campo_obrigatorio / campo_invalido (detail = id do campo).
+create or replace function public.academy_formulario_responder(dados jsonb)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_form public.academy_formularios;
+  v_form_id uuid;
+  v_chave uuid;
+  v_visitante uuid;
+  v_respostas jsonb := coalesce(dados -> 'respostas', '{}'::jsonb);
+  v_limpo jsonb := '{}'::jsonb;
+  v_campo jsonb;
+  v_id text;
+  v_tipo text;
+  v_obrig boolean;
+  v_valor jsonb;
+  v_txt text;
+  v_num numeric;
+  v_arr jsonb;
+  v_item jsonb;
+  v_nome text;
+  v_whats text;
+  v_email text;
+  v_cidade_campo text;
+  v_uf_campo text;
+  v_geo_uf text := upper(left(nullif(btrim(coalesce(dados ->> 'uf', '')), ''), 2));
+  v_geo_cidade text := left(nullif(btrim(coalesce(dados ->> 'cidade', '')), ''), 80);
+  v_uf text;
+  v_cidade text;
+  v_existente uuid;
+  v_novo uuid;
+begin
+  begin
+    v_form_id := (dados ->> 'formulario')::uuid;
+    v_chave := (dados ->> 'chave_envio')::uuid;
+    v_visitante := nullif(dados ->> 'visitante', '')::uuid;
+  exception when invalid_text_representation then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end;
+  if v_form_id is null or v_chave is null or jsonb_typeof(v_respostas) <> 'object' or length(v_respostas::text) > 30000 then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+
+  select r.id into v_existente from public.academy_formulario_respostas r where r.chave_envio = v_chave;
+  if v_existente is not null then
+    return jsonb_build_object('id', v_existente, 'ja_enviado', true);
+  end if;
+
+  select * into v_form from public.academy_formularios f where f.id = v_form_id and f.ativo;
+  if not found then
+    raise exception 'formulario_indisponivel' using errcode = 'P0002';
+  end if;
+
+  for v_campo in select c from jsonb_array_elements(v_form.campos) c loop
+    v_id := v_campo ->> 'id';
+    v_tipo := v_campo ->> 'tipo';
+    if v_id is null or v_tipo is null then continue; end if;
+    v_obrig := coalesce((v_campo ->> 'obrigatorio')::boolean, false);
+    v_valor := v_respostas -> v_id;
+
+    if v_tipo = 'multipla' then
+      v_arr := '[]'::jsonb;
+      if jsonb_typeof(v_valor) = 'array' then
+        for v_item in select i from jsonb_array_elements(v_valor) i limit 30 loop
+          if jsonb_typeof(v_item) = 'string' and coalesce(v_campo -> 'opcoes', '[]'::jsonb) ? (v_item #>> '{}') then
+            v_arr := v_arr || jsonb_build_array(v_item #>> '{}');
+          end if;
+        end loop;
+      end if;
+      if jsonb_array_length(v_arr) = 0 then
+        if v_obrig then raise exception 'campo_obrigatorio' using errcode = '22023', detail = v_id; end if;
+        continue;
+      end if;
+      v_limpo := v_limpo || jsonb_build_object(v_id, v_arr);
+
+    elsif v_tipo = 'sim_nao' then
+      if v_valor is null or jsonb_typeof(v_valor) <> 'boolean' then
+        if v_obrig then raise exception 'campo_obrigatorio' using errcode = '22023', detail = v_id; end if;
+        continue;
+      end if;
+      v_limpo := v_limpo || jsonb_build_object(v_id, v_valor);
+
+    elsif v_tipo in ('escala', 'numero') then
+      v_num := null;
+      if v_valor is not null and jsonb_typeof(v_valor) in ('number', 'string') and btrim(v_valor #>> '{}') <> '' then
+        begin
+          v_num := (v_valor #>> '{}')::numeric;
+        exception when others then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end;
+      end if;
+      if v_num is null then
+        if v_obrig then raise exception 'campo_obrigatorio' using errcode = '22023', detail = v_id; end if;
+        continue;
+      end if;
+      if v_tipo = 'escala' and (v_num < coalesce((v_campo ->> 'min')::numeric, 0) or v_num > coalesce((v_campo ->> 'max')::numeric, 10)) then
+        raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+      end if;
+      v_limpo := v_limpo || jsonb_build_object(v_id, v_num);
+
+    else
+      v_txt := btrim(coalesce(case when jsonb_typeof(v_valor) in ('string', 'number') then v_valor #>> '{}' end, ''));
+      if v_txt = '' then
+        if v_obrig then raise exception 'campo_obrigatorio' using errcode = '22023', detail = v_id; end if;
+        continue;
+      end if;
+      if length(v_txt) > (case when v_tipo = 'texto_longo' then 3000 else 300 end) then
+        raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+      end if;
+
+      if v_tipo = 'whatsapp' then
+        v_txt := regexp_replace(v_txt, '\D', '', 'g');
+        if v_txt ~ '^55[1-9][0-9][0-9]{8,9}$' then v_txt := substr(v_txt, 3); end if;
+        if v_txt !~ '^[1-9][0-9][0-9]{8,9}$' then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end if;
+        v_whats := coalesce(v_whats, v_txt);
+      elsif v_tipo = 'email' then
+        v_txt := lower(v_txt);
+        if v_txt !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end if;
+        v_email := coalesce(v_email, v_txt);
+      elsif v_tipo = 'nome' then
+        if length(v_txt) < 2 then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end if;
+        v_nome := coalesce(v_nome, left(v_txt, 120));
+      elsif v_tipo in ('escolha', 'lista') then
+        if not (coalesce(v_campo -> 'opcoes', '[]'::jsonb) ? v_txt) then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end if;
+      elsif v_tipo = 'data' then
+        if v_txt !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end if;
+      elsif v_tipo = 'cidade' and v_cidade_campo is null then
+        -- "Salto - SP", "Salto/SP" ou só "Salto".
+        if v_txt ~* '[[:space:]]*[-/,][[:space:]]*[a-z]{2}$' then
+          v_uf_campo := upper(substring(v_txt from '([A-Za-z]{2})$'));
+          v_cidade_campo := btrim(regexp_replace(v_txt, '[[:space:]]*[-/,][[:space:]]*[A-Za-z]{2}$', ''));
+        else
+          v_cidade_campo := v_txt;
+        end if;
+      end if;
+      v_limpo := v_limpo || jsonb_build_object(v_id, v_txt);
+    end if;
+  end loop;
+
+  -- Região: cidade escrita > DDD do WhatsApp > localização aproximada do acesso.
+  v_uf := coalesce(v_uf_campo, public.academy_uf_do_ddd(left(v_whats, 2)), v_geo_uf);
+  v_cidade := coalesce(v_cidade_campo, case when v_geo_uf is not null and v_geo_uf = v_uf then v_geo_cidade end);
+
+  insert into public.academy_formulario_respostas
+    (formulario_id, chave_envio, respostas, nome, whatsapp, email, cidade, uf, pais, ddd, origem, utm, dispositivo, visitante)
+  values (v_form_id, v_chave, v_limpo, v_nome, v_whats, v_email, left(v_cidade, 80), v_uf,
+          upper(left(nullif(btrim(coalesce(dados ->> 'pais', '')), ''), 2)),
+          left(v_whats, 2),
+          left(lower(nullif(btrim(coalesce(dados ->> 'origem', '')), '')), 60),
+          case when jsonb_typeof(dados -> 'utm') = 'object' and length((dados -> 'utm')::text) < 1000 then dados -> 'utm' end,
+          case when dados ->> 'dispositivo' in ('celular', 'computador', 'tablet') then dados ->> 'dispositivo' end,
+          v_visitante)
+  returning id into v_novo;
+
+  return jsonb_build_object('id', v_novo, 'ja_enviado', false);
+end;
+$$;
+revoke all on function public.academy_formulario_responder(jsonb) from public;
+grant execute on function public.academy_formulario_responder(jsonb) to anon, authenticated;
+
+-- Números do dashboard dos formulários (um formulário ou todos), no período
+-- [inicio, fim) e no período anterior de mesmo tamanho. Só a equipe.
+create or replace function public.academy_formularios_metricas(formulario uuid, inicio timestamptz, fim timestamptz)
+returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_tz constant text := 'America/Sao_Paulo';
+  v_ant_ini timestamptz := inicio - (fim - inicio);
+  v_res jsonb;
+begin
+  if not public.academy_eh_equipe() then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  if inicio is null or fim is null or fim <= inicio or fim - inicio > interval '400 days' then
+    raise exception 'periodo_invalido' using errcode = '22023';
+  end if;
+
+  with ev as (
+    select e.* from public.academy_formulario_eventos e
+    where (formulario is null or e.formulario_id = formulario) and e.criado_em >= inicio and e.criado_em < fim
+  ), re as (
+    select r.* from public.academy_formulario_respostas r
+    where (formulario is null or r.formulario_id = formulario) and r.criado_em >= inicio and r.criado_em < fim
+  ), ant as (
+    select
+      (select count(distinct e.visitante) from public.academy_formulario_eventos e
+        where (formulario is null or e.formulario_id = formulario) and e.evento = 'visita'
+          and e.criado_em >= v_ant_ini and e.criado_em < inicio) as visitantes,
+      (select count(*) from public.academy_formulario_respostas r
+        where (formulario is null or r.formulario_id = formulario)
+          and r.criado_em >= v_ant_ini and r.criado_em < inicio) as respostas
+  )
+  select jsonb_build_object(
+    'visitantes', (select count(distinct visitante) from ev where evento = 'visita'),
+    'inicios', (select count(distinct visitante) from ev where evento = 'inicio'),
+    'respostas', (select count(*) from re),
+    'analisadas', (select count(*) from re where analise is not null),
+    'pontuacao_media', (select round(avg((analise ->> 'pontuacao')::numeric)) from re where analise ? 'pontuacao'),
+    'anterior', (select jsonb_build_object('visitantes', a.visitantes, 'respostas', a.respostas) from ant a),
+    'por_dia', coalesce((
+      select jsonb_agg(jsonb_build_object('dia', d.dia, 'visitas', d.visitas, 'respostas', d.respostas) order by d.dia)
+      from (
+        select s.dia::date as dia,
+          (select count(distinct visitante) from ev where evento = 'visita' and (criado_em at time zone v_tz)::date = s.dia::date) as visitas,
+          (select count(*) from re where (criado_em at time zone v_tz)::date = s.dia::date) as respostas
+        from generate_series((inicio at time zone v_tz)::date, ((fim - interval '1 second') at time zone v_tz)::date, interval '1 day') s(dia)
+      ) d), '[]'::jsonb),
+    'por_uf', coalesce((
+      select jsonb_agg(jsonb_build_object('uf', x.uf, 'total', x.total) order by x.total desc, x.uf)
+      from (select uf, count(*) total from re where uf is not null group by uf) x), '[]'::jsonb),
+    'por_cidade', coalesce((
+      select jsonb_agg(jsonb_build_object('cidade', x.cidade, 'uf', x.uf, 'total', x.total) order by x.total desc, x.cidade)
+      from (select initcap(cidade) cidade, uf, count(*) total from re where cidade is not null
+            group by initcap(cidade), uf order by count(*) desc limit 10) x), '[]'::jsonb),
+    -- academy_46: ordena antes de cortar em 12 (ficam as origens que mais trouxeram respostas).
+    'por_origem', coalesce((
+      select jsonb_agg(jsonb_build_object('origem', x.origem, 'visitas', x.visitas, 'respostas', x.respostas) order by x.respostas desc, x.visitas desc)
+      from (
+        select y.origem, y.visitas, y.respostas
+        from (
+          select o.origem,
+            (select count(distinct visitante) from ev where evento = 'visita' and coalesce(ev.origem, 'direto') = o.origem) visitas,
+            (select count(*) from re where coalesce(re.origem, 'direto') = o.origem) respostas
+          from (select distinct coalesce(origem, 'direto') origem from ev union select distinct coalesce(origem, 'direto') from re) o
+        ) y
+        order by y.respostas desc, y.visitas desc, y.origem
+        limit 12) x), '[]'::jsonb),
+    'por_dispositivo', coalesce((
+      select jsonb_agg(jsonb_build_object('dispositivo', x.d, 'total', x.total) order by x.total desc)
+      from (select coalesce(dispositivo, 'desconhecido') d, count(*) total from re group by 1) x), '[]'::jsonb),
+    'por_hora', coalesce((
+      select jsonb_agg(jsonb_build_object('hora', h.hora, 'total', h.total) order by h.hora)
+      from (select s.hora, (select count(*) from re where extract(hour from criado_em at time zone v_tz) = s.hora) total
+            from generate_series(0, 23) s(hora)) h), '[]'::jsonb),
+    'por_status', coalesce((
+      select jsonb_object_agg(x.status, x.total) from (select status, count(*) total from re group by status) x), '{}'::jsonb),
+    'interesse', coalesce((
+      select jsonb_object_agg(x.nivel, x.total)
+      from (select coalesce(analise ->> 'interesse', 'sem_analise') nivel, count(*) total from re group by 1) x), '{}'::jsonb),
+    'temas', coalesce((
+      select jsonb_agg(jsonb_build_object('tema', x.tema, 'total', x.total) order by x.total desc, x.tema)
+      from (select lower(btrim(t)) tema, count(*) total
+            from re, jsonb_array_elements_text(case when jsonb_typeof(analise -> 'temas') = 'array' then analise -> 'temas' else '[]'::jsonb end) t
+            group by lower(btrim(t)) order by count(*) desc limit 12) x), '[]'::jsonb),
+    'por_formulario', case when formulario is null then coalesce((
+      select jsonb_agg(jsonb_build_object('id', f.id, 'nome', f.nome, 'codigo', f.codigo,
+               'visitantes', (select count(distinct visitante) from ev where evento = 'visita' and ev.formulario_id = f.id),
+               'respostas', (select count(*) from re where re.formulario_id = f.id))
+             order by f.criado_em desc)
+      from public.academy_formularios f), '[]'::jsonb) end
+  ) into v_res;
+
+  return v_res;
+end;
+$$;
+revoke all on function public.academy_formularios_metricas(uuid, timestamptz, timestamptz) from public, anon;
+grant execute on function public.academy_formularios_metricas(uuid, timestamptz, timestamptz) to authenticated;
+
+-- Equipe (via servidor, com o login da pessoa): grava de uma vez a análise de
+-- interesse feita pela IA em várias respostas.
+-- itens: [{id, analise: {interesse, pontuacao, temas[], resumo, proximo_passo}}]
+create or replace function public.academy_formulario_salvar_analises(itens jsonb)
+returns integer language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_total integer;
+begin
+  if not public.academy_eh_equipe() then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  if jsonb_typeof(itens) <> 'array' or jsonb_array_length(itens) > 100 then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+
+  update public.academy_formulario_respostas r
+  set analise = i.item -> 'analise', analisada_em = now()
+  from jsonb_array_elements(itens) i(item)
+  where r.id = (i.item ->> 'id')::uuid
+    and jsonb_typeof(i.item -> 'analise') = 'object'
+    and length((i.item -> 'analise')::text) < 4000;
+  get diagnostics v_total = row_count;
+  return v_total;
+end;
+$$;
+revoke all on function public.academy_formulario_salvar_analises(jsonb) from public, anon;
+grant execute on function public.academy_formulario_salvar_analises(jsonb) to authenticated;
+
+
+-- 22 · Vagas por turma (migração academy_42_vagas_turma) --------------------------
+-- Vazio = sem limite (o site não mostra). Cada pagamento confirmado ocupa uma
+-- vaga; a conta é feita na hora, então nunca descasa.
+alter table public.academy_cursos add column vagas smallint check (vagas is null or vagas between 1 and 10000);
+comment on column public.academy_cursos.vagas is 'Total de vagas da turma; ocupadas = inscrições com pagamento confirmado.';
+
+-- Público: vagas e quantas restam por curso (só cursos que aparecem no site).
+create or replace function public.academy_cursos_vagas()
+returns table (id uuid, vagas smallint, ocupadas integer, restantes integer)
+language sql stable security definer set search_path = ''
+as $$
+  select c.id, c.vagas,
+    o.total::integer,
+    case when c.vagas is null then null else greatest(c.vagas - o.total, 0)::integer end
+  from public.academy_cursos c
+  cross join lateral (
+    select count(*) total from public.academy_inscricoes i
+    where i.curso_id = c.id and i.tipo = 'matricula' and i.status = 'pagamento_confirmado'
+  ) o
+  where c.mostrar_na_pre_matricula or c.matricula_aberta;
+$$;
+revoke all on function public.academy_cursos_vagas() from public;
+grant execute on function public.academy_cursos_vagas() to anon, authenticated;
+
+
+-- 23 · Dados do pagamento (migração academy_43_pagamento_dados) -------------------
+-- Dados de uma matrícula para cobrar (link de pagamento e cartão no site). Só o
+-- servidor (com o segredo) lê; o navegador nunca recebe CPF nem endereço.
+create or replace function public.academy_pagamento_dados(dados jsonb)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_res jsonb;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  begin
+    v_id := (dados ->> 'inscricao')::uuid;
+  exception when others then
+    raise exception 'inscricao_nao_encontrada' using errcode = 'P0002';
+  end;
+
+  select jsonb_build_object(
+    'id', i.id,
+    'tipo', i.tipo,
+    'status', i.status,
+    'nome', i.nome,
+    'whatsapp', i.whatsapp,
+    'cpf', i.cpf,
+    'cep', i.cep,
+    'rua', i.rua,
+    'numero', i.numero,
+    'complemento', i.complemento,
+    'bairro', i.bairro,
+    'curso_id', i.curso_id,
+    'curso_nome', i.curso_nome,
+    'curso_sugerido', i.curso_sugerido,
+    'valor', i.valor,
+    'link_pagamento', coalesce(c.link_pagamento, i.link_pagamento),
+    'chave_pix', c.chave_pix,
+    'pix_titular', c.pix_titular,
+    'whatsapp_comprovante', c.whatsapp_comprovante
+  )
+  into v_res
+  from public.academy_inscricoes i
+  left join public.academy_cursos c on c.id = i.curso_id
+  where i.id = v_id and i.tipo = 'matricula';
+
+  if v_res is null then
+    raise exception 'inscricao_nao_encontrada' using errcode = 'P0002';
+  end if;
+  return v_res;
+end;
+$$;
+
+revoke all on function public.academy_pagamento_dados(jsonb) from public;
+grant execute on function public.academy_pagamento_dados(jsonb) to anon, authenticated;
+
+
+-- 24 · Limite de tentativas de cartão (migração academy_44_tentativas_cartao) -----
+-- Trava robôs que testam cartões digitados no site. Guarda só a matrícula, um
+-- hash do IP e a hora (nada do cartão).
+create table if not exists public.academy_tentativas_cartao (
+  id bigint generated always as identity primary key,
+  inscricao_id uuid not null references public.academy_inscricoes (id) on delete cascade,
+  ip_hash text not null check (length(ip_hash) between 8 and 64),
+  criado_em timestamptz not null default now()
+);
+create index if not exists academy_tentativas_cartao_inscricao on public.academy_tentativas_cartao (inscricao_id, criado_em desc);
+create index if not exists academy_tentativas_cartao_ip on public.academy_tentativas_cartao (ip_hash, criado_em desc);
+alter table public.academy_tentativas_cartao enable row level security;
+revoke all on public.academy_tentativas_cartao from anon, authenticated;
+
+-- Registra uma tentativa e devolve quantas houve na última hora (com esta).
+create or replace function public.academy_tentativa_cartao(dados jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_ip text := dados ->> 'ip_hash';
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  v_id := (dados ->> 'inscricao')::uuid;
+  insert into public.academy_tentativas_cartao (inscricao_id, ip_hash) values (v_id, v_ip);
+  -- Limpa o que passou de um dia.
+  delete from public.academy_tentativas_cartao t where t.criado_em < now() - interval '1 day';
+  return jsonb_build_object(
+    'por_inscricao', (select count(*) from public.academy_tentativas_cartao t where t.inscricao_id = v_id and t.criado_em > now() - interval '1 hour'),
+    'por_ip', (select count(*) from public.academy_tentativas_cartao t where t.ip_hash = v_ip and t.criado_em > now() - interval '1 hour')
+  );
+end;
+$$;
+
+revoke all on function public.academy_tentativa_cartao(jsonb) from public;
+grant execute on function public.academy_tentativa_cartao(jsonb) to anon, authenticated;
+
+
+-- 25 · Equipe apaga inscrições (migração academy_45_equipe_apaga_inscricoes) ------
+-- A equipe pode apagar inscrições pelo painel (uma ou várias, com confirmação).
+grant delete on public.academy_inscricoes to authenticated;
+create policy "academy: equipe apaga inscrições"
+  on public.academy_inscricoes
+  for delete
+  to authenticated
+  using ((select public.academy_eh_equipe()));

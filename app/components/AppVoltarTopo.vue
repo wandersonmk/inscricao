@@ -4,6 +4,9 @@
 const LIMITE = 600
 
 const visivel = ref(false)
+// Com o botão do assistente no canto, este sobe para ficar acima dele.
+const comAssistente = useState('assistente-visivel', () => false)
+const assistenteAberto = useState('assistente-aberto', () => false)
 let agendado = false
 
 function conferir() {
@@ -35,9 +38,10 @@ onBeforeUnmount(() => window.removeEventListener('scroll', conferir))
     leave-to-class="translate-y-3 opacity-0"
   >
     <button
-      v-if="visivel"
+      v-if="visivel && !assistenteAberto"
       type="button"
-      class="group fixed bottom-5 right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-700 shadow-[0_1px_2px_rgb(15_23_42/0.06),0_10px_24px_-8px_rgb(76_29_149/0.35)] ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-violet-600 hover:text-white hover:ring-violet-600 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/30 sm:bottom-6 sm:right-6"
+      :class="comAssistente ? 'bottom-[5.25rem] right-6 sm:bottom-[5.75rem] sm:right-7' : 'bottom-5 right-5 sm:bottom-6 sm:right-6'"
+      class="group fixed z-40 flex h-12 w-12 items-center justify-center rounded-full bg-white text-slate-700 shadow-[0_1px_2px_rgb(15_23_42/0.06),0_10px_24px_-8px_rgb(76_29_149/0.35)] ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-violet-600 hover:text-white hover:ring-violet-600 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/30"
       aria-label="Voltar ao topo"
       title="Voltar ao topo"
       @click="subir"

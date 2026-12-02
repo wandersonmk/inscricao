@@ -12,8 +12,13 @@ const menuAberto = ref(false)
 const links = [
   { para: '/painel', rotulo: 'Dashboard', icone: 'fa-chart-line' },
   { para: '/painel/inscricoes', rotulo: 'Inscrições', icone: 'fa-users' },
-  { para: '/painel/cursos', rotulo: 'Cursos', icone: 'fa-book-open' }
+  { para: '/painel/turmas', rotulo: 'Turmas', icone: 'fa-chalkboard-user' },
+  { para: '/painel/cursos', rotulo: 'Cursos', icone: 'fa-book-open' },
+  { para: '/painel/formularios', rotulo: 'Formulários', icone: 'fa-clipboard-list' },
+  { para: '/painel/assistente', rotulo: 'Assistente', icone: 'fa-comments' }
 ]
+/** Fica separado, no fim do menu. */
+const linkConfiguracoes = { para: '/painel/configuracoes', rotulo: 'Configurações', icone: 'fa-gear' }
 
 function ativo(para: string) {
   if (para === '/painel') return rota.path === '/painel'
@@ -23,10 +28,12 @@ function ativo(para: string) {
 
 /** Onde a pessoa está, para o cabeçalho (computador). */
 const secao = computed(() => {
-  const link = links.find(l => ativo(l.para))
+  const link = [...links, linkConfiguracoes].find(l => ativo(l.para))
   if (!link) return null
-  const naFicha = rota.path.startsWith('/painel/inscricao/')
-  return { ...link, sub: naFicha ? 'Ficha da inscrição' : null }
+  const sub = rota.path.startsWith('/painel/inscricao/')
+    ? 'Ficha da inscrição'
+    : /^\/painel\/formularios\/.+/.test(rota.path) ? 'Formulário' : null
+  return { ...link, sub }
 })
 
 // Celular: fecha o menu ao trocar de página ou com Esc.
@@ -97,6 +104,23 @@ async function aoSair() {
             aria-hidden="true"
           />
           {{ link.rotulo }}
+        </NuxtLink>
+
+        <p class="px-3 pb-2 pt-5 text-[11px] uppercase tracking-wider text-muted-foreground/80">Sistema</p>
+        <NuxtLink
+          :to="linkConfiguracoes.para"
+          class="group flex h-10 items-center gap-3 rounded-lg px-3 text-sm transition-colors"
+          :class="ativo(linkConfiguracoes.para)
+            ? 'bg-gradient-to-r from-violet-500/[0.14] to-fuchsia-500/[0.06] text-violet-700 ring-1 ring-inset ring-violet-500/15 dark:from-violet-500/25 dark:to-fuchsia-500/10 dark:text-violet-100 dark:ring-violet-400/20'
+            : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+          :aria-current="ativo(linkConfiguracoes.para) ? 'page' : undefined"
+        >
+          <i
+            class="fa-solid w-4 text-center text-[13px]"
+            :class="[linkConfiguracoes.icone, ativo(linkConfiguracoes.para) ? 'text-violet-600 dark:text-violet-300' : '']"
+            aria-hidden="true"
+          />
+          {{ linkConfiguracoes.rotulo }}
         </NuxtLink>
       </nav>
 

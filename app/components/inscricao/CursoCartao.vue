@@ -15,6 +15,8 @@ const props = withDefaults(defineProps<{
 }>(), { tituloTag: 'h3', tom: undefined, colunasDetalhes: 2 })
 
 const tom = computed(() => props.tom ?? TONS_TURMA[0]!)
+const vagas = computed(() => situacaoVagas(props.curso))
+const lotada = computed(() => vagas.value?.tipo === 'lotada')
 </script>
 
 <template>
@@ -25,9 +27,11 @@ const tom = computed(() => props.tom ?? TONS_TURMA[0]!)
         <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br text-white" :class="[tom.faixa, tom.sombra]" aria-hidden="true">
           <i class="fa-solid fa-graduation-cap text-[13px]" />
         </span>
-        Turma aberta
+        {{ lotada ? 'Turma completa' : 'Turma aberta' }}
       </span>
-      <AppSelo tom="sucesso" ponto>Matrícula aberta</AppSelo>
+      <AppSelo v-if="lotada" tom="aviso" icone="fa-solid fa-lock">Turma lotada</AppSelo>
+      <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
+      <AppSelo v-else tom="sucesso" ponto>Matrícula aberta</AppSelo>
     </div>
 
     <div class="flex flex-1 flex-col px-6 pb-6 pt-5">
@@ -44,9 +48,10 @@ const tom = computed(() => props.tom ?? TONS_TURMA[0]!)
       <InscricaoCursoDetalhes :curso="props.curso" :colunas="props.colunasDetalhes" class="mt-5" />
 
       <div class="mt-auto">
+        <InscricaoVagas :curso="props.curso" :tom="tom" class="mt-6" />
         <div class="my-6 border-t border-dashed border-slate-200" />
         <div class="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-          <div v-if="props.curso.valor !== null">
+          <div v-if="props.curso.valor !== null" :class="{ 'opacity-60': lotada }">
             <p class="text-xs text-slate-500">Investimento</p>
             <p class="mt-1 text-[2.4rem] font-medium leading-none tracking-[-0.03em] text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</p>
             <p v-if="textoParcelas(props.curso)" class="mt-2 text-sm text-slate-600">
@@ -56,14 +61,29 @@ const tom = computed(() => props.tom ?? TONS_TURMA[0]!)
           <AppPagamentos />
         </div>
 
-        <NuxtLink :to="`/matricula?curso=${props.curso.id}`" class="botao-site group mt-6 h-12 w-full rounded-xl">
-          Quero me matricular
-          <i class="fa-solid fa-arrow-right text-sm transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-        </NuxtLink>
-        <p class="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate-500">
-          <i class="fa-solid fa-lock text-[10px]" aria-hidden="true" />
-          Pagamento seguro pelo Asaas
-        </p>
+        <template v-if="!lotada">
+          <NuxtLink :to="`/matricula?curso=${props.curso.id}`" class="botao-site group mt-6 h-12 w-full rounded-xl">
+            Quero me matricular
+            <i class="fa-solid fa-arrow-right text-sm transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+          </NuxtLink>
+          <p class="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate-500">
+            <i class="fa-solid fa-lock text-[10px]" aria-hidden="true" />
+            Pagamento seguro pelo Asaas
+          </p>
+        </template>
+        <template v-else>
+          <NuxtLink
+            v-if="props.curso.aceitaPreMatricula"
+            to="/pre-matricula"
+            class="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-white text-[15px] text-slate-800 ring-1 ring-inset ring-slate-900/10 transition-[background-color,transform] duration-200 hover:bg-slate-50 motion-safe:active:scale-[0.98]"
+          >
+            <i class="fa-regular fa-bell text-sm text-violet-600" aria-hidden="true" />
+            Entrar na lista de espera
+          </NuxtLink>
+          <p class="mt-3 text-center text-xs text-slate-500">
+            As vagas desta turma acabaram.{{ props.curso.aceitaPreMatricula ? ' Deixe seu interesse e avisamos da próxima.' : '' }}
+          </p>
+        </template>
       </div>
     </div>
   </article>

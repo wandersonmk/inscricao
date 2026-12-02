@@ -44,7 +44,7 @@ const classesTamanho = computed(() => ({
     :type="props.to ? undefined : props.type"
     :disabled="props.to ? undefined : (props.disabled || props.loading)"
     :aria-busy="props.loading || undefined"
-    class="inline-flex items-center justify-center gap-2 rounded-lg font-normal transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+    class="inline-flex items-center justify-center gap-2 rounded-lg font-normal transition-[color,background-color,border-color,transform] duration-150 ease-out motion-safe:active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
     :class="[classesVariante, classesTamanho, { 'w-full': props.block, 'cursor-wait': props.loading }]"
   >
     <span

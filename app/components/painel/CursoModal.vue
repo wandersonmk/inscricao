@@ -3,6 +3,8 @@
 // Curso (nome, frase e onde aparece) · Pagamento (valor, parcelas, juros, Pix
 // direto e link reserva) · Turma. Matrícula aberta exige só o valor: o site
 // cobra pelo Asaas. Ao salvar com erro, abre a aba onde está o problema.
+import { VALOR_MINIMO_ASAAS } from '#shared/utils/cartao'
+
 const aberto = defineModel<boolean>({ default: false })
 
 /** professores: nomes já usados nos cursos (opções do campo Professor). */
@@ -11,14 +13,14 @@ const emit = defineEmits<{ salvo: [curso: Curso] }>()
 
 const supabase = useSupabase()
 
-type CampoErro = 'nome' | 'valor' | 'link' | 'ordem' | 'subtitulo' | 'carga' | 'encontros' | 'inicio'
+type CampoErro = 'nome' | 'valor' | 'link' | 'ordem' | 'subtitulo' | 'carga' | 'encontros' | 'inicio' | 'vagas'
   | 'agenda' | 'horario' | 'nivel' | 'professor' | 'parcelas' | 'parcelasMax' | 'chavePix' | 'pixTitular' | 'whatsappComprovante'
 
 type Aba = 'curso' | 'pagamento' | 'turma'
 const ABAS: { valor: Aba, titulo: string, icone: string, campos: CampoErro[] }[] = [
   { valor: 'curso', titulo: 'Curso', icone: 'fa-book-open', campos: ['nome', 'subtitulo', 'ordem'] },
   { valor: 'pagamento', titulo: 'Pagamento', icone: 'fa-wallet', campos: ['valor', 'parcelasMax', 'parcelas', 'link', 'chavePix', 'pixTitular', 'whatsappComprovante'] },
-  { valor: 'turma', titulo: 'Turma', icone: 'fa-calendar-days', campos: ['carga', 'encontros', 'inicio', 'agenda', 'horario', 'nivel', 'professor'] }
+  { valor: 'turma', titulo: 'Turma', icone: 'fa-calendar-days', campos: ['vagas', 'carga', 'encontros', 'inicio', 'agenda', 'horario', 'nivel', 'professor'] }
 ]
 const aba = ref<Aba>('curso')
 const idAbas = useId()
@@ -51,6 +53,9 @@ const campoOrdem = ref('0')
 const campoSubtitulo = ref('')
 const campoCarga = ref('')
 const campoEncontros = ref('')
+/** Vagas da turma (vazio = sem limite). Ocupadas = pagamentos confirmados. */
+const campoVagas = ref('')
+const ocupadas = ref<number | null>(null)
 const campoInicio = ref('')
 const campoAgenda = ref('')
 const campoHorario = ref('')
@@ -119,6 +124,9 @@ watch(aberto, (agora) => {
   campoSubtitulo.value = c?.subtitulo ?? ''
   campoCarga.value = c?.carga_horas ? String(c.carga_horas) : ''
   campoEncontros.value = c?.encontros ? String(c.encontros) : ''
+  campoVagas.value = c?.vagas ? String(c.vagas) : ''
+  ocupadas.value = null
+  if (c?.id) void carregarOcupadas(c.id)
   campoInicio.value = c?.inicio ? formatarDia(c.inicio) : ''
   campoAgenda.value = c?.agenda ?? ''
   campoHorario.value = c?.horario ?? ''
@@ -135,7 +143,49 @@ watch(aberto, (agora) => {
   campoWhatsappComprovante.value = formatarTelefone(c?.whatsapp_comprovante)
   erros.value = {}
   erroGeral.value = ''
+  versaoFrase++
+  gerandoFrase.value = false
+  erroFrase.value = ''
+  fraseSemClaude.value = false
 })
+
+// Frase abaixo do nome gerada pela IA (Claude) a partir do nome do curso.
+const { enviar } = useApiPainel()
+const gerandoFrase = ref(false)
+const erroFrase = ref('')
+const fraseSemClaude = ref(false)
+/** Reabrir o cadastro descarta uma frase que ainda estava a caminho. */
+let versaoFrase = 0
+const podeGerarFrase = computed(() => campoNome.value.trim().length >= 2)
+
+async function gerarFrase() {
+  const nome = campoNome.value.trim()
+  if (nome.length < 2 || gerandoFrase.value) return
+  const versao = ++versaoFrase
+  gerandoFrase.value = true
+  erroFrase.value = ''
+  fraseSemClaude.value = false
+  const detalhes = [
+    campoNivel.value.trim() && `Nível: ${campoNivel.value.trim()}`,
+    campoCarga.value.trim() && `${campoCarga.value.trim()} horas`,
+    campoEncontros.value.trim() && `${campoEncontros.value.trim()} encontros`,
+    campoSubtitulo.value.trim() && `Frase atual: ${campoSubtitulo.value.trim()}`
+  ].filter(Boolean).join('; ')
+  try {
+    const r = await enviar<{ frase: string }>('/api/ia/frase-curso', { nome, detalhes })
+    if (versao !== versaoFrase) return
+    campoSubtitulo.value = r.frase
+    if (erros.value.subtitulo) erros.value = { ...erros.value, subtitulo: undefined }
+  }
+  catch (erro) {
+    if (versao !== versaoFrase) return
+    fraseSemClaude.value = (erro as { statusCode?: number })?.statusCode === 412
+    erroFrase.value = mensagemDoErro(erro, 'Não foi possível gerar a frase agora. Tente de novo.')
+  }
+  finally {
+    if (versao === versaoFrase) gerandoFrase.value = false
+  }
+}
 
 /** Número inteiro opcional entre min e max. undefined = inválido. */
 function lerInteiro(texto: string, min: number, max: number): number | null | undefined {
@@ -170,6 +220,7 @@ function validar() {
   if (nome.length < 2 || nome.length > 120) e.nome = 'Use de 2 a 120 caracteres.'
   const valor = lerValorEmReais(campoValor.value)
   if (campoValor.value.trim() && (valor === null || valor <= 0)) e.valor = 'Informe um valor maior que zero.'
+  else if (valor !== null && valor < VALOR_MINIMO_ASAAS) e.valor = 'O mínimo é R$ 5,00: abaixo disso o Asaas não gera Pix nem cartão.'
   else if (campoMatricula.value && valor === null) e.valor = 'Para abrir a matrícula, informe o valor.'
   const link = campoLink.value.trim()
   // Opcional: o site cobra pelo Asaas; o link só aparece se o Asaas falhar.
@@ -180,6 +231,8 @@ function validar() {
   if (subtitulo === undefined) e.subtitulo = 'Use de 2 a 160 caracteres.'
   const carga = lerInteiro(campoCarga.value, 1, 1000)
   if (carga === undefined) e.carga = 'Número de horas (ex.: 30).'
+  const vagas = lerInteiro(campoVagas.value, 1, 10000)
+  if (vagas === undefined) e.vagas = 'Número de vagas (ex.: 20) ou vazio para sem limite.'
   const encontros = lerInteiro(campoEncontros.value, 1, 200)
   if (encontros === undefined) e.encontros = 'Número de encontros (ex.: 10).'
   const inicio = lerData(campoInicio.value)
@@ -231,6 +284,7 @@ function validar() {
       subtitulo: subtitulo ?? null,
       carga_horas: carga ?? null,
       encontros: encontros ?? null,
+      vagas: vagas ?? null,
       inicio: inicio ?? null,
       agenda: agenda ?? null,
       horario: horario ?? null,
@@ -244,6 +298,22 @@ function validar() {
     }
   }
 }
+
+/** Quantas vagas já foram ocupadas (pagamento confirmado) nesta turma. */
+async function carregarOcupadas(id: string) {
+  const { data } = await supabase.rpc('academy_cursos_vagas')
+  const linha = (data as { id: string, ocupadas: number }[] | null)?.find(v => v.id === id)
+  if (props.curso?.id === id) ocupadas.value = linha?.ocupadas ?? 0
+}
+
+/** Texto de apoio do campo de vagas. */
+const resumoVagas = computed(() => {
+  const total = lerInteiro(campoVagas.value, 1, 10000)
+  if (ocupadas.value === null) return total ? 'Cada pagamento confirmado ocupa uma vaga.' : 'Vazio: sem limite (o site não mostra vagas).'
+  if (!total) return `${ocupadas.value} com pagamento confirmado. Vazio: sem limite.`
+  const restam = Math.max(total - ocupadas.value, 0)
+  return restam ? `${ocupadas.value} ocupadas · restam ${restam}.` : `Turma lotada (${ocupadas.value} ocupadas): a matrícula fecha no site.`
+})
 
 /** Máximo de parcelas digitado (0 = vazio ou inválido). */
 const maximoAtual = computed(() => lerInteiro(campoParcelasMax.value, 1, MAX_PARCELAS_CARTAO) ?? 0)
@@ -346,7 +416,25 @@ async function salvar() {
         <section class="space-y-3.5">
           <PainelSecaoTitulo icone="fa-book-open" titulo="Curso" texto="Nome e frase que aparecem no site." />
           <AppInput v-model="campoNome" label="Nome do curso" :erro="erros.nome" />
-          <AppInput v-model="campoSubtitulo" label="Frase abaixo do nome (opcional)" placeholder="Aplicativos profissionais com Inteligência Artificial" :erro="erros.subtitulo" />
+          <div class="relative">
+            <AppInput v-model="campoSubtitulo" label="Frase abaixo do nome (opcional)" placeholder="Aplicativos profissionais com Inteligência Artificial" :erro="erros.subtitulo" />
+            <!-- Gera a frase com IA a partir do nome (fica na linha do rótulo, à direita). -->
+            <button
+              type="button"
+              class="absolute right-0 top-0 inline-flex h-5 items-center gap-1.5 rounded-md px-1.5 text-xs text-violet-700 transition-colors hover:bg-violet-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-violet-300"
+              :disabled="gerandoFrase || !podeGerarFrase"
+              :title="podeGerarFrase ? 'Gerar uma frase com IA a partir do nome do curso' : 'Escreva o nome do curso primeiro'"
+              :aria-busy="gerandoFrase || undefined"
+              @click="gerarFrase"
+            >
+              <i class="fa-solid text-[11px]" :class="gerandoFrase ? 'fa-spinner fa-spin' : 'fa-wand-magic-sparkles'" aria-hidden="true" />
+              {{ gerandoFrase ? 'Gerando…' : 'Gerar com IA' }}
+            </button>
+          </div>
+          <p v-if="erroFrase" role="alert" class="-mt-2 text-xs text-red-600 dark:text-red-300">
+            {{ erroFrase }}
+            <NuxtLink v-if="fraseSemClaude" to="/painel/configuracoes" class="ml-1 underline underline-offset-2">Abrir Configurações</NuxtLink>
+          </p>
         </section>
 
         <section class="space-y-3.5 border-t border-border pt-6 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
@@ -498,6 +586,12 @@ async function salvar() {
       >
         <section class="space-y-3.5">
           <PainelSecaoTitulo icone="fa-calendar-days" titulo="Turma" texto="Opcional: o site mostra só o que estiver preenchido." />
+          <div class="grid gap-3.5 lg:grid-cols-4">
+            <div>
+              <AppInput v-model="campoVagas" label="Vagas da turma" inputmode="numeric" placeholder="Sem limite" :erro="erros.vagas" />
+              <p v-if="!erros.vagas" class="mt-1.5 text-xs text-muted-foreground" aria-live="polite">{{ resumoVagas }}</p>
+            </div>
+          </div>
           <div class="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
             <AppInput v-model="campoCarga" label="Horas" inputmode="numeric" placeholder="30" :erro="erros.carga" />
             <AppInput v-model="campoEncontros" label="Encontros" inputmode="numeric" placeholder="10" :erro="erros.encontros" />

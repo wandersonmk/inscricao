@@ -18,14 +18,16 @@ const linkMatricula = computed(() => (abertos.value.length === 1 ? `/matricula?c
         <AppLogo class="block h-full" />
       </NuxtLink>
 
+      <!-- Os atalhos descem devagar até a seção (plugins/rolagem-suave). -->
       <nav v-if="noInicio" class="flex items-center gap-1 text-sm text-slate-600" aria-label="Atalhos">
-        <a href="#como-funciona" class="hidden rounded-md px-3 py-2 transition-colors hover:text-slate-900 md:block">Como funciona</a>
-        <a href="#local" class="hidden rounded-md px-3 py-2 transition-colors hover:text-slate-900 md:block">Local das aulas</a>
-        <a href="#duvidas" class="hidden rounded-md px-3 py-2 transition-colors hover:text-slate-900 md:block">Dúvidas</a>
+        <a href="#" class="atalho hidden md:block">Início</a>
+        <a href="#como-funciona" class="atalho hidden md:block">Como funciona</a>
+        <a href="#local" class="atalho hidden md:block">Local das aulas</a>
+        <a href="#duvidas" class="atalho hidden md:block">Dúvidas</a>
         <NuxtLink
           v-if="abertos.length"
           :to="linkMatricula"
-          class="ml-2 inline-flex h-9 items-center gap-1.5 rounded-full bg-slate-900 px-4 text-sm text-white transition-colors hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2"
+          class="ml-2 inline-flex h-9 items-center gap-1.5 rounded-full bg-slate-900 px-4 text-sm text-white transition-[background-color,transform] duration-200 ease-out hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 motion-safe:active:scale-[0.97]"
         >
           Matricular-se
           <i class="fa-solid fa-chevron-right text-[10px]" aria-hidden="true" />
@@ -35,11 +37,17 @@ const linkMatricula = computed(() => (abertos.value.length === 1 ? `/matricula?c
       <NuxtLink
         v-else
         to="/"
-        class="inline-flex items-center gap-2 rounded-md px-2 py-2 text-sm text-slate-600 transition-colors hover:text-slate-900"
+        class="group inline-flex items-center gap-2 rounded-md px-2 py-2 text-sm text-slate-600 transition-colors hover:text-slate-900"
       >
-        <i class="fa-solid fa-arrow-left text-xs" aria-hidden="true" />
+        <i class="fa-solid fa-arrow-left text-xs transition-transform group-hover:-translate-x-0.5" aria-hidden="true" />
         <span>Voltar<span class="hidden sm:inline"> ao início</span></span>
       </NuxtLink>
     </div>
   </header>
 </template>
+
+<style scoped>
+.atalho {
+  @apply rounded-md px-3 py-2 transition-[color,background-color] duration-200 hover:bg-slate-900/[0.04] hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500;
+}
+</style>

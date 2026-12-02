@@ -3,6 +3,9 @@
 // tela, Enter avança, barra de progresso e revisão antes de enviar.
 // Matrícula: curso → nome → WhatsApp → CPF → endereço → revisão.
 // Pré-matrícula: curso (ou "Outro curso") → nome → WhatsApp → revisão.
+// Compacto (padrão de checkout) e fácil para qualquer pessoa, inclusive idosos:
+// campos de 16px, contraste alto, "Passo 2 de 6 — Seu nome" por extenso,
+// botão Voltar com texto e erros em palavras simples, com ícone, sob o campo.
 import { APP } from '~/constants/app'
 
 type Etapa = 'curso' | 'nome' | 'whatsapp' | 'cpf' | 'endereco' | 'revisao'
@@ -198,10 +201,12 @@ const titulo = computed(() => {
 })
 const ajuda = computed(() => {
   switch (etapa.value) {
-    case 'curso': return matricula ? 'O valor aparece aqui, antes de você seguir.' : 'Escolha um curso ou conte qual você procura.'
+    case 'curso':
+      if (!matricula) return 'Escolha um curso ou conte qual você procura.'
+      return props.cursos.length === 1 ? 'Se estiver certo, toque em "Continuar".' : 'Toque no curso que você quer fazer.'
     case 'nome': return 'Do jeito que está no seu documento.'
     case 'whatsapp': return 'É por ele que a equipe fala com você. Não esqueça o DDD.'
-    case 'cpf': return 'Usamos para registrar a sua matrícula.'
+    case 'cpf': return 'São 11 números. Usamos para registrar a sua matrícula.'
     case 'endereco': return 'Digite o CEP que a gente completa o resto.'
     default: return 'Se algo estiver errado, toque em "Alterar".'
   }
@@ -209,78 +214,103 @@ const ajuda = computed(() => {
 const ICONES: Record<Etapa, string> = {
   curso: 'fa-graduation-cap', nome: 'fa-user', whatsapp: 'fa-whatsapp', cpf: 'fa-id-card', endereco: 'fa-location-dot', revisao: 'fa-clipboard-check'
 }
+/** Nome do passo, como aparece em "Passo 2 de 6 — Seu nome". */
 const NOMES: Record<Etapa, string> = {
-  curso: 'Curso', nome: 'Nome', whatsapp: 'WhatsApp', cpf: 'CPF', endereco: 'Endereço', revisao: 'Revisão'
+  curso: 'O curso', nome: 'Seu nome', whatsapp: 'Seu WhatsApp', cpf: 'Seu CPF', endereco: 'Seu endereço', revisao: 'Conferir e enviar'
 }
 const botao = computed(() => {
-  if (etapa.value !== 'revisao') return voltarParaRevisao.value ? 'Salvar e voltar para a revisão' : 'Continuar'
+  if (etapa.value !== 'revisao') return voltarParaRevisao.value ? 'Salvar e conferir' : 'Continuar'
   if (erroGeral.value) return 'Tentar novamente'
-  return matricula ? 'Salvar matrícula e ir para pagamento' : 'Enviar pré-matrícula'
+  return matricula ? 'Ir para o pagamento' : 'Enviar pré-matrícula'
 })
+
+/**
+ * Erro em palavras mais simples, com exemplo. O texto original vem da
+ * validação (a mesma do servidor); o que não estiver aqui aparece como veio.
+ */
+const AVISOS: Record<string, string> = {
+  'Escolha um curso.': 'Toque no curso que você quer fazer.',
+  'Informe nome e sobrenome.': 'Escreva o nome e o sobrenome. Exemplo: Maria da Silva.',
+  'Informe o WhatsApp com DDD.': 'Confira o número. Escreva o DDD e o número, como (11) 98765-4321.',
+  'Informe o CPF.': 'Escreva o seu CPF. São 11 números.',
+  'CPF inválido. Confira os números.': 'Esse CPF não está certo. Confira os 11 números.',
+  'Informe o CEP.': 'Escreva o seu CEP. São 8 números.',
+  'O CEP tem 8 números.': 'O CEP tem 8 números. Confira, por favor.'
+}
+function aviso(campo: CampoInscricao): string | undefined {
+  const texto = erros.value[campo]
+  return texto ? (AVISOS[texto] ?? texto) : undefined
+}
 </script>
 
 <template>
-  <div ref="caixa" class="scroll-mt-24">
+  <div ref="caixa" class="scroll-mt-20 sm:scroll-mt-24">
     <div class="cartao-site relative overflow-hidden" :class="{ tremer }">
-      <div class="border-b border-slate-900/[0.06] px-5 py-4 sm:px-8">
-        <div class="flex items-center justify-between gap-3">
-          <p class="text-xs text-slate-500">
-            Etapa <span class="tabular-nums text-slate-900">{{ indice + 1 }}</span> de <span class="tabular-nums">{{ ETAPAS.length }}</span>
-            <span class="text-slate-300" aria-hidden="true"> · </span>
-            <span class="text-slate-700">{{ NOMES[etapa] }}</span>
+      <!-- Onde a pessoa está: "Passo 2 de 6 — Seu nome" e a barra -->
+      <div class="border-b border-slate-900/[0.07] px-5 py-3.5 sm:px-6">
+        <div class="flex items-center gap-2.5">
+          <span
+            :key="etapa"
+            class="icone-etapa flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-600/15"
+            aria-hidden="true"
+          >
+            <i :class="[etapa === 'whatsapp' ? 'fa-brands' : 'fa-solid', ICONES[etapa]]" class="text-[13px]" />
+          </span>
+          <p class="min-w-0 text-sm text-slate-600">
+            Passo <span class="tabular-nums">{{ indice + 1 }}</span> de <span class="tabular-nums">{{ ETAPAS.length }}</span>
+            <span aria-hidden="true"> — </span>
+            <span class="font-medium text-slate-950">{{ NOMES[etapa] }}</span>
           </p>
-          <AppSelo icone="fa-solid fa-lock" cor-icone="text-emerald-600">Dados protegidos</AppSelo>
         </div>
-        <!-- Progresso em segmentos, um por etapa -->
-        <div class="mt-3 flex gap-1.5" aria-hidden="true">
-          <span v-for="(e, i) in ETAPAS" :key="e" class="h-1 flex-1 overflow-hidden rounded-full bg-slate-100">
+        <div class="mt-2.5 flex gap-1" aria-hidden="true">
+          <span v-for="(e, i) in ETAPAS" :key="e" class="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200">
             <span class="block h-full origin-left rounded-full bg-violet-600 transition-transform duration-500 ease-out" :class="i <= indice ? 'scale-x-100' : 'scale-x-0'" />
           </span>
         </div>
       </div>
-      <p class="sr-only" aria-live="polite">Etapa {{ indice + 1 }} de {{ ETAPAS.length }}: {{ titulo }}</p>
+      <p class="sr-only" aria-live="polite">Passo {{ indice + 1 }} de {{ ETAPAS.length }}: {{ titulo }}</p>
 
-      <div class="p-5 sm:p-8">
+      <div class="p-5 sm:p-6">
         <form novalidate @submit.prevent="avancar">
           <Transition :name="direcao" mode="out-in" @after-enter="focarCampo">
             <div :key="etapa">
-              <!-- Cabeçalho da etapa -->
-              <span class="icone-etapa flex h-11 w-11 items-center justify-center rounded-xl bg-violet-50 text-violet-600 ring-1 ring-inset ring-violet-600/10">
-                <i :class="[etapa === 'whatsapp' ? 'fa-brands' : 'fa-solid', ICONES[etapa]]" aria-hidden="true" />
-              </span>
-              <h2 class="mt-5 text-2xl font-medium leading-tight tracking-[-0.02em] text-slate-950 sm:text-[28px]">{{ titulo }}</h2>
-              <p class="mt-2 text-sm text-slate-500 sm:text-[15px]">{{ ajuda }}</p>
+              <!-- Pergunta da etapa -->
+              <h2 class="text-xl font-medium leading-snug tracking-[-0.015em] text-slate-950 sm:text-[22px]">{{ titulo }}</h2>
+              <p class="mt-1 text-[15px] leading-snug text-slate-600">{{ ajuda }}</p>
 
-              <div class="mt-6">
+              <div class="mt-4">
                 <!-- 1. Curso -->
                 <template v-if="etapa === 'curso'">
-                  <div role="radiogroup" :aria-label="matricula ? 'Curso' : 'Curso de interesse'" class="space-y-3">
+                  <div role="radiogroup" :aria-label="matricula ? 'Curso' : 'Curso de interesse'" class="space-y-2.5">
                     <button
                       v-for="curso in props.cursos"
                       :key="curso.id"
                       type="button"
                       role="radio"
                       :aria-checked="form.cursoId === curso.id"
-                      class="opcao group flex w-full items-center gap-4 rounded-xl border bg-white p-4 text-left transition-[border-color,box-shadow,background-color] duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/20"
+                      class="opcao flex min-h-[56px] w-full items-center gap-3 rounded-xl border bg-white px-4 py-3 text-left transition-[border-color,box-shadow,background-color] duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/20"
                       :class="form.cursoId === curso.id
-                        ? 'border-violet-600 bg-violet-50/40 shadow-[0_0_0_1px_theme(colors.violet.600)]'
-                        : 'border-slate-200 shadow-[0_1px_2px_rgb(15_23_42/0.04)] hover:border-slate-300'"
+                        ? 'border-violet-600 bg-violet-50/50 shadow-[0_0_0_1px_theme(colors.violet.600)]'
+                        : 'border-slate-300 shadow-[0_1px_2px_rgb(15_23_42/0.04)] hover:border-slate-400'"
                       @click="escolher(curso.id)"
                     >
                       <span
                         class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors"
-                        :class="form.cursoId === curso.id ? 'marcado border-violet-600 bg-violet-600 text-white' : 'border-slate-300 bg-white'"
+                        :class="form.cursoId === curso.id ? 'marcado border-violet-600 bg-violet-600' : 'border-slate-400 bg-white'"
+                        aria-hidden="true"
                       >
-                        <span v-if="form.cursoId === curso.id" class="h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
+                        <i v-if="form.cursoId === curso.id" class="fa-solid fa-check text-[9px] text-white" />
                       </span>
                       <span class="min-w-0 flex-1">
-                        <span class="block font-medium leading-snug text-slate-900">{{ curso.nome }}</span>
-                        <span v-if="linhaDoCurso(curso)" class="mt-0.5 block text-xs text-slate-500">{{ linhaDoCurso(curso) }}</span>
+                        <span class="block break-words text-[15px] font-medium leading-snug text-slate-950">{{ curso.nome }}</span>
+                        <span v-if="linhaDoCurso(curso)" class="mt-0.5 block text-sm leading-snug text-slate-600">{{ linhaDoCurso(curso) }}</span>
+                        <span v-if="matricula && textoParcelas(curso)" class="block text-sm leading-snug text-violet-700">ou até {{ textoParcelas(curso) }}</span>
+                        <span v-if="matricula && situacaoVagas(curso)?.tipo === 'poucas'" class="mt-1 flex items-center gap-1.5 text-xs text-amber-700">
+                          <i class="fa-solid fa-fire text-[10px] text-amber-500" aria-hidden="true" />
+                          {{ situacaoVagas(curso)!.texto }}
+                        </span>
                       </span>
-                      <span v-if="matricula" class="shrink-0 text-right">
-                        <span class="block text-lg font-medium tracking-tight text-slate-950 tabular-nums">{{ formatarMoeda(curso.valor) }}</span>
-                        <span v-if="textoParcelas(curso)" class="block text-xs text-violet-700">até {{ textoParcelas(curso) }}</span>
-                      </span>
+                      <span v-if="matricula" class="shrink-0 text-base font-medium tracking-tight text-slate-950 tabular-nums">{{ formatarMoeda(curso.valor) }}</span>
                     </button>
 
                     <button
@@ -288,45 +318,48 @@ const botao = computed(() => {
                       type="button"
                       role="radio"
                       :aria-checked="outroCurso"
-                      class="opcao flex w-full items-center gap-4 rounded-xl border border-dashed bg-white p-4 text-left transition-[border-color,box-shadow,background-color] duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/20"
-                      :class="outroCurso ? 'border-violet-600 bg-violet-50/40 shadow-[0_0_0_1px_theme(colors.violet.600)]' : 'border-slate-300 hover:border-slate-400'"
+                      class="opcao flex min-h-[56px] w-full items-center gap-3 rounded-xl border border-dashed bg-white px-4 py-3 text-left transition-[border-color,box-shadow,background-color] duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/20"
+                      :class="outroCurso ? 'border-violet-600 bg-violet-50/50 shadow-[0_0_0_1px_theme(colors.violet.600)]' : 'border-slate-400 hover:border-slate-500'"
                       @click="escolher(OUTRO_CURSO)"
                     >
                       <span
                         class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors"
-                        :class="outroCurso ? 'marcado border-violet-600 bg-violet-600 text-white' : 'border-slate-300 bg-white'"
+                        :class="outroCurso ? 'marcado border-violet-600 bg-violet-600' : 'border-slate-400 bg-white'"
+                        aria-hidden="true"
                       >
-                        <span v-if="outroCurso" class="h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
+                        <i v-if="outroCurso" class="fa-solid fa-check text-[9px] text-white" />
                       </span>
                       <span class="flex-1">
-                        <span class="block font-medium text-slate-900">Outro curso</span>
-                        <span class="mt-0.5 block text-xs text-slate-500">Conte o que você quer aprender</span>
+                        <span class="block text-[15px] font-medium leading-snug text-slate-950">Outro curso</span>
+                        <span class="mt-0.5 block text-sm leading-snug text-slate-600">Conte o que você quer aprender</span>
                       </span>
-                      <i class="fa-regular fa-lightbulb text-slate-400" aria-hidden="true" />
+                      <i class="fa-regular fa-lightbulb text-slate-500" aria-hidden="true" />
                     </button>
                   </div>
 
                   <Transition name="abrir">
-                    <AppInput
+                    <InscricaoCampo
                       v-if="outroCurso"
-                      site
                       v-model="form.cursoSugerido"
                       class="mt-4"
                       label="Qual curso você gostaria de fazer?"
                       name="curso_sugerido"
                       placeholder="Ex.: Marketing digital"
-                      tamanho="lg"
+                      tamanho="grande"
                       enterkeyhint="next"
+                      autocapitalize="sentences"
                       :maxlength="200"
-                      :erro="erros.cursoSugerido"
+                      :erro="aviso('cursoSugerido')"
                     />
                   </Transition>
-                  <p v-if="erros.cursoId" class="mt-3 text-sm text-red-600" role="alert">{{ erros.cursoId }}</p>
+                  <p v-if="erros.cursoId" class="mt-2.5 flex items-start gap-1.5 text-sm leading-snug text-red-700" role="alert">
+                    <i class="fa-solid fa-circle-exclamation mt-[3px] shrink-0 text-[13px]" aria-hidden="true" />
+                    <span>{{ aviso('cursoId') }}</span>
+                  </p>
                 </template>
 
                 <!-- 2. Nome -->
-                <AppInput
-                  site
+                <InscricaoCampo
                   v-else-if="etapa === 'nome'"
                   v-model="form.nome"
                   label="Nome completo"
@@ -334,33 +367,32 @@ const botao = computed(() => {
                   name="nome"
                   placeholder="Ex.: Maria da Silva"
                   autocomplete="name"
-                  tamanho="lg"
+                  autocapitalize="words"
+                  tamanho="grande"
                   enterkeyhint="next"
                   :maxlength="120"
-                  :erro="erros.nome"
+                  :erro="aviso('nome')"
                 />
 
                 <!-- 3. WhatsApp -->
-                <AppInput
-                  site
+                <InscricaoCampo
                   v-else-if="etapa === 'whatsapp'"
                   v-model="form.whatsapp"
                   label="WhatsApp com DDD"
                   ocultar-rotulo
                   name="whatsapp"
                   type="tel"
-                  inputmode="tel"
+                  inputmode="numeric"
                   placeholder="(11) 98765-4321"
                   autocomplete="tel-national"
-                  tamanho="lg"
+                  tamanho="grande"
                   enterkeyhint="next"
                   :formatar="formatarTelefone"
-                  :erro="erros.whatsapp"
+                  :erro="aviso('whatsapp')"
                 />
 
                 <!-- 4. CPF -->
-                <AppInput
-                  site
+                <InscricaoCampo
                   v-else-if="etapa === 'cpf'"
                   v-model="form.cpf"
                   label="CPF"
@@ -368,146 +400,168 @@ const botao = computed(() => {
                   name="cpf"
                   inputmode="numeric"
                   placeholder="000.000.000-00"
-                  tamanho="lg"
+                  tamanho="grande"
                   enterkeyhint="next"
                   :formatar="formatarCpf"
-                  :erro="erros.cpf"
+                  :erro="aviso('cpf')"
                 />
 
                 <!-- 5. Endereço -->
-                <div v-else-if="etapa === 'endereco'" class="space-y-4">
-                  <div class="relative">
-                    <AppInput
-                      site
+                <div v-else-if="etapa === 'endereco'" class="space-y-3">
+                  <div>
+                    <InscricaoCampo
                       v-model="form.cep"
                       label="CEP"
                       name="cep"
                       inputmode="numeric"
                       placeholder="00000-000"
                       autocomplete="postal-code"
-                      tamanho="lg"
+                      tamanho="grande"
                       enterkeyhint="next"
                       :formatar="formatarCep"
-                      :erro="erros.cep"
+                      :carregando="buscandoCep"
+                      :erro="aviso('cep')"
                     />
-                    <span v-if="buscandoCep" class="pointer-events-none absolute right-4 top-[46px] text-violet-600" aria-hidden="true">
-                      <i class="fa-solid fa-circle-notch fa-spin" />
-                    </span>
                     <a
                       href="https://buscacepinter.correios.com.br/app/endereco/index.php"
                       target="_blank"
                       rel="noopener"
-                      class="mt-1.5 inline-block text-xs text-violet-700 underline-offset-2 hover:underline"
-                    >Não sei meu CEP</a>
+                      class="inline-flex min-h-[44px] items-center gap-1.5 text-sm text-violet-700 underline underline-offset-4 hover:text-violet-800"
+                    >
+                      Não sei meu CEP
+                      <i class="fa-solid fa-arrow-up-right-from-square text-[11px]" aria-hidden="true" />
+                      <span class="sr-only">(abre o site dos Correios)</span>
+                    </a>
                   </div>
 
-                  <p v-if="buscandoCep" class="text-sm text-slate-500">Procurando seu endereço...</p>
-                  <p v-else-if="cepNaoAchado" class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-inset ring-amber-600/20">
-                    <i class="fa-solid fa-circle-info mr-1" aria-hidden="true" />
-                    Não achamos esse CEP. Preencha o endereço abaixo.
+                  <p v-if="buscandoCep" class="flex items-center gap-2 text-sm text-slate-700" role="status">
+                    <i class="fa-solid fa-circle-notch fa-spin text-violet-600" aria-hidden="true" />
+                    Procurando seu endereço...
+                  </p>
+                  <p v-else-if="cepNaoAchado" class="flex items-start gap-2 rounded-lg bg-amber-50 px-3.5 py-2.5 text-sm leading-snug text-amber-900 ring-1 ring-inset ring-amber-600/25" role="status">
+                    <i class="fa-solid fa-circle-info mt-[3px] shrink-0 text-[13px]" aria-hidden="true" />
+                    <span>Não achamos esse CEP. Preencha o endereço abaixo.</span>
                   </p>
 
                   <Transition name="abrir">
-                    <div v-if="cepAchado && !editarEndereco" class="achado flex items-start gap-3 rounded-xl bg-emerald-50/60 p-4 ring-1 ring-inset ring-emerald-600/20">
-                      <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-emerald-600 ring-1 ring-inset ring-emerald-600/20">
-                        <i class="fa-solid fa-location-dot text-sm" aria-hidden="true" />
+                    <div v-if="cepAchado && !editarEndereco" class="achado flex items-center gap-3 rounded-xl bg-emerald-50/70 px-3.5 py-3 ring-1 ring-inset ring-emerald-600/25">
+                      <span class="hidden h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-emerald-700 ring-1 ring-inset ring-emerald-600/25 sm:flex" aria-hidden="true">
+                        <i class="fa-solid fa-location-dot text-sm" />
                       </span>
-                      <div class="min-w-0 flex-1 text-sm">
-                        <AppSelo tom="sucesso" icone="fa-solid fa-check">Endereço encontrado</AppSelo>
-                        <p class="mt-2 font-medium text-slate-900">{{ form.rua }}</p>
-                        <p class="text-slate-500">{{ form.bairro }} · {{ form.cidade }}/{{ form.uf }}</p>
+                      <div class="min-w-0 flex-1">
+                        <p class="flex items-center gap-1.5 text-[13px] font-medium text-emerald-800">
+                          <i class="fa-solid fa-circle-check text-xs" aria-hidden="true" />
+                          Endereço encontrado
+                        </p>
+                        <p class="mt-0.5 break-words text-[15px] leading-snug text-slate-950">{{ form.rua }}</p>
+                        <p class="break-words text-sm text-slate-700">{{ form.bairro }} · {{ form.cidade }}/{{ form.uf }}</p>
                       </div>
-                      <button type="button" class="shrink-0 rounded-md px-2 py-1 text-xs text-violet-700 transition-colors hover:bg-violet-50" @click="editarEndereco = true">
+                      <button
+                        type="button"
+                        class="min-h-[44px] shrink-0 rounded-lg bg-white px-3 text-sm text-violet-700 ring-1 ring-inset ring-violet-600/25 transition-colors hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                        @click="editarEndereco = true"
+                      >
                         Corrigir
                       </button>
                     </div>
                   </Transition>
 
                   <Transition name="abrir">
-                    <div v-if="editarEndereco" class="grid gap-4 sm:grid-cols-6">
-                      <AppInput site v-model="form.rua" class="sm:col-span-6" label="Rua" name="rua" autocomplete="address-line1" :maxlength="200" :erro="erros.rua" />
-                      <AppInput site v-model="form.bairro" class="sm:col-span-6" label="Bairro" name="bairro" :maxlength="100" :erro="erros.bairro" />
-                      <AppInput site v-model="form.cidade" class="sm:col-span-4" label="Cidade" name="cidade" autocomplete="address-level2" :maxlength="100" :erro="erros.cidade" />
-                      <AppSelect site v-model="form.uf" class="sm:col-span-2" label="UF" name="uf" placeholder="UF" :opcoes="opcoesUf" :erro="erros.uf" />
+                    <div v-if="editarEndereco" class="grid gap-3 sm:grid-cols-6">
+                      <InscricaoCampo v-model="form.rua" class="sm:col-span-6" label="Rua" name="rua" autocomplete="address-line1" :maxlength="200" :erro="aviso('rua')" />
+                      <InscricaoCampo v-model="form.bairro" class="sm:col-span-6" label="Bairro" name="bairro" :maxlength="100" :erro="aviso('bairro')" />
+                      <InscricaoCampo v-model="form.cidade" class="sm:col-span-4" label="Cidade" name="cidade" autocomplete="address-level2" :maxlength="100" :erro="aviso('cidade')" />
+                      <InscricaoCampoSelecao v-model="form.uf" class="sm:col-span-2" label="Estado (UF)" name="uf" placeholder="UF" autocomplete="address-level1" :opcoes="opcoesUf" :erro="aviso('uf')" />
                     </div>
                   </Transition>
 
                   <Transition name="abrir">
-                    <div v-if="cepCompleto && !buscandoCep" class="grid grid-cols-5 gap-4">
-                      <AppInput site v-model="form.numero" class="col-span-2" label="Número" name="numero" inputmode="numeric" enterkeyhint="next" :maxlength="20" :erro="erros.numero" />
-                      <AppInput site v-model="form.complemento" class="col-span-3" label="Complemento (opcional)" name="complemento" placeholder="Apto, bloco..." enterkeyhint="next" :maxlength="100" :erro="erros.complemento" />
+                    <div v-if="cepCompleto && !buscandoCep" class="grid grid-cols-5 gap-3">
+                      <InscricaoCampo v-model="form.numero" class="col-span-2" label="Número" name="numero" inputmode="numeric" enterkeyhint="next" :maxlength="20" :erro="aviso('numero')" />
+                      <InscricaoCampo v-model="form.complemento" class="col-span-3" label="Complemento (opcional)" name="complemento" placeholder="Apto, bloco..." autocomplete="address-line2" enterkeyhint="next" :maxlength="100" :erro="aviso('complemento')" />
                     </div>
                   </Transition>
                 </div>
 
                 <!-- 6. Revisão -->
-                <div v-else class="space-y-4">
-                  <dl class="divide-y divide-slate-900/[0.06] overflow-hidden rounded-xl ring-1 ring-inset ring-slate-900/[0.08]">
-                    <div class="flex items-start gap-3 bg-slate-50/70 p-4">
+                <div v-else class="space-y-3">
+                  <dl class="divide-y divide-slate-900/[0.08] overflow-hidden rounded-xl ring-1 ring-inset ring-slate-900/10">
+                    <div class="flex items-center gap-3 bg-slate-50 px-4 py-3">
                       <div class="min-w-0 flex-1">
-                        <dt class="text-xs text-slate-500">{{ matricula ? 'Curso' : 'Curso de interesse' }}</dt>
-                        <dd class="mt-0.5 break-words font-medium text-slate-900">{{ outroCurso ? form.cursoSugerido : cursoEscolhido?.nome }}</dd>
-                        <dd v-if="matricula && cursoEscolhido" class="mt-1.5 text-xl font-medium tracking-tight text-slate-950 tabular-nums">{{ formatarMoeda(cursoEscolhido.valor) }}</dd>
+                        <dt class="text-[13px] text-slate-600">{{ matricula ? 'Curso' : 'Curso de interesse' }}</dt>
+                        <dd class="break-words text-[15px] font-medium leading-snug text-slate-950">{{ outroCurso ? form.cursoSugerido : cursoEscolhido?.nome }}</dd>
+                        <dd v-if="matricula && cursoEscolhido" class="mt-0.5 text-lg font-medium tracking-tight text-slate-950 tabular-nums">{{ formatarMoeda(cursoEscolhido.valor) }}</dd>
                       </div>
-                      <button v-if="props.cursos.length > 1 || !matricula" type="button" class="botao-alterar" @click="alterar('curso')">Alterar</button>
+                      <button v-if="props.cursos.length > 1 || !matricula" type="button" class="botao-alterar" @click="alterar('curso')">
+                        Alterar<span class="sr-only"> o curso</span>
+                      </button>
                     </div>
-                    <div class="flex items-start gap-3 p-4">
+                    <div class="flex items-center gap-3 px-4 py-3">
                       <div class="min-w-0 flex-1">
-                        <dt class="text-xs text-slate-500">Nome</dt>
-                        <dd class="mt-0.5 break-words text-slate-900">{{ form.nome }}</dd>
+                        <dt class="text-[13px] text-slate-600">Nome</dt>
+                        <dd class="break-words text-[15px] leading-snug text-slate-950">{{ form.nome }}</dd>
                       </div>
-                      <button type="button" class="botao-alterar" @click="alterar('nome')">Alterar</button>
+                      <button type="button" class="botao-alterar" @click="alterar('nome')">
+                        Alterar<span class="sr-only"> o nome</span>
+                      </button>
                     </div>
-                    <div class="flex items-start gap-3 p-4">
+                    <div class="flex items-center gap-3 px-4 py-3">
                       <div class="min-w-0 flex-1">
-                        <dt class="text-xs text-slate-500">WhatsApp</dt>
-                        <dd class="mt-0.5 text-slate-900">{{ form.whatsapp }}</dd>
+                        <dt class="text-[13px] text-slate-600">WhatsApp</dt>
+                        <dd class="text-[15px] text-slate-950 tabular-nums">{{ form.whatsapp }}</dd>
                       </div>
-                      <button type="button" class="botao-alterar" @click="alterar('whatsapp')">Alterar</button>
+                      <button type="button" class="botao-alterar" @click="alterar('whatsapp')">
+                        Alterar<span class="sr-only"> o WhatsApp</span>
+                      </button>
                     </div>
                     <template v-if="matricula">
-                      <div class="flex items-start gap-3 p-4">
+                      <div class="flex items-center gap-3 px-4 py-3">
                         <div class="min-w-0 flex-1">
-                          <dt class="text-xs text-slate-500">CPF</dt>
-                          <dd class="mt-0.5 text-slate-900">{{ form.cpf }}</dd>
+                          <dt class="text-[13px] text-slate-600">CPF</dt>
+                          <dd class="text-[15px] text-slate-950 tabular-nums">{{ form.cpf }}</dd>
                         </div>
-                        <button type="button" class="botao-alterar" @click="alterar('cpf')">Alterar</button>
+                        <button type="button" class="botao-alterar" @click="alterar('cpf')">
+                          Alterar<span class="sr-only"> o CPF</span>
+                        </button>
                       </div>
-                      <div class="flex items-start gap-3 p-4">
+                      <div class="flex items-center gap-3 px-4 py-3">
                         <div class="min-w-0 flex-1">
-                          <dt class="text-xs text-slate-500">Endereço</dt>
-                          <dd class="mt-0.5 break-words text-slate-900">{{ linhaEndereco }}</dd>
-                          <dd class="break-words text-sm text-slate-500">{{ linhaCidade }} · <span class="whitespace-nowrap">CEP {{ form.cep }}</span></dd>
+                          <dt class="text-[13px] text-slate-600">Endereço</dt>
+                          <dd class="break-words text-[15px] leading-snug text-slate-950">{{ linhaEndereco }}</dd>
+                          <dd class="break-words text-sm text-slate-700">{{ linhaCidade }} · <span class="whitespace-nowrap">CEP {{ form.cep }}</span></dd>
                         </div>
-                        <button type="button" class="botao-alterar" @click="alterar('endereco')">Alterar</button>
+                        <button type="button" class="botao-alterar" @click="alterar('endereco')">
+                          Alterar<span class="sr-only"> o endereço</span>
+                        </button>
                       </div>
                     </template>
                   </dl>
 
-                  <p class="flex gap-2 text-xs leading-relaxed text-slate-500">
-                    <i class="fa-solid fa-shield-halved mt-0.5 text-emerald-600" aria-hidden="true" />
+                  <p class="flex gap-2 text-[13px] leading-relaxed text-slate-600">
+                    <i class="fa-solid fa-shield-halved mt-[3px] text-emerald-600" aria-hidden="true" />
                     <span>Ao enviar, você concorda que a {{ APP.nome }} use estes dados para acompanhar sua solicitação e entrar em contato com você.</span>
                   </p>
 
-                  <p v-if="erroGeral" role="alert" class="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 ring-1 ring-inset ring-red-600/20">
-                    {{ erroGeral }}
+                  <p v-if="erroGeral" role="alert" class="flex items-start gap-2 rounded-lg bg-red-50 px-3.5 py-2.5 text-sm leading-snug text-red-800 ring-1 ring-inset ring-red-600/25">
+                    <i class="fa-solid fa-circle-exclamation mt-[3px] shrink-0 text-[13px]" aria-hidden="true" />
+                    <span>{{ erroGeral }}</span>
                   </p>
                 </div>
               </div>
             </div>
           </Transition>
 
-          <!-- Botões -->
-          <div class="mt-8 flex items-center gap-3">
+          <!-- Botões: Voltar (com texto) e o principal -->
+          <div class="mt-5 flex items-stretch gap-2.5">
             <button
               v-if="indice > 0"
               type="button"
-              class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white text-slate-500 shadow-[0_1px_2px_rgb(15_23_42/0.05)] ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-slate-50 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-              aria-label="Voltar para a etapa anterior"
+              class="inline-flex min-h-[3rem] shrink-0 items-center justify-center gap-2 rounded-xl bg-white px-4 text-[15px] text-slate-800 shadow-[0_1px_2px_rgb(15_23_42/0.05)] ring-1 ring-inset ring-slate-900/20 transition-colors hover:bg-slate-50 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
               :disabled="enviando"
               @click="voltar"
             >
-              <i class="fa-solid fa-arrow-left" aria-hidden="true" />
+              <i class="fa-solid fa-arrow-left text-xs" aria-hidden="true" />
+              Voltar
             </button>
             <button
               type="submit"
@@ -516,11 +570,18 @@ const botao = computed(() => {
             >
               <span v-if="enviando" class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden="true" />
               <span>{{ enviando ? 'Enviando...' : botao }}</span>
-              <i v-if="!enviando && etapa !== 'revisao'" class="fa-solid fa-arrow-right text-sm transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+              <i v-if="!enviando && (etapa !== 'revisao' || (matricula && !erroGeral))" class="fa-solid fa-arrow-right text-sm transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </button>
           </div>
-          <p class="mt-3 hidden text-center text-xs text-slate-400 sm:block">
-            ou aperte <kbd class="rounded-md bg-white px-1.5 py-0.5 font-marca text-[11px] text-slate-600 shadow-[0_1px_0_rgb(15_23_42/0.08)] ring-1 ring-inset ring-slate-900/10">Enter ↵</kbd>
+          <p class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[13px] text-slate-600">
+            <span class="inline-flex items-center gap-1.5">
+              <i class="fa-solid fa-lock text-[11px] text-emerald-600" aria-hidden="true" />
+              Seus dados estão protegidos
+            </span>
+            <!-- Só em computador (mouse e teclado); no celular não faz sentido. -->
+            <span class="so-teclado items-center gap-1.5 text-slate-500" aria-hidden="true">
+              · ou aperte <kbd class="rounded bg-white px-1.5 py-0.5 font-marca text-[11px] text-slate-700 shadow-[0_1px_0_rgb(15_23_42/0.08)] ring-1 ring-inset ring-slate-900/15">Enter ↵</kbd>
+            </span>
           </p>
         </form>
       </div>
@@ -558,9 +619,8 @@ const botao = computed(() => {
   transform: translateY(-6px);
 }
 
-/* Ícone da etapa entra com um pulinho; o check do curso "estala". */
-.frente-enter-active .icone-etapa,
-.tras-enter-active .icone-etapa {
+/* Ícone do passo entra com um pulinho a cada troca; o check do curso "estala". */
+.icone-etapa {
   animation: pulinho 0.45s ease-out;
 }
 .marcado {
@@ -575,13 +635,26 @@ const botao = computed(() => {
   animation: tremer 0.42s ease-in-out;
 }
 
-/* "Alterar" da revisão: botão discreto que ganha fundo no hover. */
+/* "ou aperte Enter": só com mouse e teclado. */
+.so-teclado {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .so-teclado {
+    display: inline-flex;
+  }
+}
+
+/* "Alterar" da revisão: alvo de 44px com contorno leve, sem aumentar a linha. */
 .botao-alterar {
+  display: inline-flex;
   flex-shrink: 0;
-  border-radius: 0.375rem;
-  padding: 0.25rem 0.5rem;
-  margin: -0.25rem -0.5rem 0 0;
-  font-size: 0.75rem;
+  align-items: center;
+  min-height: 2.75rem;
+  margin: -0.375rem -0.25rem -0.375rem 0;
+  border-radius: 0.5rem;
+  padding: 0 0.75rem;
+  font-size: 0.875rem;
   color: theme('colors.violet.700');
   transition: background-color 0.15s ease;
 }

@@ -59,6 +59,17 @@
   body {
     @apply bg-background text-foreground antialiased;
   }
+
+  /* Toque no celular sem o quadrado azul do navegador (o botão já reage). */
+  a,
+  button {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Seção que recebe o foco pela rolagem suave (plugins/rolagem-suave): sem contorno. */
+  [tabindex='-1']:focus {
+    outline: none;
+  }
 }
 
 @layer components {
@@ -66,7 +77,7 @@
      uma linha de luz por dentro e sombra em camadas. No hover, um brilho
      passa uma vez. Arredondado em pílula; nos cartões, troque com rounded-xl. */
   .botao-site {
-    @apply relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full bg-violet-600 px-6 text-[15px] text-white transition-[background-color,transform] duration-200 hover:bg-violet-700 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80;
+    @apply relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full bg-violet-600 px-6 text-[15px] text-white transition-[background-color,transform] duration-200 ease-out hover:bg-violet-700 motion-safe:active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80;
     box-shadow:
       inset 0 1px 0 rgb(255 255 255 / 0.18),
       0 1px 2px rgb(76 29 149 / 0.3),

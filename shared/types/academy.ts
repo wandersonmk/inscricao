@@ -30,6 +30,10 @@ export interface CursoPublico {
   parcelas: number | null
   /** Máximo de parcelas no cartão; acima de `parcelas`, o aluno paga a taxa. Vazio = igual a `parcelas`. */
   parcelasMax: number | null
+  /** Vagas da turma (vazio = sem limite; o site não mostra). */
+  vagas: number | null
+  /** Quantas vagas restam: cada pagamento confirmado ocupa uma. Vazio = sem limite. */
+  vagasRestantes: number | null
 }
 
 /** O que a pessoa preenche. `cursoId` é o id do curso, "outro" ou vazio. */
@@ -111,6 +115,36 @@ export interface OpcaoCartao {
   token: string
 }
 
+/** Cartão digitado no nosso site (checkout transparente). Vai direto ao Asaas; nunca é guardado. */
+export interface CartaoDigitado {
+  numero: string
+  /** Nome como está impresso no cartão. */
+  nome: string
+  /** "MM/AA". */
+  validade: string
+  cvv: string
+  /** E-mail do titular (o Asaas exige). */
+  email: string
+  /** Só quando o cartão é de outra pessoa (senão, vale o CPF da matrícula). */
+  cpfTitular: string
+}
+
+export type CampoCartao = keyof CartaoDigitado
+export type ErrosCartao = Partial<Record<CampoCartao, string>>
+
+/** Corpo do POST /api/pagamentos/[id]/cartao-direto. */
+export interface PedidoCartaoDireto {
+  token: string
+  parcelas: number
+  cartao: CartaoDigitado
+}
+
+/** Resposta do POST /api/pagamentos/[id]/cartao-direto. */
+export type RespostaCartaoDireto =
+  | { pago: SituacaoPagamento }
+  /** Aprovado pelo banco e em análise de risco no Asaas: a tela segue conferindo. */
+  | { analise: true }
+
 /** Como a matrícula foi paga. */
 export type MeioPagamento = 'pix' | 'cartao' | 'dinheiro' | 'outro'
 
@@ -145,6 +179,8 @@ export interface Curso {
   parcelas: number | null
   /** Máximo de parcelas no cartão; acima de `parcelas`, o aluno paga a taxa do Asaas. */
   parcelas_max: number | null
+  /** Vagas da turma (vazio = sem limite). Ocupadas = inscrições com pagamento confirmado. */
+  vagas: number | null
   chave_pix: string | null
   pix_titular: string | null
   /** DDD + número, só dígitos. */

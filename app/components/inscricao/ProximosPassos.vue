@@ -1,38 +1,33 @@
 <script setup lang="ts">
-// "O que acontece depois", ao lado (computador) ou abaixo (celular) do formulário.
+// "O que acontece depois", ao lado (computador) ou abaixo (celular) do
+// formulário. Enxuto: um passo por linha, letra de leitura fácil.
 const props = withDefaults(defineProps<{ tipo?: TipoInscricao }>(), { tipo: 'matricula' })
 
 const passos = computed(() => props.tipo === 'matricula'
   ? [
-      { titulo: 'Seus dados', texto: 'Agora: nome, WhatsApp, CPF e endereço.' },
-      { titulo: 'Pagamento', texto: 'Pix ou cartão de crédito, na página segura do Asaas.' },
-      { titulo: 'Matrícula confirmada', texto: 'Na hora em que o pagamento cai.' }
+      { titulo: 'Seus dados', texto: 'agora: nome, WhatsApp, CPF e endereço.' },
+      { titulo: 'Pagamento', texto: 'Pix ou cartão, aqui mesmo no site.' },
+      { titulo: 'Matrícula confirmada', texto: 'assim que o pagamento chegar.' }
     ]
   : [
-      { titulo: 'Seu interesse', texto: 'Agora: o curso, seu nome e WhatsApp.' },
-      { titulo: 'Contato da equipe', texto: 'A equipe fala com você pelo WhatsApp e tira suas dúvidas.' }
+      { titulo: 'Seu interesse', texto: 'agora: o curso, seu nome e WhatsApp.' },
+      { titulo: 'Contato da equipe', texto: 'a equipe fala com você pelo WhatsApp e tira suas dúvidas.' }
     ])
 </script>
 
 <template>
   <div>
-    <p class="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">O que acontece depois</p>
-    <ol class="mt-4">
-      <li v-for="(passo, i) in passos" :key="passo.titulo" class="relative flex gap-4 pb-6 last:pb-0">
+    <p class="text-sm font-medium text-slate-900">O que acontece depois</p>
+    <ol class="mt-2.5 space-y-2">
+      <li v-for="(passo, i) in passos" :key="passo.titulo" class="flex items-start gap-2.5">
         <span
-          v-if="i < passos.length - 1"
-          class="absolute left-[11px] top-7 h-[calc(100%-1.75rem)] w-px"
-          :class="i === 0 ? 'bg-gradient-to-b from-violet-300 to-slate-200' : 'bg-slate-200'"
+          class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] tabular-nums"
+          :class="i === 0 ? 'bg-violet-600 text-white' : 'bg-white text-slate-700 ring-1 ring-inset ring-slate-400'"
           aria-hidden="true"
-        />
-        <span
-          class="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] tabular-nums"
-          :class="i === 0 ? 'bg-violet-600 text-white ring-4 ring-violet-100' : 'bg-white text-slate-500 ring-1 ring-inset ring-slate-300'"
         >{{ i + 1 }}</span>
-        <div class="-mt-0.5">
-          <p class="text-sm font-medium" :class="i === 0 ? 'text-slate-900' : 'text-slate-700'">{{ passo.titulo }}</p>
-          <p class="mt-0.5 text-sm text-slate-500">{{ passo.texto }}</p>
-        </div>
+        <p class="text-sm leading-snug text-slate-700">
+          <span class="font-medium text-slate-950">{{ passo.titulo }}:</span> {{ passo.texto }}
+        </p>
       </li>
     </ol>
   </div>

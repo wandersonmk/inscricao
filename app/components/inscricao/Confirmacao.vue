@@ -9,7 +9,11 @@ const props = defineProps<{
   parcelas?: number | null
   /** Curso escolhido (dados da turma na tela de boas-vindas). */
   curso?: CursoPublico | null
+  /** Aberta pelo link de pagamento que a equipe enviou (/pagar/:id). */
+  link?: boolean
 }>()
+
+const primeiroNome = props.resultado.nome.trim().split(/\s+/)[0] ?? ''
 
 const matricula = computed(() => props.resultado.tipo === 'matricula')
 const pago = ref(props.resultado.status === 'pagamento_confirmado')
@@ -74,9 +78,9 @@ const etapas = [
     :parcelas="parcelasPagas"
   />
   <div v-else class="cartao cartao-site relative overflow-hidden">
-    <div class="px-6 pb-8 pt-10 text-center sm:px-10">
+    <div class="px-5 pb-5 pt-7 text-center sm:px-8">
       <!-- Ícone com confete -->
-      <div class="relative mx-auto h-16 w-16">
+      <div class="relative mx-auto h-12 w-12">
         <span
           v-for="(p, i) in confete"
           :key="i"
@@ -85,7 +89,7 @@ const etapas = [
           aria-hidden="true"
         />
         <span
-          class="icone relative flex h-16 w-16 items-center justify-center rounded-full text-2xl text-white"
+          class="icone relative flex h-12 w-12 items-center justify-center rounded-full text-xl text-white"
           :class="matricula ? 'bg-violet-600 shadow-[0_8px_24px_-6px_rgb(124_58_237/0.6)]' : 'bg-emerald-500 shadow-[0_8px_24px_-6px_rgb(16_185_129/0.6)]'"
         >
           <span class="anel absolute inset-0 rounded-full" :class="matricula ? 'bg-violet-500' : 'bg-emerald-500'" aria-hidden="true" />
@@ -93,111 +97,120 @@ const etapas = [
         </span>
       </div>
 
-      <div class="mt-6 flex justify-center">
-        <AppSelo v-if="matricula" tom="aviso" ponto pulsar forma="pilula">Aguardando pagamento</AppSelo>
-        <AppSelo v-else tom="sucesso" ponto forma="pilula">Recebida</AppSelo>
+      <div v-if="!matricula" class="mt-4 flex justify-center">
+        <AppSelo tom="sucesso" ponto forma="pilula">Recebida</AppSelo>
       </div>
-      <h1 class="mt-3 text-2xl font-medium tracking-[-0.02em] text-slate-950 sm:text-3xl">
-        {{ matricula ? 'Dados recebidos!' : 'Pré-matrícula recebida!' }}
+      <h1 class="mt-4 text-2xl font-medium leading-tight tracking-[-0.02em] text-slate-950">
+        {{ !matricula ? 'Pré-matrícula recebida!' : props.link ? `Olá, ${primeiroNome}!` : 'Dados recebidos!' }}
       </h1>
-      <p class="mx-auto mt-2 max-w-md text-slate-600">
+      <p class="mx-auto mt-1.5 max-w-md text-[15px] leading-snug text-slate-700">
         {{ !matricula
           ? 'Obrigado pelo interesse. A nossa equipe vai falar com você pelo WhatsApp.'
-          : online
-            ? 'Pague com Pix ou cartão e sua matrícula é confirmada na hora.'
-            : 'Falta o pagamento para confirmar sua matrícula.' }}
+          : props.link
+            ? 'Este é o pagamento da sua matrícula. Assim que ele chegar, ela é confirmada aqui mesmo.'
+            : online
+              ? 'Agora falta só o pagamento. Assim que ele chegar, sua matrícula é confirmada aqui mesmo.'
+              : 'Falta o pagamento para confirmar sua matrícula.' }}
       </p>
 
       <!-- Onde a pessoa está -->
-      <ol v-if="matricula" class="mx-auto mt-8 flex max-w-sm items-start text-[11px] sm:text-xs" aria-label="Andamento da matrícula">
+      <ol v-if="matricula" class="mx-auto mt-5 flex max-w-sm items-start text-[13px]" aria-label="Andamento da matrícula">
         <template v-for="(e, i) in etapas" :key="e.rotulo">
           <li class="flex w-20 flex-col items-center gap-1.5 sm:w-24" :aria-current="e.estado === 'atual' ? 'step' : undefined">
             <span
               class="flex h-7 w-7 items-center justify-center rounded-full"
               :class="{
-                'bg-emerald-500 text-white': e.estado === 'feito',
+                'bg-emerald-600 text-white': e.estado === 'feito',
                 'passo-atual bg-violet-600 text-white': e.estado === 'atual',
-                'bg-white text-slate-400 ring-1 ring-inset ring-slate-300': e.estado === 'depois'
+                'bg-white text-slate-500 ring-1 ring-inset ring-slate-400': e.estado === 'depois'
               }"
             >
               <i class="fa-solid text-[11px]" :class="e.icone" aria-hidden="true" />
             </span>
-            <span :class="e.estado === 'atual' ? 'font-medium text-violet-700' : 'text-slate-500'">{{ e.rotulo }}</span>
+            <span class="leading-snug" :class="e.estado === 'atual' ? 'font-medium text-violet-800' : 'text-slate-600'">
+              {{ e.rotulo }}<span v-if="e.estado === 'atual'" class="sr-only"> (agora)</span>
+            </span>
           </li>
           <li
             v-if="i < etapas.length - 1"
             class="mt-3.5 h-px flex-1"
-            :class="i === 0 ? 'bg-gradient-to-r from-emerald-400 to-violet-400' : 'bg-slate-200'"
+            :class="i === 0 ? 'bg-gradient-to-r from-emerald-500 to-violet-500' : 'bg-slate-300'"
             aria-hidden="true"
           />
         </template>
       </ol>
     </div>
 
-    <!-- Recibo -->
-    <div class="border-t border-dashed border-slate-200 bg-slate-50/70 px-6 py-6 sm:px-10">
-      <dl class="space-y-3 text-sm">
+    <!-- Recibo e pagamento -->
+    <div class="border-t border-dashed border-slate-200 bg-slate-50/70 px-5 py-5 sm:px-8">
+      <dl class="space-y-2.5 text-[15px]">
         <div class="flex items-start justify-between gap-6">
-          <dt class="shrink-0 text-slate-500">{{ matricula ? 'Curso' : 'Curso de interesse' }}</dt>
-          <dd class="break-words text-right font-medium text-slate-900">{{ props.resultado.cursoNome || props.resultado.cursoSugerido }}</dd>
+          <dt class="shrink-0 text-slate-600">{{ matricula ? 'Curso' : 'Curso de interesse' }}</dt>
+          <dd class="break-words text-right font-medium text-slate-950">{{ props.resultado.cursoNome || props.resultado.cursoSugerido }}</dd>
         </div>
         <template v-if="matricula">
-          <div class="flex items-center justify-between gap-6">
-            <dt class="text-slate-500">Forma de pagamento</dt>
-            <dd class="text-right text-slate-700">
+          <div v-if="!online" class="flex items-center justify-between gap-6">
+            <dt class="text-slate-600">Forma de pagamento</dt>
+            <dd class="text-right text-slate-800">
               Pix ou cartão de crédito
-              <span v-if="textoCartao" class="block text-xs text-violet-700">cartão em até {{ textoCartao }}</span>
+              <span v-if="textoCartao" class="block text-[13px] text-violet-700">cartão em até {{ textoCartao }}</span>
             </dd>
           </div>
-          <div class="flex items-center justify-between gap-6 border-t border-slate-900/[0.06] pt-3">
-            <dt class="text-slate-700">Total</dt>
+          <div class="flex items-center justify-between gap-6 border-t border-slate-900/[0.08] pt-2.5">
+            <dt class="text-slate-800">Valor a pagar</dt>
             <dd class="text-2xl font-medium tracking-tight text-slate-950 tabular-nums">{{ formatarMoeda(props.resultado.valor) }}</dd>
           </div>
         </template>
       </dl>
 
       <!-- Asaas: Pix (QR Code + copia e cola) ou cartão (fatura segura). Confirma sozinho. -->
-      <div v-if="online" class="mt-6">
-        <div
-          v-if="duasFormas"
-          role="tablist"
-          aria-label="Forma de pagamento"
-          class="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 ring-1 ring-inset ring-slate-900/5"
-        >
-          <button
-            id="aba-pix"
-            type="button"
-            role="tab"
-            aria-controls="painel-pagamento"
-            :aria-selected="aba === 'pix'"
-            class="flex h-11 items-center justify-center gap-2 rounded-lg text-sm transition-colors"
-            :class="aba === 'pix' ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgb(15_23_42/0.08),0_4px_12px_-4px_rgb(15_23_42/0.12)]' : 'text-slate-600 hover:text-slate-900'"
-            @click="aba = 'pix'"
-          >
-            <i class="fa-brands fa-pix text-teal-500" aria-hidden="true" />
-            Pix
-          </button>
-          <button
-            id="aba-cartao"
-            type="button"
-            role="tab"
-            aria-controls="painel-pagamento"
-            :aria-selected="aba === 'cartao'"
-            class="flex h-11 items-center justify-center gap-2 rounded-lg text-sm transition-colors"
-            :class="aba === 'cartao' ? 'bg-white text-slate-900 shadow-[0_1px_2px_rgb(15_23_42/0.08),0_4px_12px_-4px_rgb(15_23_42/0.12)]' : 'text-slate-600 hover:text-slate-900'"
-            @click="aba = 'cartao'"
-          >
-            <i class="fa-regular fa-credit-card text-slate-500" aria-hidden="true" />
-            Cartão<span v-if="maxCartao > 1" class="hidden text-slate-500 min-[380px]:inline"> até {{ maxCartao }}x</span>
-          </button>
-        </div>
+      <div v-if="online" class="mt-5">
+        <template v-if="duasFormas">
+          <p id="rotulo-forma" class="mb-2 text-[15px] font-medium text-slate-950">Como você quer pagar?</p>
+          <div role="tablist" aria-labelledby="rotulo-forma" class="grid grid-cols-2 gap-2.5">
+            <button
+              id="aba-pix"
+              type="button"
+              role="tab"
+              aria-controls="painel-pagamento"
+              :aria-selected="aba === 'pix'"
+              class="relative flex min-h-[56px] flex-col items-center justify-center rounded-xl border bg-white px-2 py-2 text-center transition-[border-color,box-shadow,background-color] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/20"
+              :class="aba === 'pix' ? 'border-violet-600 bg-violet-50/50 shadow-[0_0_0_1px_theme(colors.violet.600)]' : 'border-slate-300 hover:border-slate-400'"
+              @click="aba = 'pix'"
+            >
+              <i v-if="aba === 'pix'" class="fa-solid fa-circle-check absolute right-2 top-2 text-xs text-violet-600" aria-hidden="true" />
+              <span class="flex items-center gap-1.5 text-[15px] text-slate-950">
+                <i class="fa-brands fa-pix text-teal-600" aria-hidden="true" />
+                Pix
+              </span>
+              <span class="text-[13px] text-slate-600">confirma na hora</span>
+            </button>
+            <button
+              id="aba-cartao"
+              type="button"
+              role="tab"
+              aria-controls="painel-pagamento"
+              :aria-selected="aba === 'cartao'"
+              class="relative flex min-h-[56px] flex-col items-center justify-center rounded-xl border bg-white px-2 py-2 text-center transition-[border-color,box-shadow,background-color] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/20"
+              :class="aba === 'cartao' ? 'border-violet-600 bg-violet-50/50 shadow-[0_0_0_1px_theme(colors.violet.600)]' : 'border-slate-300 hover:border-slate-400'"
+              @click="aba = 'cartao'"
+            >
+              <i v-if="aba === 'cartao'" class="fa-solid fa-circle-check absolute right-2 top-2 text-xs text-violet-600" aria-hidden="true" />
+              <span class="flex items-center gap-1.5 text-[15px] text-slate-950">
+                <i class="fa-regular fa-credit-card text-slate-600" aria-hidden="true" />
+                Cartão
+              </span>
+              <span class="text-[13px] text-slate-600">{{ maxCartao > 1 ? `em até ${maxCartao}x` : 'de crédito' }}</span>
+            </button>
+          </div>
+        </template>
 
         <div
           id="painel-pagamento"
           :role="duasFormas ? 'tabpanel' : undefined"
           :aria-labelledby="duasFormas ? (aba === 'pix' ? 'aba-pix' : 'aba-cartao') : undefined"
-          class="rounded-xl bg-white p-4 text-left ring-1 ring-inset ring-slate-900/10 sm:p-6"
-          :class="duasFormas ? 'mt-3' : ''"
+          class="rounded-xl bg-white p-4 text-left ring-1 ring-inset ring-slate-900/10 sm:p-5"
+          :class="duasFormas ? 'mt-2.5' : ''"
         >
           <InscricaoPixAsaas
             v-if="props.resultado.pix"
@@ -214,8 +227,8 @@ const etapas = [
             @pago="(s) => conferir ? conferir.avisarPago(s) : aoPagar(s)"
           />
         </div>
-        <p class="mt-3 flex items-center justify-center gap-1.5 text-xs text-slate-500">
-          <i class="fa-solid fa-shield-halved text-[11px] text-slate-400" aria-hidden="true" />
+        <p class="mt-3 flex items-center justify-center gap-1.5 text-[13px] text-slate-600">
+          <i class="fa-solid fa-shield-halved text-[11px] text-emerald-600" aria-hidden="true" />
           Pagamento processado com segurança pelo Asaas.
         </p>
       </div>
@@ -227,31 +240,31 @@ const etapas = [
             :href="props.resultado.linkPagamento"
             target="_blank"
             rel="noopener"
-            class="botao-site mt-6 h-14 w-full whitespace-nowrap rounded-xl px-4 text-[15px] sm:text-base"
+            class="botao-site mt-5 h-12 w-full whitespace-nowrap rounded-xl px-4"
           >
             <i class="fa-solid fa-lock text-sm" aria-hidden="true" />
             Pagar via Pix ou cartão de crédito
           </a>
-          <div class="mt-4 flex flex-col items-center gap-2.5">
+          <div class="mt-3 flex flex-col items-center gap-2.5">
             <AppPagamentos />
-            <p class="text-center text-xs leading-relaxed text-slate-500">
+            <p class="text-center text-[13px] leading-relaxed text-slate-600">
               O pagamento abre em outra aba, no link seguro da InfinitePay. Depois de pagar, a equipe confere e confirma sua matrícula.
             </p>
           </div>
         </template>
         <p
           v-else-if="!props.resultado.chavePix"
-          class="mt-6 rounded-xl bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-600 ring-1 ring-inset ring-slate-900/5"
+          class="mt-5 rounded-xl bg-white px-4 py-3 text-[15px] leading-relaxed text-slate-700 ring-1 ring-inset ring-slate-900/10"
         >
           Sua matrícula está salva. A equipe vai chamar você no WhatsApp para combinar o pagamento.
         </p>
 
         <!-- Pix direto (quando o curso tem chave) -->
         <template v-if="props.resultado.chavePix">
-          <div v-if="props.resultado.linkPagamento" class="my-6 flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
-            <span class="h-px flex-1 bg-slate-200" />
+          <div v-if="props.resultado.linkPagamento" class="my-5 flex items-center gap-3 text-[13px] text-slate-600" aria-hidden="true">
+            <span class="h-px flex-1 bg-slate-300" />
             ou pague direto pelo Pix
-            <span class="h-px flex-1 bg-slate-200" />
+            <span class="h-px flex-1 bg-slate-300" />
           </div>
           <InscricaoPagamentoPix
             :chave="props.resultado.chavePix"
@@ -260,7 +273,7 @@ const etapas = [
             :valor="props.resultado.valor"
             :curso="props.resultado.cursoNome"
             :nome="props.resultado.nome"
-            :class="props.resultado.linkPagamento ? '' : 'mt-6'"
+            :class="props.resultado.linkPagamento ? '' : 'mt-5'"
           />
         </template>
       </template>
@@ -268,7 +281,7 @@ const etapas = [
       <NuxtLink
         v-else
         to="/"
-        class="mt-6 inline-flex h-12 w-full items-center justify-center rounded-xl bg-white text-[15px] text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-slate-50"
+        class="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-white text-[15px] text-slate-800 ring-1 ring-inset ring-slate-900/15 transition-colors hover:bg-slate-50"
       >
         Voltar para o início
       </NuxtLink>

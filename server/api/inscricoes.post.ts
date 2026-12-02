@@ -1,7 +1,7 @@
 // POST /api/inscricoes: salva uma pré-matrícula ou matrícula.
 // A matrícula é salva ANTES de mostrar o botão de pagamento (PRD): assim a
 // equipe encontra a pessoa mesmo que ela não pague.
-import { planoCartao } from '#shared/utils/cartao'
+import { cobraPeloAsaas, prepararPagamentoOnline } from '../utils/pagamento'
 
 const CAMPOS: CampoInscricao[] = [
   'nome', 'whatsapp', 'cpf', 'cep', 'rua', 'numero', 'complemento',
@@ -29,18 +29,6 @@ interface LinhaResultado {
   whatsapp_comprovante: string | null
 }
 
-/** Parcelas do cartão do curso (sem juros e máximo). Falhou: só à vista. */
-async function parcelasDoCurso(cursoId: string): Promise<{ semJuros: number | null, maximo: number | null }> {
-  try {
-    const cursos = await chamarFuncaoSupabase<{ id: string, parcelas: number | null, parcelas_max: number | null }[]>('academy_cursos_cartao')
-    const curso = cursos.find(c => c.id === cursoId)
-    return { semJuros: curso?.parcelas ?? null, maximo: curso?.parcelas_max ?? null }
-  } catch (falha) {
-    console.error('[api/inscricoes] não leu as parcelas do curso:', erroDoSupabase(falha) ?? falha)
-    return { semJuros: null, maximo: null }
-  }
-}
-
 export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
   const corpo = await readBody<Partial<EnvioInscricao> | null>(event)
 
@@ -61,6 +49,20 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
   }
 
   const outro = form.cursoId === OUTRO_CURSO
+
+  // Turma lotada (todas as vagas com pagamento confirmado): não abre matrícula nova.
+  if (tipo === 'matricula' && !outro) {
+    const vagas = await chamarFuncaoSupabase<{ id: string, restantes: number | null }[]>('academy_cursos_vagas')
+      .catch(() => [])
+    if (vagas.find(v => v.id === form.cursoId)?.restantes === 0) {
+      throw createError({
+        statusCode: 409,
+        statusMessage: 'Turma lotada',
+        data: { erros: { cursoId: 'As vagas desta turma acabaram. Escolha outra turma ou faça uma pré-matrícula.' }, cursoIndisponivel: true }
+      })
+    }
+  }
+
   try {
     const r = await chamarFuncaoSupabase<LinhaResultado>('academy_enviar_inscricao', {
       dados: {
@@ -95,33 +97,19 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
     let status = r.status
     let pix: CobrancaPix | null = null
     let cartao: OpcaoCartao | null = null
-    if (r.tipo === 'matricula' && r.status === 'aguardando_pagamento' && r.valor !== null && asaasAtivo()) {
-      const valor = Number(r.valor)
-      try {
-        const [cliente, cobrancas, parcelas] = await Promise.all([
-          garantirCliente(form),
-          listarCobrancas(r.id),
-          parcelasDoCurso(form.cursoId)
-        ])
-        // Mesmo envio repetido depois de pagar: confirma em vez de cobrar de novo.
-        if ((await conferirPagamento(r.id, cobrancas)).status === 'pago') {
-          status = 'pagamento_confirmado'
-        } else {
-          const centavos = Math.round(valor * 100)
-          const opcoes = planoCartao(centavos, parcelas.semJuros, parcelas.maximo)
-          const semJuros = opcoes.filter(o => !o.juros).length
-          cartao = {
-            opcoes,
-            token: assinarCartao({ i: r.id, c: cliente, v: centavos, s: semJuros, p: opcoes.length, n: r.curso_nome })
-          }
-          pix = await obterPix({ inscricaoId: r.id, cliente, valor, curso: r.curso_nome, cobrancas }).catch((falha) => {
-            console.error('[api/inscricoes] o Asaas não gerou o Pix:', erroAsaas(falha))
-            return null
-          })
-        }
-      } catch (falha) {
-        console.error('[api/inscricoes] o Asaas não respondeu:', erroAsaas(falha))
-      }
+    // Abaixo de R$ 5,00 o Asaas recusa Pix e cartão: a tela usa o link e a chave.
+    if (r.tipo === 'matricula' && r.status === 'aguardando_pagamento' && cobraPeloAsaas(r.valor === null ? null : Number(r.valor))) {
+      const online = await prepararPagamentoOnline({
+        inscricaoId: r.id,
+        cursoId: form.cursoId,
+        cursoNome: r.curso_nome,
+        valor: Number(r.valor),
+        pessoa: form
+      })
+      // Mesmo envio repetido depois de pagar: confirma em vez de cobrar de novo.
+      if (online.pago) status = 'pagamento_confirmado'
+      pix = online.pix
+      cartao = online.cartao
     }
 
     return {

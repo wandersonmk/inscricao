@@ -3,7 +3,7 @@
 // mesma pessoa tem sempre a mesma cor). Só enfeite: o nome fica ao lado.
 const props = withDefaults(defineProps<{
   nome: string
-  tamanho?: 'sm' | 'md' | 'lg' | 'xl'
+  tamanho?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 }>(), { tamanho: 'md' })
 
 // Tons escuros o bastante para a letra branca ler bem.
@@ -30,6 +30,7 @@ const tom = computed(() => {
 })
 
 const classeTamanho = computed(() => ({
+  xs: 'h-7 w-7 text-[10px]',
   sm: 'h-8 w-8 text-[11px]',
   md: 'h-10 w-10 text-xs',
   lg: 'h-12 w-12 text-sm',

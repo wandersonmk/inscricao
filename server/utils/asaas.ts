@@ -77,6 +77,8 @@ async function chamarAsaas<T>(caminho: string, opcoes: {
   method?: 'GET' | 'POST' | 'DELETE'
   body?: Record<string, unknown>
   query?: Record<string, string | number>
+  /** Em ms (padrão 15 s). Cartão digitado: o Asaas pede pelo menos 60 s. */
+  timeout?: number
 } = {}): Promise<T> {
   const { chave, url } = configAsaas()
   return await $fetch<T>(`${url}${caminho}`, {
@@ -85,7 +87,9 @@ async function chamarAsaas<T>(caminho: string, opcoes: {
     query: opcoes.query,
     // O Asaas exige User-Agent nas contas criadas depois de 13/06/2024.
     headers: { 'access_token': chave, 'User-Agent': 'agzap-academy/1.0', 'Accept': 'application/json' },
-    timeout: 15000
+    timeout: opcoes.timeout ?? 15000,
+    // Só consulta repete sozinha: um POST de cartão repetido pode cobrar duas vezes.
+    retry: (opcoes.method ?? 'GET') === 'GET' ? 1 : 0
   })
 }
 
@@ -245,6 +249,63 @@ export async function abrirCartao(d: {
 
   const criada = await chamarAsaas<CobrancaAsaas>('/payments', { method: 'POST', body: corpo })
   return criada.invoiceUrl
+}
+
+/**
+ * Cartão digitado no nosso site (checkout transparente): cria a cobrança já com
+ * o cartão e o Asaas processa na hora. Aprovado: volta a cobrança (CONFIRMED ou
+ * em análise). Recusado: o Asaas responde 400 e nada fica salvo.
+ * ATENÇÃO: os dados do cartão só passam por aqui em memória; nunca vão para log,
+ * banco ou mensagem de erro (PCI-DSS).
+ */
+export async function pagarComCartao(d: {
+  inscricaoId: string
+  cliente: string
+  valorCentavos: number
+  parcelas: number
+  curso: string | null
+  cartao: { nome: string, numero: string, mes: string, ano: string, cvv: string }
+  titular: { nome: string, email: string, cpf: string, cep: string, numero: string, complemento: string, telefone: string }
+  ip: string
+}): Promise<CobrancaAsaas> {
+  const valor = d.valorCentavos / 100
+  const corpo: Record<string, unknown> = {
+    customer: d.cliente,
+    billingType: 'CREDIT_CARD',
+    dueDate: dataSaoPaulo(0),
+    description: descricao(d.curso),
+    externalReference: d.inscricaoId,
+    creditCard: {
+      holderName: d.cartao.nome,
+      number: d.cartao.numero,
+      expiryMonth: d.cartao.mes,
+      expiryYear: d.cartao.ano,
+      ccv: d.cartao.cvv
+    },
+    creditCardHolderInfo: {
+      name: d.titular.nome,
+      email: d.titular.email,
+      cpfCnpj: soDigitos(d.titular.cpf),
+      postalCode: soDigitos(d.titular.cep),
+      addressNumber: d.titular.numero.trim().slice(0, 20) || 'S/N',
+      addressComplement: d.titular.complemento.trim() || undefined,
+      phone: soDigitos(d.titular.telefone),
+      mobilePhone: soDigitos(d.titular.telefone)
+    },
+    remoteIp: d.ip
+  }
+  if (d.parcelas > 1) Object.assign(corpo, { installmentCount: d.parcelas, totalValue: valor })
+  else corpo.value = valor
+  return await chamarAsaas<CobrancaAsaas>('/payments', { method: 'POST', body: corpo, timeout: 55_000 })
+}
+
+/** Pedido recusado pelo Asaas (400) com a lista de erros, sem nada do cartão. */
+export function errosDoAsaas(falha: unknown): { status?: number, erros: { code: string, description: string }[] } {
+  const f = falha as { statusCode?: number, data?: { errors?: { code?: string, description?: string }[] } }
+  return {
+    status: f?.statusCode,
+    erros: (f?.data?.errors ?? []).map(e => ({ code: String(e.code ?? ''), description: String(e.description ?? '') }))
+  }
 }
 
 /**

@@ -1,11 +1,15 @@
-// Conta as visitas às páginas públicas (o painel da equipe não entra).
-// O banco ignora a mesma página do mesmo visitante por 30 min; aqui também
-// só manda uma vez por página em cada visita.
+// Conta as visitas às páginas públicas do site de inscrição. Ficam de fora:
+// o painel da equipe, os formulários (/f/…, contados à parte em
+// academy_formulario_eventos) e o link de pagamento (/pagar/…, de quem já se
+// matriculou). O banco ignora a mesma página do mesmo visitante por 30 min;
+// aqui também só manda uma vez por página em cada visita.
+const FORA_DA_CONTAGEM = ['/painel', '/f/', '/pagar/']
+
 export default defineNuxtPlugin((nuxtApp) => {
   const enviadas = new Set<string>()
 
   function contar(caminho: string) {
-    if (caminho === '/painel' || caminho.startsWith('/painel/') || enviadas.has(caminho)) return
+    if (FORA_DA_CONTAGEM.some(p => caminho === p || caminho.startsWith(p.endsWith('/') ? p : `${p}/`)) || enviadas.has(caminho)) return
     enviadas.add(caminho)
     registrarEvento('visita', caminho)
   }

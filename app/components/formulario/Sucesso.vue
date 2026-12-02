@@ -1,0 +1,100 @@
+<script setup lang="ts">
+// Tela depois de enviar (<FormularioSucesso :aparencia :titulo />): título e
+// texto da aparência, botão do WhatsApp (se houver) e, se configurado, leva
+// a pessoa para outro endereço depois de alguns segundos (dá para ficar).
+// Na prévia do painel não redireciona.
+const props = withDefaults(defineProps<{
+  aparencia: AparenciaFormulario
+  /** Título do formulário (vai na mensagem do WhatsApp). */
+  titulo: string
+  previa?: boolean
+  tagTitulo?: 'h1' | 'h2'
+}>(), { previa: false, tagTitulo: 'h1' })
+
+const SEGUNDOS = 8
+const restante = ref(SEGUNDOS)
+const indo = ref(false)
+let relogio: ReturnType<typeof setInterval> | undefined
+
+const tituloSucesso = computed(() => props.aparencia.sucessoTitulo || APARENCIA_PADRAO.sucessoTitulo)
+const textoSucesso = computed(() => props.aparencia.sucessoTexto || APARENCIA_PADRAO.sucessoTexto)
+const linkConversa = computed(() => (props.aparencia.whatsapp
+  ? linkWhatsApp(props.aparencia.whatsapp, `Olá! Acabei de responder o formulário "${props.titulo}".`)
+  : ''))
+const destino = computed(() => props.aparencia.redirecionar || '')
+const dominio = computed(() => {
+  try { return new URL(destino.value).hostname.replace(/^www\./, '') } catch { return destino.value }
+})
+
+const cabecalho = ref<HTMLElement | null>(null)
+
+function parar() {
+  clearInterval(relogio)
+  relogio = undefined
+}
+
+onMounted(() => {
+  if (props.previa) return
+  // Leitor de tela e teclado começam pela confirmação.
+  cabecalho.value?.focus()
+  if (!destino.value) return
+  indo.value = true
+  relogio = setInterval(() => {
+    restante.value -= 1
+    if (restante.value <= 0) {
+      parar()
+      window.location.href = destino.value
+    }
+  }, 1000)
+})
+onBeforeUnmount(parar)
+
+function ficar() {
+  parar()
+  indo.value = false
+}
+</script>
+
+<template>
+  <div class="py-4 text-center text-slate-900">
+    <span class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[color:var(--cor-fundo)] text-[color:var(--cor-forte)] ring-8 ring-[color:var(--cor-fundo)]">
+      <i class="fa-solid fa-check text-4xl" aria-hidden="true" />
+    </span>
+    <component :is="tagTitulo" ref="cabecalho" tabindex="-1" class="mt-7 text-[26px] font-semibold leading-tight tracking-tight text-slate-950 focus:outline-none sm:text-[30px]">
+      {{ tituloSucesso }}
+    </component>
+    <p class="mx-auto mt-3 max-w-md whitespace-pre-line text-[17px] leading-relaxed text-slate-600">{{ textoSucesso }}</p>
+
+    <div class="mx-auto mt-8 grid max-w-sm gap-3">
+      <a
+        v-if="linkConversa"
+        :href="linkConversa"
+        target="_blank"
+        rel="noopener"
+        class="flex h-14 items-center justify-center gap-2.5 rounded-xl bg-green-700 px-6 text-lg text-white shadow-[0_10px_24px_-12px_rgb(21_128_61/0.8)] transition-colors hover:bg-green-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-green-600/30"
+      >
+        <i class="fa-brands fa-whatsapp text-2xl" aria-hidden="true" />
+        Falar no WhatsApp
+      </a>
+
+      <template v-if="destino">
+        <a
+          :href="destino"
+          class="flex h-14 items-center justify-center gap-2.5 rounded-xl px-6 text-lg transition-[filter,background-color] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:var(--cor-suave)]"
+          :class="linkConversa ? 'border border-slate-300 bg-white text-slate-900 hover:bg-slate-50' : 'bg-[color:var(--cor-forte)] text-white hover:brightness-110'"
+          @click="parar"
+        >
+          Continuar
+          <i class="fa-solid fa-arrow-right text-base" aria-hidden="true" />
+        </a>
+        <p v-if="indo" class="text-[15px] text-slate-600" aria-live="polite">
+          Vamos abrir <span class="text-slate-900">{{ dominio }}</span> em {{ restante }} {{ restante === 1 ? 'segundo' : 'segundos' }}.
+          <button type="button" class="ml-1 rounded underline underline-offset-2 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--cor-suave)]" @click="ficar">
+            Ficar nesta página
+          </button>
+        </p>
+        <p v-else-if="previa" class="text-sm text-slate-500">Depois de enviar, a pessoa é levada para {{ dominio }}.</p>
+      </template>
+    </div>
+  </div>
+</template>

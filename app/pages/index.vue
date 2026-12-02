@@ -13,10 +13,14 @@ const comPre = computed(() => cursos.value.filter(c => c.aceitaPreMatricula))
 /** Um curso só: ele vira o destaque e os botões já levam direto para ele. */
 const destaque = computed(() => (abertos.value.length === 1 ? abertos.value[0]! : null))
 const linkPrincipal = computed(() => (destaque.value ? `/matricula?curso=${destaque.value.id}` : '/matricula'))
+/** Turmas lotadas (todas as vagas pagas): continuam à mostra, no fim, com "Turma lotada". */
+const lotados = computed(() => cursos.value.filter(c => !c.aceitaMatricula && turmaLotada(c)))
+/** O que aparece nos cartões: as abertas primeiro, depois as lotadas. */
+const vitrine = computed(() => [...abertos.value, ...lotados.value])
 /** Várias turmas: um cartão por curso no topo e a seção "Turmas abertas" com os detalhes. */
-const variasTurmas = computed(() => abertos.value.length > 1)
+const variasTurmas = computed(() => vitrine.value.length > 1)
 /** 3 ou mais: a seção "Turmas abertas" fica com 3 colunas no computador. */
-const tresColunas = computed(() => abertos.value.length >= 3)
+const tresColunas = computed(() => vitrine.value.length >= 3)
 
 // As seções alternam fundo tingido e branco, com ou sem "Turmas abertas".
 const FUNDO_TINGIDO = 'border-y border-slate-900/[0.06] bg-gradient-to-b from-slate-50 via-slate-50 to-violet-50/60'
@@ -62,7 +66,7 @@ const passos = [
 const duvidas = computed(() => [
   {
     pergunta: 'Quais são as formas de pagamento?',
-    resposta: 'Pix ou cartão de crédito. Assim que você envia seus dados, aparece o Pix (QR Code e copia e cola) e a opção do cartão, que você paga na página segura do Asaas. A matrícula é confirmada na hora em que o pagamento cai.'
+    resposta: 'Pix ou cartão de crédito. Assim que você envia seus dados, aparece o Pix (QR Code e copia e cola) e o cartão de crédito, que você paga aqui mesmo no site, com segurança pelo Asaas. A matrícula é confirmada na hora em que o pagamento cai.'
   },
   ...(maxParcelas.value > 1
     ? [{
@@ -139,7 +143,7 @@ const duvidas = computed(() => [
           </NuxtLink>
           <a
             href="#como-funciona"
-            class="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-white px-6 text-[15px] text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-slate-50 hover:text-slate-900"
+            class="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-white px-6 text-[15px] text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-[color,background-color,transform] duration-200 ease-out hover:bg-slate-50 hover:text-slate-900 motion-safe:active:scale-[0.97]"
           >
             Como funciona
             <i class="fa-solid fa-chevron-down text-[10px] text-slate-400" aria-hidden="true" />
@@ -163,11 +167,12 @@ const duvidas = computed(() => [
         style="--atraso: 220ms"
       >
         <div class="mb-3 flex items-center justify-between gap-3 px-1">
-          <h2 class="text-sm text-slate-500">Turmas abertas</h2>
-          <AppSelo tom="sucesso" ponto>{{ abertos.length }} disponíveis</AppSelo>
+          <h2 class="text-sm text-slate-500">{{ abertos.length ? 'Turmas abertas' : 'Turmas' }}</h2>
+          <AppSelo v-if="abertos.length" tom="sucesso" ponto>{{ abertos.length }} {{ abertos.length === 1 ? 'disponível' : 'disponíveis' }}</AppSelo>
+          <AppSelo v-else tom="aviso">Todas lotadas</AppSelo>
         </div>
         <div class="grid gap-4" :class="tresColunas ? 'lg:grid-cols-3' : 'md:grid-cols-2'">
-          <InscricaoTurmaDestaque v-for="(curso, i) in abertos" :key="curso.id" :curso="curso" :tom="tomDaTurma(i)" />
+          <InscricaoTurmaDestaque v-for="(curso, i) in vitrine" :key="curso.id" :curso="curso" :tom="tomDaTurma(i)" />
         </div>
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 px-1">
           <AppPagamentos />
@@ -216,7 +221,7 @@ const duvidas = computed(() => [
         </header>
         <div class="mt-14 grid items-stretch gap-6 md:grid-cols-2" :class="{ 'lg:grid-cols-3': tresColunas }">
           <InscricaoCursoCartao
-            v-for="(curso, i) in abertos"
+            v-for="(curso, i) in vitrine"
             :key="curso.id"
             :curso="curso"
             :tom="tomDaTurma(i)"

@@ -15,6 +15,9 @@
     <AppFooter class="relative" />
 
     <AppVoltarTopo />
+    <ClientOnly>
+      <AssistenteSite />
+    </ClientOnly>
   </div>
 </template>
 

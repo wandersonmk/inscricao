@@ -29,13 +29,30 @@ const removendoAberto = computed({
 const excluindo = ref(false)
 const erroExclusao = ref('')
 
+/** Vagas ocupadas (pagamento confirmado) por curso. */
+const ocupadas = ref<Record<string, number>>({})
+
 async function carregar() {
   carregando.value = true
   erro.value = ''
-  const { data, error } = await supabase.from('academy_cursos').select('*').order('ordem').order('nome')
+  const [{ data, error }, vagas] = await Promise.all([
+    supabase.from('academy_cursos').select('*').order('ordem').order('nome'),
+    supabase.rpc('academy_cursos_vagas')
+  ])
   carregando.value = false
   if (error) erro.value = 'Não foi possível carregar os cursos. Tente de novo.'
   else cursos.value = data as Curso[]
+  ocupadas.value = Object.fromEntries(((vagas.data ?? []) as { id: string, ocupadas: number }[]).map(v => [v.id, v.ocupadas]))
+}
+
+/** "8 de 20 vagas" / "Lotada" (só com vagas definidas). */
+function situacaoVagas(curso: Curso): { texto: string, lotada: boolean } | null {
+  if (!curso.vagas) return null
+  const usadas = ocupadas.value[curso.id] ?? 0
+  const restam = Math.max(curso.vagas - usadas, 0)
+  return restam
+    ? { texto: `${restam} de ${curso.vagas} vagas livres`, lotada: false }
+    : { texto: `Lotada (${curso.vagas} vagas)`, lotada: true }
 }
 onMounted(carregar)
 
@@ -55,6 +72,17 @@ function aoSalvar(curso: Curso) {
   if (i >= 0) cursos.value[i] = curso
   else cursos.value.push(curso)
   cursos.value.sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome, 'pt-BR'))
+}
+
+// Assistente com IA: cria o curso conversando; o criado entra na lista.
+const iaAberto = ref(false)
+
+/** "Abrir para editar" no assistente: fecha a gaveta e abre o cadastro do curso. */
+function abrirCriado(curso: Curso) {
+  iaAberto.value = false
+  const atual = cursos.value.find(c => c.id === curso.id) ?? curso
+  // Depois da gaveta fechar (ela solta a rolagem da página antes do modal travar de novo).
+  nextTick(() => editar(atual))
 }
 
 async function excluir() {
@@ -90,6 +118,8 @@ async function copiarLink(curso: Curso) {
 onBeforeUnmount(() => clearTimeout(esperaCopia))
 
 const BOTAO_ICONE = 'flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50'
+/** "Criar com IA": mesmo tamanho do AppButton, com o destaque violeta/fúcsia da IA. */
+const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-violet-500/30 bg-gradient-to-r from-violet-500/[0.08] to-fuchsia-500/[0.08] px-4 text-sm font-normal text-violet-800 transition-colors hover:border-violet-500/50 hover:from-violet-500/15 hover:to-fuchsia-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-violet-200'
 </script>
 
 <template>
@@ -106,9 +136,14 @@ const BOTAO_ICONE = 'flex h-8 w-8 items-center justify-center rounded-lg text-mu
           </template>
         </p>
       </div>
-      <AppButton @click="novo">
-        <i class="fa-solid fa-plus text-xs" aria-hidden="true" /> Novo curso
-      </AppButton>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" :class="BOTAO_IA" @click="iaAberto = true">
+          <i class="fa-regular fa-comment-dots text-[13px] text-violet-600 dark:text-violet-300" aria-hidden="true" /> Criar com IA
+        </button>
+        <AppButton @click="novo">
+          <i class="fa-solid fa-plus text-xs" aria-hidden="true" /> Novo curso
+        </AppButton>
+      </div>
     </div>
 
     <p v-if="erro" role="alert" class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">
@@ -123,7 +158,12 @@ const BOTAO_ICONE = 'flex h-8 w-8 items-center justify-center rounded-lg text-mu
     <div v-else-if="!cursos.length && !erro" class="rounded-2xl border border-dashed border-border px-6 py-16 text-center">
       <i class="fa-solid fa-book-open text-2xl text-muted-foreground" aria-hidden="true" />
       <p class="mt-3 text-sm text-muted-foreground">Nenhum curso cadastrado. Sem cursos, a pré-matrícula pergunta direto qual curso a pessoa quer, e a matrícula fica fechada.</p>
-      <AppButton class="mt-5" @click="novo">Cadastrar o primeiro curso</AppButton>
+      <div class="mt-5 flex flex-wrap justify-center gap-2">
+        <button type="button" :class="BOTAO_IA" @click="iaAberto = true">
+          <i class="fa-regular fa-comment-dots text-[13px] text-violet-600 dark:text-violet-300" aria-hidden="true" /> Criar com IA
+        </button>
+        <AppButton @click="novo">Cadastrar o primeiro curso</AppButton>
+      </div>
     </div>
 
     <div v-else class="grid items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -159,6 +199,14 @@ const BOTAO_ICONE = 'flex h-8 w-8 items-center justify-center rounded-lg text-mu
             </span>
             <span v-if="curso.mostrar_na_pre_matricula" class="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-sky-700 dark:text-sky-300">
               Na pré-matrícula
+            </span>
+            <span
+              v-if="situacaoVagas(curso)"
+              class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5"
+              :class="situacaoVagas(curso)!.lotada ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300'"
+            >
+              <i class="fa-solid fa-user-group text-[9px]" aria-hidden="true" />
+              {{ situacaoVagas(curso)!.texto }}
             </span>
             <span v-if="pendenciaMatricula(curso)" class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-amber-700 dark:text-amber-300">
               {{ pendenciaMatricula(curso) }}
@@ -230,6 +278,7 @@ const BOTAO_ICONE = 'flex h-8 w-8 items-center justify-center rounded-lg text-mu
 
     <PainelCursoModal v-model="modalAberto" :curso="editando" :professores="professores" @salvo="aoSalvar" />
     <PainelCursoVisualizar v-model="vendoAberto" :curso="vendo" @editar="editar" />
+    <PainelCursosAssistente v-model="iaAberto" @criado="aoSalvar" @abrir="abrirCriado" />
 
     <AppModal v-model="removendoAberto" titulo="Excluir curso" :travado="excluindo">
       <div v-if="removendo" class="space-y-3 text-sm">

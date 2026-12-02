@@ -77,7 +77,64 @@ onMounted(carregar)
 watch(() => rota.params.id, carregar)
 
 const primeiroNome = computed(() => inscricao.value?.nome.split(' ')[0] ?? '')
+/** Link reserva do curso (InfinitePay), quando houver. */
 const linkPagamento = computed(() => linkAtualDoCurso.value || inscricao.value?.link_pagamento || null)
+
+/**
+ * Nosso link de pagamento (/pagar/:id): Pix e cartão no site, confirma sozinho.
+ * Sempre no endereço do site de inscrição (o painel pode estar em outro).
+ */
+const origemSite = ref('')
+onMounted(() => { origemSite.value = window.location.origin.replace('//painel.', '//inscricao.') })
+const linkDoSite = computed(() => (inscricao.value && origemSite.value ? `${origemSite.value}/pagar/${inscricao.value.id}` : ''))
+
+const { copiar: copiarTexto } = useCopiar()
+const linkCopiado = ref(false)
+async function copiarLink() {
+  if (!linkDoSite.value) return
+  linkCopiado.value = await copiarTexto(linkDoSite.value)
+  setTimeout(() => { linkCopiado.value = false }, 2500)
+}
+
+// Confere no Asaas na hora (caso a pessoa tenha pago e fechado a tela).
+const conferindo = ref(false)
+const avisoConferir = ref<{ ok: boolean, texto: string } | null>(null)
+async function conferirAgora() {
+  if (!inscricao.value) return
+  conferindo.value = true
+  avisoConferir.value = null
+  try {
+    const r = await $fetch<SituacaoPagamento>(`/api/pagamentos/${inscricao.value.id}`)
+    if (r.status === 'pago') {
+      avisoConferir.value = { ok: true, texto: 'Pagamento encontrado no Asaas e confirmado.' }
+      await carregar()
+    } else {
+      avisoConferir.value = { ok: false, texto: 'Nenhum pagamento aprovado no Asaas ainda.' }
+    }
+  } catch {
+    avisoConferir.value = { ok: false, texto: 'Não deu para falar com o Asaas agora. Tente de novo.' }
+  } finally {
+    conferindo.value = false
+  }
+}
+
+// ---- Apagar -----------------------------------------------------------------
+const apagarAberto = ref(false)
+const apagando = ref(false)
+const erroApagar = ref('')
+async function apagar() {
+  if (!inscricao.value) return
+  apagando.value = true
+  erroApagar.value = ''
+  const { error, count } = await supabase.from('academy_inscricoes').delete({ count: 'exact' }).eq('id', inscricao.value.id)
+  apagando.value = false
+  if (error || !count) {
+    erroApagar.value = 'Não foi possível apagar. Tente de novo.'
+    return
+  }
+  apagarAberto.value = false
+  await navigateTo('/painel/inscricoes')
+}
 
 const endereco = computed(() => {
   const i = inscricao.value
@@ -89,8 +146,8 @@ const endereco = computed(() => {
 
 const mensagemPagamento = computed(() => {
   const i = inscricao.value
-  if (!i || !linkPagamento.value) return ''
-  return `Olá, ${primeiroNome.value}! Aqui está o link para pagar sua matrícula no curso ${i.curso_nome} (${formatarMoeda(i.valor)}), via Pix ou cartão de crédito: ${linkPagamento.value}`
+  if (!i || !linkDoSite.value) return ''
+  return `Olá, ${primeiroNome.value}! Aqui está o link para pagar sua matrícula no curso ${i.curso_nome} (${formatarMoeda(i.valor)}), por Pix ou cartão de crédito: ${linkDoSite.value}\n\nAssim que o pagamento cair, a matrícula é confirmada na hora.`
 })
 
 /**
@@ -274,10 +331,21 @@ async function mudarStatus(novo: StatusInscricao) {
                     Ainda não confirmado
                   </dd>
                 </div>
-                <div v-if="linkPagamento" class="dado sm:col-span-2">
-                  <dt><i class="fa-solid fa-link" aria-hidden="true" /> Link de pagamento</dt>
-                  <dd class="break-all">
-                    <a :href="linkPagamento" target="_blank" rel="noopener" class="text-primary hover:underline">{{ linkPagamento }}</a>
+                <div v-if="inscricao.status === 'aguardando_pagamento' && linkDoSite" class="dado sm:col-span-2">
+                  <dt><i class="fa-solid fa-link" aria-hidden="true" /> Link de pagamento (Pix e cartão no site)</dt>
+                  <dd class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <a :href="linkDoSite" target="_blank" rel="noopener" class="min-w-0 break-all text-primary hover:underline">{{ linkDoSite }}</a>
+                    <button
+                      type="button"
+                      class="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      @click="copiarLink"
+                    >
+                      <i class="text-[11px]" :class="linkCopiado ? 'fa-solid fa-check text-emerald-600' : 'fa-regular fa-copy'" aria-hidden="true" />
+                      {{ linkCopiado ? 'Copiado!' : 'Copiar' }}
+                    </button>
+                  </dd>
+                  <dd v-if="linkPagamento" class="mt-1 text-xs text-muted-foreground">
+                    Reserva do curso (InfinitePay): <a :href="linkPagamento" target="_blank" rel="noopener" class="break-all hover:underline">{{ linkPagamento }}</a>
                   </dd>
                 </div>
               </template>
@@ -310,17 +378,30 @@ async function mudarStatus(novo: StatusInscricao) {
             </AppButton>
 
             <template v-if="inscricao.tipo === 'matricula'">
-              <AppButton
-                v-if="inscricao.status === 'aguardando_pagamento' && mensagemPagamento"
-                :to="linkWhatsApp(inscricao.whatsapp, mensagemPagamento)"
-                target="_blank"
-                rel="noopener"
-                variant="outline"
-                block
-              >
-                <i class="fa-solid fa-paper-plane text-violet-600 dark:text-violet-300" aria-hidden="true" /> Reenviar link de pagamento
-              </AppButton>
-              <AppButton v-if="inscricao.status !== 'aguardando_pagamento'" variant="ghost" block @click="confirmar = 'aguardando_pagamento'">
+              <template v-if="inscricao.status === 'aguardando_pagamento'">
+                <AppButton
+                  v-if="mensagemPagamento"
+                  :to="linkWhatsApp(inscricao.whatsapp, mensagemPagamento)"
+                  target="_blank"
+                  rel="noopener"
+                  variant="outline"
+                  block
+                >
+                  <i class="fa-solid fa-paper-plane text-violet-600 dark:text-violet-300" aria-hidden="true" /> Enviar link de pagamento
+                </AppButton>
+                <AppButton variant="outline" block :loading="conferindo" @click="conferirAgora">
+                  <i v-if="!conferindo" class="fa-solid fa-rotate text-violet-600 dark:text-violet-300" aria-hidden="true" /> Conferir pagamento no Asaas
+                </AppButton>
+                <p
+                  v-if="avisoConferir"
+                  role="status"
+                  class="rounded-lg px-3 py-2 text-xs"
+                  :class="avisoConferir.ok ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-200' : 'bg-muted text-muted-foreground'"
+                >
+                  {{ avisoConferir.texto }}
+                </p>
+              </template>
+              <AppButton v-else variant="ghost" block @click="confirmar = 'aguardando_pagamento'">
                 Desfazer confirmação do pagamento
               </AppButton>
             </template>
@@ -341,6 +422,16 @@ async function mudarStatus(novo: StatusInscricao) {
             </template>
 
             <p v-if="erroAcao && !confirmar" role="alert" class="text-sm text-red-600 dark:text-red-300">{{ erroAcao }}</p>
+
+            <div class="border-t border-border pt-3">
+              <button
+                type="button"
+                class="flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm text-red-600 transition-colors hover:bg-red-500/10 dark:text-red-400"
+                @click="erroApagar = ''; apagarAberto = true"
+              >
+                <i class="fa-regular fa-trash-can text-xs" aria-hidden="true" /> Apagar inscrição
+              </button>
+            </div>
           </section>
 
           <section class="cartao-painel p-5">
@@ -434,6 +525,27 @@ async function mudarStatus(novo: StatusInscricao) {
         >
           <i v-if="confirmar === 'pagamento_confirmado' && !salvando" class="fa-solid fa-check" aria-hidden="true" />
           {{ confirmar === 'pagamento_confirmado' ? 'Aprovar pagamento' : 'Desfazer' }}
+        </AppButton>
+      </template>
+    </AppModal>
+
+    <!-- Apagar -->
+    <AppModal v-model="apagarAberto" titulo="Apagar inscrição" largura="sm" :travado="apagando">
+      <div v-if="inscricao" class="space-y-3 text-sm">
+        <p>
+          Apagar a {{ TIPOS[inscricao.tipo].toLowerCase() }} de <strong class="font-medium">{{ inscricao.nome }}</strong><template v-if="inscricao.curso_nome || inscricao.curso_sugerido"> ({{ inscricao.curso_nome || inscricao.curso_sugerido }})</template>?
+        </p>
+        <p v-if="inscricao.status === 'pagamento_confirmado'" class="rounded-lg bg-amber-500/10 px-3 py-2 text-amber-800 dark:text-amber-200">
+          <i class="fa-solid fa-triangle-exclamation mr-1 text-xs" aria-hidden="true" />
+          Esta matrícula está paga. Apagar libera a vaga da turma e não devolve o dinheiro.
+        </p>
+        <p class="text-muted-foreground">Não dá para desfazer.</p>
+        <p v-if="erroApagar" role="alert" class="text-red-600 dark:text-red-300">{{ erroApagar }}</p>
+      </div>
+      <template #rodape>
+        <AppButton variant="ghost" :disabled="apagando" @click="apagarAberto = false">Cancelar</AppButton>
+        <AppButton variant="destructive" :loading="apagando" @click="apagar">
+          <i v-if="!apagando" class="fa-regular fa-trash-can" aria-hidden="true" /> Apagar
         </AppButton>
       </template>
     </AppModal>

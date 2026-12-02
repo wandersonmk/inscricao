@@ -10,6 +10,13 @@ export default defineNuxtConfig({
   // Inter servida pelo próprio site (sem Google Fonts). Só o site público usa
   // (classe font-marca no layout); o navegador só baixa onde aparece.
   css: ['@fontsource-variable/inter/index.css'],
+  nitro: {
+    // Vercel: a IA (Claude) pode levar alguns segundos; o assistente do site
+    // responde aos pedaços (streaming).
+    vercel: {
+      functions: { maxDuration: 60, supportsResponseStreaming: true }
+    }
+  },
   routeRules: {
     // Painel da equipe: login guardado no navegador, então sem SSR.
     '/painel': { ssr: false },

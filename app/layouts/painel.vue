@@ -57,14 +57,17 @@ async function aoSair() {
       aria-label="Menu do painel"
     >
       <div class="flex h-14 shrink-0 items-center gap-2.5 border-b border-border px-4 lg:h-16">
-        <NuxtLink to="/painel" class="flex min-w-0 items-center gap-2.5">
-          <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white shadow-[0_6px_16px_-8px_rgb(124_58_237/0.9)]">
-            <i class="fa-solid fa-graduation-cap text-sm" aria-hidden="true" />
-          </span>
-          <span class="min-w-0">
-            <span class="block truncate text-sm font-medium">{{ APP.nome }}</span>
-            <span class="block text-[11px] text-muted-foreground">Painel da equipe</span>
-          </span>
+        <!-- Logo: cores originais no claro; branca no escuro (as letras são escuras). -->
+        <NuxtLink to="/painel" class="flex min-w-0 items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50" :aria-label="`${APP.nome}: início do painel`">
+          <img
+            src="/marca/logo-login.webp"
+            :alt="APP.nome"
+            width="400"
+            height="170"
+            decoding="async"
+            draggable="false"
+            class="block h-10 w-auto select-none dark:brightness-0 dark:invert"
+          >
         </NuxtLink>
         <button
           type="button"
@@ -127,11 +130,16 @@ async function aoSair() {
           >
             <i class="fa-solid fa-bars" aria-hidden="true" />
           </button>
-          <NuxtLink to="/painel" class="flex min-w-0 items-center gap-2 lg:hidden">
-            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white">
-              <i class="fa-solid fa-graduation-cap text-xs" aria-hidden="true" />
-            </span>
-            <span class="hidden truncate text-sm font-medium min-[360px]:inline">{{ APP.nome }}</span>
+          <NuxtLink to="/painel" class="flex min-w-0 items-center lg:hidden" :aria-label="`${APP.nome}: início do painel`">
+            <img
+              src="/marca/logo-login.webp"
+              :alt="APP.nome"
+              width="400"
+              height="170"
+              decoding="async"
+              draggable="false"
+              class="block h-8 w-auto select-none dark:brightness-0 dark:invert"
+            >
           </NuxtLink>
 
           <!-- Computador: onde estou -->

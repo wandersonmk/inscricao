@@ -7,6 +7,8 @@ useHead({ title: 'Cursos' })
 const supabase = useSupabase()
 
 const cursos = ref<Curso[]>([])
+/** Professores já usados nos cursos (opções do cadastro). */
+const professores = computed(() => [...new Set(cursos.value.map(c => c.professor?.trim()).filter((n): n is string => !!n))])
 const carregando = ref(true)
 const erro = ref('')
 
@@ -226,7 +228,7 @@ const BOTAO_ICONE = 'flex h-8 w-8 items-center justify-center rounded-lg text-mu
       </article>
     </div>
 
-    <PainelCursoModal v-model="modalAberto" :curso="editando" @salvo="aoSalvar" />
+    <PainelCursoModal v-model="modalAberto" :curso="editando" :professores="professores" @salvo="aoSalvar" />
     <PainelCursoVisualizar v-model="vendoAberto" :curso="vendo" @editar="editar" />
 
     <AppModal v-model="removendoAberto" titulo="Excluir curso" :travado="excluindo">

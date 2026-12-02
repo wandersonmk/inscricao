@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * Cartão de número do dashboard: fundo em degradê (uma cor por cartão), rótulo
- * com ícone, número grande, variação contra o período anterior e uma linha de
- * apoio. Com `to` vira link. Com erro mostra "—" e "Tentar de novo", nunca 0.
- * Texto sempre branco: as cores foram escolhidas com contraste de 4,5:1 ou mais.
+ * Cartão de número do dashboard, no estilo limpo: fundo do cartão, cor só no
+ * ícone e num toque leve de fundo (uma cor por cartão), rótulo, número grande,
+ * variação contra o período anterior e uma linha de apoio. Com `to` vira link.
+ * Com erro mostra "—" e "Tentar de novo", nunca 0.
  */
 export type TomKpi = 'violeta' | 'azul' | 'rosa' | 'indigo' | 'ambar' | 'esmeralda'
 
@@ -34,13 +34,14 @@ const props = withDefaults(defineProps<{
 })
 const emit = defineEmits<{ (e: 'tentar-de-novo'): void }>()
 
-const TONS: Record<TomKpi, { fundo: string, sombra: string }> = {
-  violeta: { fundo: 'from-violet-600 to-fuchsia-600', sombra: 'shadow-[0_16px_32px_-18px_rgb(124_58_237/0.9)]' },
-  azul: { fundo: 'from-blue-600 to-cyan-700', sombra: 'shadow-[0_16px_32px_-18px_rgb(37_99_235/0.9)]' },
-  rosa: { fundo: 'from-rose-600 to-pink-700', sombra: 'shadow-[0_16px_32px_-18px_rgb(225_29_72/0.85)]' },
-  indigo: { fundo: 'from-indigo-600 to-purple-600', sombra: 'shadow-[0_16px_32px_-18px_rgb(79_70_229/0.9)]' },
-  ambar: { fundo: 'from-amber-700 to-orange-700', sombra: 'shadow-[0_16px_32px_-18px_rgb(194_65_12/0.85)]' },
-  esmeralda: { fundo: 'from-emerald-700 to-cyan-700', sombra: 'shadow-[0_16px_32px_-18px_rgb(4_120_87/0.9)]' }
+// Cor só no ícone, num degradê bem leve no canto e na borda ao passar o mouse.
+const TONS: Record<TomKpi, { icone: string, tinta: string, borda: string }> = {
+  violeta: { icone: 'bg-violet-500/10 text-violet-600 dark:bg-violet-400/15 dark:text-violet-300', tinta: 'from-violet-500/[0.07]', borda: 'hover:border-violet-500/40' },
+  azul: { icone: 'bg-sky-500/10 text-sky-600 dark:bg-sky-400/15 dark:text-sky-300', tinta: 'from-sky-500/[0.07]', borda: 'hover:border-sky-500/40' },
+  rosa: { icone: 'bg-rose-500/10 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300', tinta: 'from-rose-500/[0.06]', borda: 'hover:border-rose-500/40' },
+  indigo: { icone: 'bg-indigo-500/10 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-300', tinta: 'from-indigo-500/[0.07]', borda: 'hover:border-indigo-500/40' },
+  ambar: { icone: 'bg-amber-500/15 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300', tinta: 'from-amber-500/[0.07]', borda: 'hover:border-amber-500/40' },
+  esmeralda: { icone: 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300', tinta: 'from-emerald-500/[0.07]', borda: 'hover:border-emerald-500/40' }
 }
 
 const NuxtLink = resolveComponent('NuxtLink')
@@ -56,12 +57,14 @@ const variacao = computed(() => {
   return { texto: `${pct > 0 ? '+' : pct < 0 ? '−' : ''}${Math.abs(pct)}%`, sentido: Math.sign(pct) }
 })
 
-// Pílula branca com texto verde (bom) ou vermelho (ruim): legível em qualquer degradê.
+// Pílula suave: verde (bom), vermelho (ruim) ou neutra.
 const classeVariacao = computed(() => {
   const s = variacao.value?.sentido ?? 0
-  if (s === 0) return 'bg-white/20 text-white'
+  if (s === 0) return 'bg-muted text-muted-foreground'
   const bom = props.inverter ? s < 0 : s > 0
-  return bom ? 'bg-white text-emerald-700' : 'bg-white text-rose-700'
+  return bom
+    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+    : 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
 })
 </script>
 
@@ -69,52 +72,43 @@ const classeVariacao = computed(() => {
   <component
     :is="raiz"
     :to="ehLink ? to : undefined"
-    class="group relative isolate flex min-w-0 flex-col overflow-hidden rounded-2xl bg-gradient-to-br p-4 text-white ring-1 ring-inset ring-white/10 transition-[transform,box-shadow,filter] duration-200"
-    :class="[TONS[tom].fundo, TONS[tom].sombra, ehLink ? 'hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 motion-safe:hover:-translate-y-0.5' : '']"
+    class="group relative isolate flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card bg-gradient-to-br to-transparent to-60% p-4 shadow-[0_1px_2px_rgb(15_23_42/0.04)] transition-[border-color,box-shadow,transform] duration-200"
+    :class="[TONS[tom].tinta, ehLink ? [TONS[tom].borda, 'hover:shadow-[0_8px_24px_-12px_rgb(15_23_42/0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 motion-safe:hover:-translate-y-0.5'] : '']"
     :title="dica || undefined"
   >
-    <!-- Brilho e ícone grande ao fundo (só enfeite) -->
-    <span class="pointer-events-none absolute -right-10 -top-14 -z-10 h-36 w-36 rounded-full bg-white/25 blur-2xl" aria-hidden="true" />
-    <span class="pointer-events-none absolute -bottom-20 -left-12 -z-10 h-36 w-36 rounded-full bg-black/15 blur-2xl" aria-hidden="true" />
-    <i
-      :class="icone"
-      class="fa-solid pointer-events-none absolute -bottom-3 -right-1 -z-10 -rotate-12 text-[68px] text-white/[0.12]"
-      aria-hidden="true"
-    />
-
     <div class="flex min-w-0 items-center gap-2.5">
-      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/20 ring-1 ring-inset ring-white/25">
+      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" :class="TONS[tom].icone">
         <i :class="icone" class="fa-solid text-[13px]" aria-hidden="true" />
       </span>
-      <p class="line-clamp-2 text-[13px] leading-tight text-white/95">{{ rotulo }}</p>
+      <p class="line-clamp-2 text-[13px] leading-tight text-muted-foreground">{{ rotulo }}</p>
       <i
         v-if="ehLink"
-        class="fa-solid fa-arrow-right ml-auto -translate-x-1 text-[11px] text-white/90 opacity-0 transition duration-200 group-hover:translate-x-0 group-hover:opacity-100"
+        class="fa-solid fa-arrow-right ml-auto -translate-x-1 text-[11px] text-muted-foreground opacity-0 transition duration-200 group-hover:translate-x-0 group-hover:opacity-100"
         aria-hidden="true"
       />
     </div>
 
     <div class="mt-3 min-h-[3.5rem]">
       <template v-if="carregando">
-        <div class="h-7 w-16 rounded-md bg-white/25 motion-safe:animate-pulse" />
-        <div class="mt-2.5 h-3 w-24 rounded bg-white/20 motion-safe:animate-pulse" />
+        <div class="h-7 w-16 rounded-md bg-muted motion-safe:animate-pulse" />
+        <div class="mt-2.5 h-3 w-24 rounded bg-muted motion-safe:animate-pulse" />
       </template>
       <template v-else-if="erro">
-        <p class="text-[28px] font-medium leading-none text-white/80" title="Não foi possível carregar este número">—</p>
-        <p class="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-white" role="alert">
-          <i class="fa-solid fa-triangle-exclamation text-[10px]" aria-hidden="true" />
+        <p class="text-[28px] font-medium leading-none text-muted-foreground" title="Não foi possível carregar este número">—</p>
+        <p class="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" role="alert">
+          <i class="fa-solid fa-triangle-exclamation text-[10px] text-amber-600 dark:text-amber-400" aria-hidden="true" />
           Não carregou.
-          <button type="button" class="rounded underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white" @click.prevent.stop="emit('tentar-de-novo')">
+          <button type="button" class="rounded text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50" @click.prevent.stop="emit('tentar-de-novo')">
             Tentar de novo
           </button>
         </p>
       </template>
       <template v-else>
-        <p class="truncate text-[28px] font-medium leading-none tracking-tight">{{ valor }}</p>
+        <p class="truncate text-[28px] font-medium leading-none tracking-tight text-foreground tabular-nums">{{ valor }}</p>
         <div class="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1">
           <span
             v-if="variacao"
-            class="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums"
+            class="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] tabular-nums"
             :class="classeVariacao"
             :title="comparacao"
           >
@@ -127,7 +121,7 @@ const classeVariacao = computed(() => {
             {{ variacao.texto }}
             <span class="sr-only">{{ comparacao }}</span>
           </span>
-          <span v-if="detalhe" class="truncate text-xs text-white/90">{{ detalhe }}</span>
+          <span v-if="detalhe" class="truncate text-xs text-muted-foreground">{{ detalhe }}</span>
         </div>
       </template>
     </div>

@@ -5,7 +5,8 @@
 // cobra pelo Asaas. Ao salvar com erro, abre a aba onde está o problema.
 const aberto = defineModel<boolean>({ default: false })
 
-const props = defineProps<{ curso: Curso | null }>()
+/** professores: nomes já usados nos cursos (opções do campo Professor). */
+const props = defineProps<{ curso: Curso | null, professores?: string[] }>()
 const emit = defineEmits<{ salvo: [curso: Curso] }>()
 
 const supabase = useSupabase()
@@ -66,11 +67,49 @@ const erros = ref<Partial<Record<CampoErro, string>>>({})
 const erroGeral = ref('')
 const salvando = ref(false)
 
+// Nível: lista fixa (um valor antigo diferente continua na lista).
+const NIVEIS = ['Iniciante', 'Intermediário', 'Avançado', 'Todos os níveis']
+const opcoesNivel = computed(() => {
+  const lista = [...NIVEIS]
+  const atual = campoNivel.value.trim()
+  if (atual && !lista.includes(atual)) lista.push(atual)
+  return lista.map(n => ({ valor: n, rotulo: n }))
+})
+
+// Professor: nomes já usados nos cursos + "Novo professor" (abre um campo).
+const NOVO_PROFESSOR = '__novo__'
+const professorNovo = ref(false)
+const campoNomeProfessor = ref<HTMLElement | null>(null)
+const opcoesProfessor = computed(() => {
+  const nomes = new Set((props.professores ?? []).map(n => n.trim()).filter(Boolean))
+  const atual = campoProfessor.value.trim()
+  if (atual && !professorNovo.value) nomes.add(atual)
+  return [
+    ...[...nomes].sort((a, b) => a.localeCompare(b, 'pt-BR')).map(n => ({ valor: n, rotulo: n })),
+    { valor: NOVO_PROFESSOR, rotulo: '+ Novo professor' }
+  ]
+})
+const escolhaProfessor = computed({
+  get: () => (professorNovo.value ? NOVO_PROFESSOR : campoProfessor.value),
+  set: (valor: string) => {
+    if (valor === NOVO_PROFESSOR) {
+      professorNovo.value = true
+      campoProfessor.value = ''
+      nextTick(() => campoNomeProfessor.value?.querySelector('input')?.focus())
+    }
+    else {
+      professorNovo.value = false
+      campoProfessor.value = valor
+    }
+  }
+})
+
 // Abriu: carrega o curso escolhido (ou limpa, para um curso novo).
 watch(aberto, (agora) => {
   if (!agora) return
   const c = props.curso
   aba.value = 'curso'
+  professorNovo.value = false
   campoNome.value = c?.nome ?? ''
   campoValor.value = valorParaCampo(c?.valor)
   campoLink.value = c?.link_pagamento ?? ''
@@ -462,13 +501,18 @@ async function salvar() {
           <div class="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
             <AppInput v-model="campoCarga" label="Horas" inputmode="numeric" placeholder="30" :erro="erros.carga" />
             <AppInput v-model="campoEncontros" label="Encontros" inputmode="numeric" placeholder="10" :erro="erros.encontros" />
-            <AppInput v-model="campoInicio" label="Início" inputmode="numeric" placeholder="18/01/2027" :formatar="formatarDataDigitada" :erro="erros.inicio" />
+            <PainelDataPicker v-model="campoInicio" label="Início" :erro="erros.inicio" />
             <AppInput v-model="campoHorario" label="Horário" placeholder="18h às 21h" :erro="erros.horario" />
           </div>
           <div class="grid gap-3.5 lg:grid-cols-4">
             <AppInput v-model="campoAgenda" label="Dias das aulas" placeholder="Segundas, quartas e sextas" :erro="erros.agenda" class="lg:col-span-2" />
-            <AppInput v-model="campoNivel" label="Nível" placeholder="Iniciante" :erro="erros.nivel" />
-            <AppInput v-model="campoProfessor" label="Professor" placeholder="Nome" :erro="erros.professor" />
+            <AppSelect v-model="campoNivel" label="Nível" :opcoes="opcoesNivel" placeholder="Não informar" permitir-vazio :erro="erros.nivel" />
+            <div class="space-y-2">
+              <AppSelect v-model="escolhaProfessor" label="Professor" :opcoes="opcoesProfessor" placeholder="Não informar" permitir-vazio :erro="professorNovo ? undefined : erros.professor" />
+              <div v-if="professorNovo" ref="campoNomeProfessor">
+                <AppInput v-model="campoProfessor" label="Nome do novo professor" placeholder="Nome e sobrenome" :maxlength="120" :erro="erros.professor" />
+              </div>
+            </div>
           </div>
         </section>
       </div>

@@ -25,56 +25,60 @@ const detalhes = computed(() => {
 })
 </script>
 
-
 <template>
-  <!-- Sem h-full: na fileira (flex-wrap) os cartões esticam juntos e ficam da mesma altura. -->
+  <!-- Sem h-full: na fileira (flex-wrap) os cartões esticam juntos e ficam da mesma altura.
+       Formato baixo e largo: ícone ao lado do nome, selos sob o nome e os
+       detalhes em etiquetas lado a lado. -->
   <article
     class="turma cartao-site relative flex flex-col overflow-hidden"
     :class="lotada ? 'esgotada' : 'cartao-elevar'"
   >
     <!-- Faixa e um véu bem leve da cor da turma no alto do cartão -->
     <span class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r" :class="[props.tom.faixa, { 'opacity-40': lotada }]" aria-hidden="true" />
-    <span class="veu pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-br" :class="props.tom.faixa" aria-hidden="true" />
+    <span class="veu pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-br" :class="props.tom.faixa" aria-hidden="true" />
 
-    <div class="relative flex flex-1 flex-col p-5 sm:p-6">
-      <!-- Ícone na cor da turma + selos: nível e situação (Aberta / Últimas vagas / Turma esgotada) -->
-      <div class="flex items-start justify-between gap-3">
+    <div class="relative flex flex-1 flex-col p-5">
+      <!-- Ícone + nome + selos (nível e situação) -->
+      <div class="flex items-start gap-3.5">
         <span
-          class="icone flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white"
           :class="[props.tom.faixa, lotada ? 'opacity-50' : props.tom.sombra]"
           aria-hidden="true"
         >
           <i class="fa-solid fa-graduation-cap text-[15px]" />
         </span>
-        <div class="flex flex-wrap items-center justify-end gap-1.5">
-          <AppSelo v-if="props.curso.nivel" tom="marca" icone="fa-solid fa-signal">{{ props.curso.nivel }}</AppSelo>
-          <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
-          <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
-          <AppSelo v-else tom="sucesso" ponto pulsar>Aberta</AppSelo>
+        <div class="min-w-0 flex-1">
+          <h3 class="text-lg font-medium leading-tight tracking-[-0.015em] text-slate-950">{{ props.curso.nome }}</h3>
+          <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
+            <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
+            <AppSelo v-else tom="sucesso" ponto pulsar>Aberta</AppSelo>
+            <AppSelo v-if="props.curso.nivel" tom="marca" icone="fa-solid fa-signal">{{ props.curso.nivel }}</AppSelo>
+          </div>
         </div>
       </div>
 
-      <h3 class="mt-5 text-lg font-medium leading-snug tracking-[-0.015em] text-slate-950">{{ props.curso.nome }}</h3>
-      <p v-if="props.curso.subtitulo" class="mt-1.5 line-clamp-2 text-sm leading-relaxed text-slate-500">{{ props.curso.subtitulo }}</p>
+      <p v-if="props.curso.subtitulo" class="mt-3 line-clamp-2 text-sm leading-relaxed text-slate-500">{{ props.curso.subtitulo }}</p>
 
-      <!-- Detalhes: ícone em caixinha na cor da turma -->
-      <ul v-if="detalhes.length" class="mt-5 space-y-2.5 text-[13px] text-slate-700">
-        <li v-for="d in detalhes" :key="d.icone" class="flex items-center gap-2.5">
-          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900/[0.04] ring-1 ring-inset ring-slate-900/[0.06]" aria-hidden="true">
-            <i class="text-[11px]" :class="[d.icone, props.tom.texto]" />
-          </span>
+      <!-- Detalhes em etiquetas, lado a lado -->
+      <ul v-if="detalhes.length" class="mt-3.5 flex flex-wrap gap-1.5 text-xs text-slate-700">
+        <li
+          v-for="d in detalhes"
+          :key="d.icone"
+          class="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 ring-1 ring-inset ring-slate-900/[0.08]"
+        >
+          <i class="text-[11px]" :class="[d.icone, props.tom.texto]" aria-hidden="true" />
           {{ d.texto }}
         </li>
       </ul>
 
       <!-- Vagas, valor e botão sempre no pé: alinhados entre os cartões lado a lado -->
-      <div class="mt-auto pt-6">
-        <InscricaoVagas :curso="props.curso" :tom="props.tom" class="mb-5" />
+      <div class="mt-auto pt-4">
+        <InscricaoVagas :curso="props.curso" :tom="props.tom" class="mb-4" />
 
-        <div class="flex flex-wrap items-end justify-between gap-x-3 gap-y-4 border-t border-slate-900/[0.07] pt-5">
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-3 border-t border-slate-900/[0.07] pt-4">
           <div v-if="props.curso.valor !== null" class="min-w-0" :class="{ 'opacity-60': lotada }">
-            <p class="text-[11px] uppercase tracking-[0.12em] text-slate-400">Investimento</p>
-            <p class="mt-1 text-2xl font-medium leading-none tracking-[-0.025em] text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</p>
+            <p class="text-2xl font-medium leading-none tracking-[-0.025em] text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</p>
             <p v-if="textoParcelas(props.curso)" class="mt-1.5 text-xs text-slate-500">
               ou até <span :class="props.tom.texto">{{ textoParcelas(props.curso) }}</span>
             </p>

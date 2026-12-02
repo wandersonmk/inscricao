@@ -108,8 +108,8 @@ const duvidas = computed(() => [
     <!-- Uma turma: texto à esquerda e o cartão à direita. Várias: título no
          centro e as turmas lado a lado logo abaixo. -->
     <section
-      class="mx-auto w-full max-w-7xl px-4 pb-16 pt-10 sm:px-6 sm:pt-16 lg:pb-24"
-      :class="variasTurmas ? 'lg:pt-16' : 'grid items-center gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:pt-20'"
+      class="mx-auto w-full px-4 pb-16 pt-10 sm:px-6 sm:pt-16 lg:pb-24"
+      :class="variasTurmas ? 'max-w-[90rem] lg:pt-16' : 'grid max-w-7xl items-center gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:pt-20'"
     >
       <div :class="variasTurmas ? 'mx-auto max-w-4xl text-center' : 'text-center lg:text-left'">
         <!-- Selo de vidro com borda em degradê -->

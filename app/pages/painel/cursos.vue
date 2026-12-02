@@ -46,7 +46,7 @@ async function carregar() {
 }
 
 /** "8 de 20 vagas" / "Lotada" (só com vagas definidas). */
-function situacaoVagas(curso: Curso): { texto: string, lotada: boolean } | null {
+function vagasDoCurso(curso: Curso): { texto: string, lotada: boolean } | null {
   if (!curso.vagas) return null
   const usadas = ocupadas.value[curso.id] ?? 0
   const restam = Math.max(curso.vagas - usadas, 0)
@@ -167,8 +167,9 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
     </div>
 
     <div v-else class="grid items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3">
-      <article v-for="curso in cursos" :key="curso.id" class="flex flex-col rounded-xl border border-border bg-card transition-colors hover:border-violet-500/40">
-        <div class="flex-1 p-4">
+      <article v-for="curso in cursos" :key="curso.id" class="cartao-curso flex flex-col" :class="{ fechado: !cursoNoSite(curso) }">
+        <span class="faixa" aria-hidden="true" />
+        <div class="relative flex-1 p-4 pt-5">
           <!-- Nome e ações -->
           <div class="flex items-start justify-between gap-2">
             <button type="button" class="min-w-0 text-left" @click="vendo = curso">
@@ -201,12 +202,12 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
               Na pré-matrícula
             </span>
             <span
-              v-if="situacaoVagas(curso)"
+              v-if="vagasDoCurso(curso)"
               class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5"
-              :class="situacaoVagas(curso)!.lotada ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300'"
+              :class="vagasDoCurso(curso)!.lotada ? 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300'"
             >
               <i class="fa-solid fa-user-group text-[9px]" aria-hidden="true" />
-              {{ situacaoVagas(curso)!.texto }}
+              {{ vagasDoCurso(curso)!.texto }}
             </span>
             <span v-if="pendenciaMatricula(curso)" class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-amber-700 dark:text-amber-300">
               {{ pendenciaMatricula(curso) }}
@@ -226,7 +227,7 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
         </div>
 
         <!-- Rodapé: link da matrícula e pagamento -->
-        <div class="flex items-center justify-between gap-2 border-t border-border px-4 py-2">
+        <div class="relative flex items-center justify-between gap-2 border-t border-border/80 bg-muted/30 px-4 py-2">
           <div class="flex items-center gap-1">
             <template v-if="cursoNoSite(curso)">
               <button
@@ -297,3 +298,68 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
     </AppModal>
   </div>
 </template>
+
+<style scoped>
+/* Cartão do curso: degradê bem sutil (violeta no canto de cima, fúcsia do
+   outro lado), faixa colorida no topo e sombra embaixo. Sobe um pouco no
+   hover. Curso fora do site: faixa cinza e sem a cor de fundo. */
+.cartao-curso {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1rem;
+  border: 1px solid hsl(var(--border));
+  background-color: hsl(var(--card));
+  background-image:
+    radial-gradient(120% 90% at 0% 0%, rgb(139 92 246 / 0.07), transparent 55%),
+    radial-gradient(90% 80% at 100% 100%, rgb(217 70 239 / 0.05), transparent 60%);
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.05),
+    0 8px 16px -8px rgb(15 23 42 / 0.10),
+    0 18px 36px -18px rgb(76 29 149 / 0.28);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.cartao-curso:hover {
+  border-color: rgb(139 92 246 / 0.35);
+  box-shadow:
+    0 2px 4px rgb(15 23 42 / 0.06),
+    0 12px 24px -10px rgb(15 23 42 / 0.14),
+    0 26px 48px -20px rgb(76 29 149 / 0.38);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cartao-curso:hover {
+    transform: translateY(-2px);
+  }
+}
+.faixa {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background-image: linear-gradient(90deg, #7c3aed, #a855f7 50%, #d946ef);
+}
+.cartao-curso.fechado {
+  background-image: none;
+}
+.cartao-curso.fechado .faixa {
+  background-image: linear-gradient(90deg, rgb(148 163 184 / 0.6), rgb(148 163 184 / 0.25));
+}
+
+/* Escuro: a cor aparece um pouco mais e a sombra vira profundidade. */
+:global(.dark) .cartao-curso {
+  background-image:
+    radial-gradient(120% 90% at 0% 0%, rgb(139 92 246 / 0.14), transparent 55%),
+    radial-gradient(90% 80% at 100% 100%, rgb(217 70 239 / 0.08), transparent 60%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.04),
+    0 18px 36px -20px rgb(0 0 0 / 0.85);
+}
+:global(.dark) .cartao-curso:hover {
+  border-color: rgb(167 139 250 / 0.35);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 22px 44px -18px rgb(0 0 0 / 0.9),
+    0 0 0 1px rgb(139 92 246 / 0.12);
+}
+:global(.dark) .cartao-curso.fechado {
+  background-image: none;
+}
+</style>

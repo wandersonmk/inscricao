@@ -3,7 +3,7 @@
 // <AppSelo tom="sucesso" ponto>Matrícula aberta</AppSelo>
 // <AppSelo icone="fa-solid fa-lock">Dados protegidos</AppSelo>
 const props = withDefaults(defineProps<{
-  tom?: 'neutro' | 'marca' | 'sucesso' | 'aviso'
+  tom?: 'neutro' | 'marca' | 'sucesso' | 'aviso' | 'perigo'
   /** Bolinha de status antes do texto. */
   ponto?: boolean
   /** A bolinha pulsa (algo "ao vivo", como matrícula aberta). */
@@ -27,14 +27,16 @@ const classesTom = computed(() => ({
   neutro: 'bg-white text-slate-700 ring-slate-900/10 shadow-[0_1px_2px_rgb(15_23_42/0.04)]',
   marca: 'bg-violet-50 text-violet-700 ring-violet-600/15',
   sucesso: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
-  aviso: 'bg-amber-50 text-amber-800 ring-amber-600/25'
+  aviso: 'bg-amber-50 text-amber-800 ring-amber-600/25',
+  perigo: 'bg-rose-50 text-rose-700 ring-rose-600/20'
 }[props.tom]))
 
 const corPonto = computed(() => ({
   neutro: 'bg-slate-400',
   marca: 'bg-violet-500',
   sucesso: 'bg-emerald-500',
-  aviso: 'bg-amber-500'
+  aviso: 'bg-amber-500',
+  perigo: 'bg-rose-500'
 }[props.tom]))
 
 const corIcone = computed(() => props.corIcone ?? (props.tom === 'neutro' ? 'text-violet-600' : ''))

@@ -171,7 +171,7 @@ const duvidas = computed(() => [
         <div class="mb-3 flex items-center justify-between gap-3 px-1">
           <h2 class="text-sm text-slate-500">{{ abertos.length ? 'Turmas abertas' : 'Turmas' }}</h2>
           <AppSelo v-if="abertos.length" tom="sucesso" ponto>{{ abertos.length }} {{ abertos.length === 1 ? 'disponível' : 'disponíveis' }}</AppSelo>
-          <AppSelo v-else tom="aviso">Todas lotadas</AppSelo>
+          <AppSelo v-else tom="aviso">Todas esgotadas</AppSelo>
         </div>
         <div class="flex flex-wrap justify-center gap-5">
           <InscricaoTurmaDestaque

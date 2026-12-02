@@ -44,7 +44,7 @@ export function montarTurma(curso: CursoTurma, inscricoes: AlunoTurma[], hoje: s
   const comecou = !!curso.inicio && curso.inicio < hoje
 
   let situacao = { texto: 'Matrícula aberta', classe: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }
-  if (restantes === 0) situacao = { texto: 'Lotada', classe: 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300' }
+  if (restantes === 0) situacao = { texto: 'Esgotada', classe: 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300' }
   else if (comecou) situacao = { texto: 'Em andamento', classe: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300' }
   else if (!curso.matricula_aberta) situacao = { texto: 'Matrícula fechada', classe: 'border-border bg-muted text-muted-foreground' }
 

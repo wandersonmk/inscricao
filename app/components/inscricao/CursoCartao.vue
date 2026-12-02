@@ -29,9 +29,9 @@ const lotada = computed(() => vagas.value?.tipo === 'lotada')
         </span>
         {{ lotada ? 'Turma completa' : 'Turma aberta' }}
       </span>
-      <AppSelo v-if="lotada" tom="aviso" icone="fa-solid fa-lock">Turma lotada</AppSelo>
+      <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
       <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
-      <AppSelo v-else tom="sucesso" ponto>Matrícula aberta</AppSelo>
+      <AppSelo v-else tom="sucesso" ponto pulsar>Matrícula aberta</AppSelo>
     </div>
 
     <div class="flex flex-1 flex-col px-6 pb-6 pt-5">

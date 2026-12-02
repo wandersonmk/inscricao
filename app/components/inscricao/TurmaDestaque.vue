@@ -26,14 +26,15 @@ const detalhes = computed(() => {
 </script>
 
 <template>
+  <!-- Sem h-full: na fileira (flex-wrap) os cartões esticam juntos e ficam da mesma altura. -->
   <article
-    class="cartao-site relative flex h-full flex-col overflow-hidden"
+    class="cartao-site relative flex flex-col overflow-hidden"
     :class="lotada ? 'bg-slate-50/80' : 'cartao-elevar'"
   >
     <span class="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r" :class="[props.tom.faixa, { 'opacity-40': lotada }]" aria-hidden="true" />
 
     <div class="flex flex-1 flex-col px-5 pb-5 pt-5">
-      <!-- Ícone na cor da turma + selo (nível ou situação das vagas) -->
+      <!-- Ícone na cor da turma + selos: nível e situação (Aberta / Últimas vagas / Turma esgotada) -->
       <div class="flex items-start justify-between gap-3">
         <span
           class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white"
@@ -42,9 +43,12 @@ const detalhes = computed(() => {
         >
           <i class="fa-solid fa-graduation-cap text-[13px]" />
         </span>
-        <AppSelo v-if="lotada" tom="aviso" icone="fa-solid fa-lock">Turma lotada</AppSelo>
-        <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
-        <AppSelo v-else-if="props.curso.nivel" tom="marca" icone="fa-solid fa-signal">{{ props.curso.nivel }}</AppSelo>
+        <div class="flex flex-wrap items-center justify-end gap-1.5">
+          <AppSelo v-if="props.curso.nivel" tom="marca" icone="fa-solid fa-signal">{{ props.curso.nivel }}</AppSelo>
+          <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
+          <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
+          <AppSelo v-else tom="sucesso" ponto pulsar>Aberta</AppSelo>
+        </div>
       </div>
 
       <h3 class="mt-4 text-[17px] font-medium leading-snug tracking-tight text-slate-950">{{ props.curso.nome }}</h3>

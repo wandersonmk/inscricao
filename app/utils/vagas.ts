@@ -9,7 +9,7 @@ export interface SituacaoVagas {
   total: number
   restantes: number
   ocupadas: number
-  /** Ex.: "Restam 8 vagas", "Últimas 3 vagas", "Última vaga", "Turma lotada". */
+  /** Ex.: "Restam 8 vagas", "Últimas 3 vagas", "Última vaga", "Turma esgotada". */
   texto: string
 }
 
@@ -18,7 +18,7 @@ export function situacaoVagas(curso: { vagas: number | null, vagasRestantes: num
   const total = curso.vagas
   const restantes = Math.max(0, Math.min(total, curso.vagasRestantes ?? total))
   const ocupadas = total - restantes
-  if (restantes === 0) return { tipo: 'lotada', total, restantes, ocupadas, texto: 'Turma lotada' }
+  if (restantes === 0) return { tipo: 'lotada', total, restantes, ocupadas, texto: 'Turma esgotada' }
   if (restantes === 1) return { tipo: 'poucas', total, restantes, ocupadas, texto: 'Última vaga' }
   if (restantes <= POUCAS_VAGAS) return { tipo: 'poucas', total, restantes, ocupadas, texto: `Últimas ${restantes} vagas` }
   return { tipo: 'livre', total, restantes, ocupadas, texto: `Restam ${restantes} vagas` }

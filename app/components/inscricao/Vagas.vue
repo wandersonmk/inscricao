@@ -44,7 +44,7 @@ const largura = computed(() => {
         <i :class="icone" class="text-[11px]" aria-hidden="true" />
         {{ vagas.texto }}
       </span>
-      <span class="tabular-nums text-slate-400">{{ vagas.total }} vagas na turma</span>
+      <span class="tabular-nums text-slate-400">turma de {{ vagas.total }} {{ vagas.total === 1 ? 'aluno' : 'alunos' }}</span>
     </div>
     <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
       <div class="barra h-full rounded-full" :class="corBarra" :style="{ width: largura }" />

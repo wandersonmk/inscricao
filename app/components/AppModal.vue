@@ -5,8 +5,8 @@ const aberto = defineModel<boolean>({ default: false })
 
 const props = withDefaults(defineProps<{
   titulo?: string
-  /** xl: formulários longos (seções em duas colunas no computador). */
-  largura?: 'sm' | 'md' | 'lg' | 'xl'
+  /** xl: formulários longos (seções em duas colunas); 2xl: formulários com abas. */
+  largura?: 'sm' | 'md' | 'lg' | 'xl' | '2xl'
   /** Impede fechar (ex.: enquanto salva). */
   travado?: boolean
 }>(), {
@@ -21,7 +21,8 @@ const classeLargura = computed(() => ({
   sm: 'max-w-sm',
   md: 'max-w-md',
   lg: 'max-w-2xl',
-  xl: 'max-w-5xl'
+  xl: 'max-w-5xl',
+  '2xl': 'max-w-6xl'
 }[props.largura]))
 
 function fechar() {
@@ -73,6 +74,11 @@ onBeforeUnmount(() => ligarEventos(false))
             >
               <i class="fa-solid fa-xmark" aria-hidden="true" />
             </button>
+          </div>
+
+          <!-- Abas (opcional): fixas abaixo do título, fora da rolagem. -->
+          <div v-if="$slots.abas" class="shrink-0 border-b border-border px-5">
+            <slot name="abas" />
           </div>
 
           <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">

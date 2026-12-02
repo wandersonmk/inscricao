@@ -1,9 +1,8 @@
 <script setup lang="ts">
-// Cadastro e edição de curso (<PainelCursoModal />), em seções:
-// Curso · Pagamento (valor, parcelas, link e Pix direto) · Turma · Onde aparece.
-// Matrícula aberta exige valor e link de pagamento (Pix e cartão).
-// Chave Pix: depois da matrícula a pessoa copia a chave e manda o comprovante
-// pelo WhatsApp informado aqui.
+// Cadastro e edição de curso (<PainelCursoModal />), em abas:
+// Curso (nome, frase e onde aparece) · Pagamento (valor, parcelas, juros, Pix
+// direto e link reserva) · Turma. Matrícula aberta exige só o valor: o site
+// cobra pelo Asaas. Ao salvar com erro, abre a aba onde está o problema.
 const aberto = defineModel<boolean>({ default: false })
 
 const props = defineProps<{ curso: Curso | null }>()
@@ -13,6 +12,26 @@ const supabase = useSupabase()
 
 type CampoErro = 'nome' | 'valor' | 'link' | 'ordem' | 'subtitulo' | 'carga' | 'encontros' | 'inicio'
   | 'agenda' | 'horario' | 'nivel' | 'professor' | 'parcelas' | 'parcelasMax' | 'chavePix' | 'pixTitular' | 'whatsappComprovante'
+
+type Aba = 'curso' | 'pagamento' | 'turma'
+const ABAS: { valor: Aba, titulo: string, icone: string, campos: CampoErro[] }[] = [
+  { valor: 'curso', titulo: 'Curso', icone: 'fa-book-open', campos: ['nome', 'subtitulo', 'ordem'] },
+  { valor: 'pagamento', titulo: 'Pagamento', icone: 'fa-wallet', campos: ['valor', 'parcelasMax', 'parcelas', 'link', 'chavePix', 'pixTitular', 'whatsappComprovante'] },
+  { valor: 'turma', titulo: 'Turma', icone: 'fa-calendar-days', campos: ['carga', 'encontros', 'inicio', 'agenda', 'horario', 'nivel', 'professor'] }
+]
+const aba = ref<Aba>('curso')
+const idAbas = useId()
+const abaTemErro = (a: (typeof ABAS)[number]) => a.campos.some(c => erros.value[c])
+
+/** Setas esquerda/direita trocam de aba (padrão de abas acessíveis). */
+function teclarAba(evento: KeyboardEvent) {
+  if (evento.key !== 'ArrowRight' && evento.key !== 'ArrowLeft') return
+  evento.preventDefault()
+  const i = ABAS.findIndex(a => a.valor === aba.value)
+  const proxima = ABAS[(i + (evento.key === 'ArrowRight' ? 1 : ABAS.length - 1)) % ABAS.length]!
+  aba.value = proxima.valor
+  nextTick(() => document.getElementById(`${idAbas}-aba-${proxima.valor}`)?.focus())
+}
 
 /** Quem paga a taxa do cartão nas parcelas. */
 type ModoJuros = 'escola' | 'aluno' | 'misto'
@@ -51,6 +70,7 @@ const salvando = ref(false)
 watch(aberto, (agora) => {
   if (!agora) return
   const c = props.curso
+  aba.value = 'curso'
   campoNome.value = c?.nome ?? ''
   campoValor.value = valorParaCampo(c?.valor)
   campoLink.value = c?.link_pagamento ?? ''
@@ -220,7 +240,12 @@ const previa = computed(() => {
 
 async function salvar() {
   const { ok, dados } = validar()
-  if (!ok) return
+  if (!ok) {
+    // Leva para a aba do problema (a atual, se o erro estiver nela).
+    const atual = ABAS.find(a => a.valor === aba.value)
+    if (!atual || !abaTemErro(atual)) aba.value = ABAS.find(abaTemErro)?.valor ?? aba.value
+    return
+  }
   salvando.value = true
   erroGeral.value = ''
   const linha = {
@@ -244,20 +269,80 @@ async function salvar() {
 </script>
 
 <template>
-  <AppModal v-model="aberto" :titulo="props.curso ? 'Editar curso' : 'Novo curso'" largura="xl" :travado="salvando">
-    <form id="form-curso" novalidate @submit.prevent="salvar">
-      <div class="grid lg:grid-cols-2">
-        <!-- Coluna 1: curso e pagamento -->
-        <div class="divide-y divide-border lg:pr-7">
-          <section class="space-y-3.5 pb-5">
-            <PainelSecaoTitulo icone="fa-book-open" titulo="Curso" texto="Nome e frase que aparecem no site." />
-            <AppInput v-model="campoNome" label="Nome do curso" :erro="erros.nome" />
-            <AppInput v-model="campoSubtitulo" label="Frase abaixo do nome (opcional)" placeholder="Aplicativos profissionais com Inteligência Artificial" :erro="erros.subtitulo" />
-          </section>
+  <AppModal v-model="aberto" :titulo="props.curso ? 'Editar curso' : 'Novo curso'" largura="2xl" :travado="salvando">
+    <template #abas>
+      <div role="tablist" aria-label="Partes do cadastro do curso" class="-mb-px flex gap-1 overflow-x-auto" @keydown="teclarAba">
+        <button
+          v-for="a in ABAS"
+          :id="`${idAbas}-aba-${a.valor}`"
+          :key="a.valor"
+          type="button"
+          role="tab"
+          :aria-selected="aba === a.valor"
+          :aria-controls="`${idAbas}-painel-${a.valor}`"
+          :tabindex="aba === a.valor ? 0 : -1"
+          class="relative inline-flex h-11 shrink-0 items-center gap-2 border-b-2 px-3.5 text-sm transition-colors"
+          :class="aba === a.valor
+            ? 'border-violet-500 text-foreground'
+            : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'"
+          @click="aba = a.valor"
+        >
+          <i class="fa-solid text-[13px]" :class="[a.icone, aba === a.valor ? 'text-violet-600 dark:text-violet-300' : '']" aria-hidden="true" />
+          {{ a.titulo }}
+          <span v-if="abaTemErro(a)" class="h-1.5 w-1.5 rounded-full bg-red-500" aria-hidden="true" />
+          <span v-if="abaTemErro(a)" class="sr-only">(tem campo para corrigir)</span>
+        </button>
+      </div>
+    </template>
 
-          <section class="space-y-3.5 py-5 lg:pb-0">
-            <PainelSecaoTitulo icone="fa-wallet" titulo="Pagamento" texto="Valor, parcelas e onde a pessoa paga." />
-            <div class="grid gap-3.5 sm:grid-cols-2">
+    <form id="form-curso" novalidate class="min-h-[min(30rem,calc(100dvh-16rem))]" @submit.prevent="salvar">
+      <!-- Aba Curso: nome, frase e onde aparece -->
+      <div
+        v-show="aba === 'curso'"
+        :id="`${idAbas}-painel-curso`"
+        role="tabpanel"
+        :aria-labelledby="`${idAbas}-aba-curso`"
+        class="grid gap-6 lg:grid-cols-2 lg:gap-8"
+      >
+        <section class="space-y-3.5">
+          <PainelSecaoTitulo icone="fa-book-open" titulo="Curso" texto="Nome e frase que aparecem no site." />
+          <AppInput v-model="campoNome" label="Nome do curso" :erro="erros.nome" />
+          <AppInput v-model="campoSubtitulo" label="Frase abaixo do nome (opcional)" placeholder="Aplicativos profissionais com Inteligência Artificial" :erro="erros.subtitulo" />
+        </section>
+
+        <section class="space-y-3.5 border-t border-border pt-6 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+          <PainelSecaoTitulo icone="fa-eye" titulo="Onde aparece" texto="Em quais links o curso entra e em que ordem." />
+          <div class="space-y-3 rounded-xl border border-border p-3.5">
+            <label class="flex cursor-pointer items-start gap-3 text-sm">
+              <input v-model="campoMatricula" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-violet-500">
+              <span>
+                Matrícula aberta
+                <span class="block text-xs text-muted-foreground">Aparece no site com o valor e o pagamento (Pix e cartão). Precisa do valor, na aba Pagamento.</span>
+              </span>
+            </label>
+            <label class="flex cursor-pointer items-start gap-3 text-sm">
+              <input v-model="campoPre" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-violet-500">
+              <span>
+                Aparece na pré-matrícula
+                <span class="block text-xs text-muted-foreground">Na lista de cursos de interesse (sem pagamento).</span>
+              </span>
+            </label>
+          </div>
+          <AppInput v-model="campoOrdem" label="Ordem na lista (menor primeiro)" inputmode="numeric" class="sm:max-w-[14rem]" :erro="erros.ordem" />
+        </section>
+      </div>
+
+      <!-- Aba Pagamento: valor e parcelas à esquerda; Pix direto e link reserva à direita -->
+      <div
+        v-show="aba === 'pagamento'"
+        :id="`${idAbas}-painel-pagamento`"
+        role="tabpanel"
+        :aria-labelledby="`${idAbas}-aba-pagamento`"
+        class="grid gap-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:gap-8"
+      >
+        <section class="space-y-3.5">
+          <PainelSecaoTitulo icone="fa-wallet" titulo="Valor e parcelas" texto="Pix e cartão pelo Asaas, direto no site." />
+          <div class="grid gap-3.5 sm:grid-cols-2">
               <AppInput
                 v-model="campoValor"
                 label="Valor"
@@ -311,23 +396,19 @@ async function salvar() {
                 O cartão cai em até 2 dias úteis (antecipação automática do Asaas). Nas parcelas com juros, o aluno paga as taxas do cartão (3,49% até 6x, 3,99% até 12x, 4,29% até 21x, mais R$ 0,49) e da antecipação (1,60% ao mês por parcela), e a escola recebe o valor cheio do curso. Nas sem juros, as taxas são da escola.
               </p>
             </div>
+            <p v-else class="rounded-lg bg-muted/40 px-3 py-2 text-xs text-muted-foreground ring-1 ring-inset ring-border">
+              Sem máximo de parcelas, o cartão aceita só à vista. Coloque 2 ou mais para parcelar (o Asaas aceita até 21x).
+            </p>
+        </section>
 
-            <AppInput
-              v-model="campoLink"
-              label="Link de pagamento reserva (InfinitePay, opcional)"
-              type="url"
-              inputmode="url"
-              placeholder="https://"
-              :erro="erros.link"
-            />
-            <p class="-mt-2 text-xs text-muted-foreground">O site cobra pelo Asaas. Este link só aparece se o Asaas estiver fora do ar.</p>
-
+        <section class="space-y-3.5 border-t border-border pt-6 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
+          <PainelSecaoTitulo icone="fa-life-ring" titulo="Reserva" texto="Opcional: só aparece se o Asaas estiver fora do ar." />
             <div class="space-y-3 rounded-xl border border-border bg-muted/40 p-3.5">
               <div class="flex items-start gap-2.5">
                 <i class="fa-brands fa-pix mt-0.5 text-teal-600 dark:text-teal-300" aria-hidden="true" />
                 <div>
                   <p class="text-sm">Pix direto <span class="text-xs text-muted-foreground">(opcional)</span></p>
-                  <p class="text-xs text-muted-foreground">Depois da matrícula, a pessoa copia a chave e aparece o botão para mandar o comprovante pelo WhatsApp.</p>
+                  <p class="text-xs text-muted-foreground">A pessoa copia a chave e aparece o botão para mandar o comprovante pelo WhatsApp.</p>
                 </div>
               </div>
               <div class="grid gap-3.5 sm:grid-cols-2">
@@ -356,49 +437,40 @@ async function salvar() {
                 />
               </div>
             </div>
-          </section>
-        </div>
 
-        <!-- Coluna 2: turma e onde aparece -->
-        <div class="divide-y divide-border border-t border-border lg:border-l lg:border-t-0 lg:pl-7">
-          <section class="space-y-3.5 py-5 lg:pt-0">
-            <PainelSecaoTitulo icone="fa-calendar-days" titulo="Turma" texto="Opcional: o site mostra só o que estiver preenchido." />
-            <div class="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
-              <AppInput v-model="campoCarga" label="Horas" inputmode="numeric" placeholder="30" :erro="erros.carga" />
-              <AppInput v-model="campoEncontros" label="Encontros" inputmode="numeric" placeholder="10" :erro="erros.encontros" />
-              <AppInput v-model="campoInicio" label="Início" inputmode="numeric" placeholder="18/01/2027" :formatar="formatarDataDigitada" :erro="erros.inicio" class="col-span-2 sm:col-span-1" />
-            </div>
-            <div class="grid gap-3.5 sm:grid-cols-[1fr_9rem]">
-              <AppInput v-model="campoAgenda" label="Dias das aulas" placeholder="Segundas, quartas e sextas" :erro="erros.agenda" />
-              <AppInput v-model="campoHorario" label="Horário" placeholder="18h às 21h" :erro="erros.horario" />
-            </div>
-            <div class="grid gap-3.5 sm:grid-cols-2">
-              <AppInput v-model="campoNivel" label="Nível" placeholder="Iniciante" :erro="erros.nivel" />
-              <AppInput v-model="campoProfessor" label="Professor" placeholder="Nome" :erro="erros.professor" />
-            </div>
-          </section>
+            <AppInput
+              v-model="campoLink"
+              label="Link de pagamento reserva (InfinitePay, opcional)"
+              type="url"
+              inputmode="url"
+              placeholder="https://"
+              :erro="erros.link"
+            />
+            <p class="-mt-2 text-xs text-muted-foreground">Botão "Pagar via Pix ou cartão" que abre a InfinitePay.</p>
+        </section>
+      </div>
 
-          <section class="space-y-3.5 pt-5">
-            <PainelSecaoTitulo icone="fa-eye" titulo="Onde aparece" texto="Em quais links o curso entra e em que ordem." />
-            <div class="space-y-3 rounded-xl border border-border p-3.5">
-              <label class="flex cursor-pointer items-start gap-3 text-sm">
-                <input v-model="campoMatricula" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-violet-500">
-                <span>
-                  Matrícula aberta
-                  <span class="block text-xs text-muted-foreground">Aparece no site com o valor e o pagamento. Precisa de valor e link.</span>
-                </span>
-              </label>
-              <label class="flex cursor-pointer items-start gap-3 text-sm">
-                <input v-model="campoPre" type="checkbox" class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-violet-500">
-                <span>
-                  Aparece na pré-matrícula
-                  <span class="block text-xs text-muted-foreground">Na lista de cursos de interesse (sem pagamento).</span>
-                </span>
-              </label>
-            </div>
-            <AppInput v-model="campoOrdem" label="Ordem na lista (menor primeiro)" inputmode="numeric" class="sm:max-w-[14rem]" :erro="erros.ordem" />
-          </section>
-        </div>
+      <!-- Aba Turma -->
+      <div
+        v-show="aba === 'turma'"
+        :id="`${idAbas}-painel-turma`"
+        role="tabpanel"
+        :aria-labelledby="`${idAbas}-aba-turma`"
+      >
+        <section class="space-y-3.5">
+          <PainelSecaoTitulo icone="fa-calendar-days" titulo="Turma" texto="Opcional: o site mostra só o que estiver preenchido." />
+          <div class="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+            <AppInput v-model="campoCarga" label="Horas" inputmode="numeric" placeholder="30" :erro="erros.carga" />
+            <AppInput v-model="campoEncontros" label="Encontros" inputmode="numeric" placeholder="10" :erro="erros.encontros" />
+            <AppInput v-model="campoInicio" label="Início" inputmode="numeric" placeholder="18/01/2027" :formatar="formatarDataDigitada" :erro="erros.inicio" />
+            <AppInput v-model="campoHorario" label="Horário" placeholder="18h às 21h" :erro="erros.horario" />
+          </div>
+          <div class="grid gap-3.5 lg:grid-cols-4">
+            <AppInput v-model="campoAgenda" label="Dias das aulas" placeholder="Segundas, quartas e sextas" :erro="erros.agenda" class="lg:col-span-2" />
+            <AppInput v-model="campoNivel" label="Nível" placeholder="Iniciante" :erro="erros.nivel" />
+            <AppInput v-model="campoProfessor" label="Professor" placeholder="Nome" :erro="erros.professor" />
+          </div>
+        </section>
       </div>
 
       <p v-if="erroGeral" role="alert" class="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-red-600 dark:text-red-300">

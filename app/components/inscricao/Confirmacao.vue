@@ -69,6 +69,7 @@ const etapas = [
 <template>
   <InscricaoBoasVindas
     v-if="matricula && pago"
+    :inscricao-id="props.resultado.id"
     :nome="props.resultado.nome"
     :curso-nome="props.resultado.cursoNome"
     :valor="totalPago ?? props.resultado.valor"

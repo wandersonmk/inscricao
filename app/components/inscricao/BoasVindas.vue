@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { APP } from '~/constants/app'
+import type { DadosComprovante } from '~/utils/comprovante'
 
 // Parabéns e boas-vindas quando o pagamento da matrícula é aprovado
-// (<InscricaoBoasVindas :nome :curso-nome :valor :curso :whatsapp :meio :parcelas />).
+// (<InscricaoBoasVindas :inscricao-id :nome :curso-nome :valor :curso :whatsapp :meio :parcelas />).
 // Mostra só fatos: curso, dados da turma cadastrados no painel e o local.
+// Embaixo, o comprovante de inscrição para baixar e mandar para a equipe.
 const props = defineProps<{
+  /** Id da inscrição (o número do comprovante sai dele). */
+  inscricaoId: string
   nome: string
   cursoNome: string | null
   valor: number | null
@@ -47,10 +51,30 @@ const turma = computed(() => {
   return itens
 })
 
+const numero = numeroDaInscricao(props.inscricaoId)
+const site = useRequestURL().host
+
+/** Conversa com a equipe, pronta para anexar o comprovante. */
 const linkEquipe = computed(() => {
   if (!props.whatsapp) return ''
-  return linkWhatsApp(props.whatsapp, `Olá! Sou ${props.nome} e acabei de confirmar minha matrícula${props.cursoNome ? ` no ${props.cursoNome}` : ''}.`)
+  return linkWhatsApp(
+    props.whatsapp,
+    `Olá! Sou ${props.nome} e minha matrícula${props.cursoNome ? ` no ${props.cursoNome}` : ''} foi confirmada (inscrição nº ${numero}). Estou enviando o comprovante de inscrição para darmos andamento ao contrato.`
+  )
 })
+
+const dadosComprovante = computed<DadosComprovante>(() => ({
+  nome: props.nome.trim(),
+  curso: props.cursoNome,
+  turma: turma.value.filter(t => t.rotulo !== 'Local').map(({ rotulo, texto }) => ({ rotulo, texto })),
+  local: enderecoCompleto,
+  pagamento: formaPaga.value.replace(' · aprovado', ''),
+  valor: props.valor,
+  numero,
+  emitidoEm: new Date(),
+  whatsappEquipe: props.whatsapp ? formatarTelefone(props.whatsapp.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '')) : null,
+  site
+}))
 
 const passos = [
   { rotulo: 'Dados enviados', icone: 'fa-check' },
@@ -158,35 +182,19 @@ onMounted(() => titulo.value?.focus({ preventScroll: true }))
         </div>
       </dl>
 
-      <ul class="mt-6 space-y-2.5 text-sm text-slate-600">
-        <li class="flex gap-2.5">
-          <i class="fa-solid fa-receipt mt-1 w-4 text-center text-xs text-slate-400" aria-hidden="true" />
-          {{ dicaComprovante }}
-        </li>
-        <li class="flex gap-2.5">
-          <i class="fa-solid fa-camera mt-1 w-4 text-center text-xs text-slate-400" aria-hidden="true" />
-          Tire um print desta tela para guardar os dados da turma.
-        </li>
-      </ul>
+      <p class="mt-3 flex gap-2.5 text-[13px] text-slate-500">
+        <i class="fa-solid fa-receipt mt-0.5 w-4 text-center text-xs text-slate-400" aria-hidden="true" />
+        {{ dicaComprovante }}
+      </p>
 
-      <div class="mt-6 flex flex-col gap-2.5 sm:flex-row">
-        <a
-          v-if="linkEquipe"
-          :href="linkEquipe"
-          target="_blank"
-          rel="noopener"
-          class="inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#25D366] sm:flex-1 px-4 text-[15px] text-white shadow-[0_8px_20px_-8px_rgb(37_211_102/0.7)] transition-colors hover:bg-[#1ebe5b]"
-        >
-          <i class="fa-brands fa-whatsapp text-lg" aria-hidden="true" />
-          Falar com a equipe
-        </a>
-        <NuxtLink
-          to="/"
-          class="inline-flex h-12 items-center justify-center rounded-xl bg-white sm:flex-1 text-[15px] text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-slate-50"
-        >
-          Voltar para o início
-        </NuxtLink>
-      </div>
+      <InscricaoComprovante :dados="dadosComprovante" :link-whatsapp="linkEquipe" class="mt-6" />
+
+      <NuxtLink
+        to="/"
+        class="mt-5 inline-flex h-12 w-full items-center justify-center rounded-xl bg-white text-[15px] text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-slate-50"
+      >
+        Voltar para o início
+      </NuxtLink>
     </div>
   </div>
 </template>

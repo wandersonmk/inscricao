@@ -19,7 +19,7 @@ onBeforeUnmount(() => clearTimeout(espera))
 watch(aberto, () => { copiado.value = null })
 
 const linkMatricula = computed(() => (props.curso && import.meta.client ? linkDaMatricula(props.curso) : ''))
-const parcelamento = computed(() => (props.curso ? textoParcelas({ parcelas: props.curso.parcelas, parcelasMax: props.curso.parcelas_max }) : ''))
+const parcelamento = computed(() => (props.curso ? textoParcelas({ parcelas: props.curso.parcelas, parcelasMax: props.curso.parcelas_max, valor: props.curso.valor }) : ''))
 </script>
 
 <template>

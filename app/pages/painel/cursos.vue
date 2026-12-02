@@ -217,8 +217,8 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
           <!-- Valor e turma -->
           <div class="mt-3 flex items-baseline gap-2">
             <p class="text-lg font-medium tracking-tight tabular-nums">{{ curso.valor === null ? 'Sem valor' : formatarMoeda(curso.valor) }}</p>
-            <p v-if="textoParcelas({ parcelas: curso.parcelas, parcelasMax: curso.parcelas_max })" class="text-xs text-muted-foreground">
-              até {{ textoParcelas({ parcelas: curso.parcelas, parcelasMax: curso.parcelas_max }) }}
+            <p v-if="textoParcelas({ parcelas: curso.parcelas, parcelasMax: curso.parcelas_max, valor: curso.valor })" class="text-xs text-muted-foreground">
+              até {{ textoParcelas({ parcelas: curso.parcelas, parcelasMax: curso.parcelas_max, valor: curso.valor }) }}
             </p>
           </div>
           <p class="mt-1 truncate text-xs text-muted-foreground" :title="resumoDaTurma(curso)">

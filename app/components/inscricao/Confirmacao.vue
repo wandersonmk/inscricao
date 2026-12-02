@@ -26,7 +26,7 @@ const opcoesCartao = props.resultado.cartao?.opcoes ?? []
 const maxCartao = opcoesCartao.length
 const textoCartao = opcoesCartao.length
   ? textoParcelas({ parcelas: opcoesCartao.filter(o => !o.juros).length, parcelasMax: opcoesCartao.length })
-  : textoParcelas({ parcelas: props.parcelas ?? null, parcelasMax: props.curso?.parcelasMax })
+  : textoParcelas({ parcelas: props.parcelas ?? null, parcelasMax: props.curso?.parcelasMax, valor: props.curso?.valor })
 
 /** Pagamento online pelo Asaas (Pix e/ou cartão). Sem ele, vale o link e a chave do curso. */
 const online = matricula.value && !pago.value && (props.resultado.pix !== null || props.resultado.cartao !== null)

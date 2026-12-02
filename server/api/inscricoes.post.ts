@@ -1,6 +1,7 @@
 // POST /api/inscricoes: salva uma pré-matrícula ou matrícula.
 // A matrícula é salva ANTES de mostrar o botão de pagamento (PRD): assim a
 // equipe encontra a pessoa mesmo que ela não pague.
+import { carregarCursosPublicos } from '../utils/cursos'
 import { cobraPeloAsaas, prepararPagamentoOnline } from '../utils/pagamento'
 
 const CAMPOS: CampoInscricao[] = [
@@ -50,15 +51,23 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
 
   const outro = form.cursoId === OUTRO_CURSO
 
-  // Turma lotada (todas as vagas com pagamento confirmado): não abre matrícula nova.
+  // Mesma regra do site: turma lotada (todas as vagas pagas) ou valor abaixo
+  // do mínimo do Asaas não abre matrícula nova. Curso fechado o banco recusa.
   if (tipo === 'matricula' && !outro) {
-    const vagas = await chamarFuncaoSupabase<{ id: string, restantes: number | null }[]>('academy_cursos_vagas')
-      .catch(() => [])
-    if (vagas.find(v => v.id === form.cursoId)?.restantes === 0) {
+    const curso = (await carregarCursosPublicos().catch(() => [])).find(c => c.id === form.cursoId)
+    if (curso && !curso.aceitaMatricula && curso.valor !== null) {
+      const lotada = curso.vagas !== null && curso.vagasRestantes === 0
       throw createError({
         statusCode: 409,
-        statusMessage: 'Turma lotada',
-        data: { erros: { cursoId: 'As vagas desta turma acabaram. Escolha outra turma ou faça uma pré-matrícula.' }, cursoIndisponivel: true }
+        statusMessage: lotada ? 'Turma lotada' : 'Matrícula indisponível',
+        data: {
+          erros: {
+            cursoId: lotada
+              ? 'As vagas desta turma acabaram. Escolha outra turma ou faça uma pré-matrícula.'
+              : 'A matrícula deste curso não está disponível agora. Escolha outra turma ou faça uma pré-matrícula.'
+          },
+          cursoIndisponivel: true
+        }
       })
     }
   }

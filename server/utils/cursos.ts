@@ -1,4 +1,5 @@
 import type { CursoPublico } from '#shared/types/academy'
+import { VALOR_MINIMO_ASAAS } from '#shared/utils/cartao'
 import { chamarFuncaoSupabase, erroDoSupabase } from './supabase'
 
 /** Cursos do site público, com os detalhes da turma, parcelas e vagas (site e assistente). */
@@ -39,12 +40,14 @@ export async function carregarCursosPublicos(): Promise<CursoPublico[]> {
   return linhas.map((linha) => {
     const vaga = vagasDe.get(linha.id)
     const restantes = vaga?.vagas == null ? null : (vaga.restantes ?? 0)
+    const valor = linha.valor === null ? null : Number(linha.valor)
     return {
       id: linha.id,
       nome: linha.nome,
-      valor: linha.valor === null ? null : Number(linha.valor),
+      valor,
       // Turma lotada não aceita matrícula nova (a pré-matrícula continua).
-      aceitaMatricula: linha.aceita_matricula && restantes !== 0,
+      // Valor abaixo do mínimo do Asaas também não: não daria para pagar.
+      aceitaMatricula: linha.aceita_matricula && restantes !== 0 && valor !== null && valor >= VALOR_MINIMO_ASAAS,
       aceitaPreMatricula: linha.aceita_pre_matricula,
       subtitulo: linha.subtitulo,
       cargaHoras: linha.carga_horas,

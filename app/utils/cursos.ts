@@ -1,9 +1,12 @@
 // Regras e textos de um curso no painel (lista e janela "Visualizar curso").
+import { VALOR_MINIMO_ASAAS } from '#shared/utils/cartao'
 
 /** Por que a matrícula marcada como aberta ainda não aparece no site. */
 export function pendenciaMatricula(curso: Curso): string {
   if (!curso.matricula_aberta) return ''
   if (curso.valor === null) return 'Falta o valor'
+  // Abaixo do mínimo o Asaas não gera Pix nem cartão: o site não abre a matrícula.
+  if (Number(curso.valor) < VALOR_MINIMO_ASAAS) return 'Valor abaixo de R$ 5,00: sem Pix e cartão'
   // O site cobra pelo Asaas: o link da InfinitePay é só reserva (opcional).
   return ''
 }

@@ -60,7 +60,9 @@ Depois de salvar a matrícula, a pessoa escolhe entre duas abas:
 - **Do aluno:** à vista sem juros; parcelado, o aluno paga a taxa do Asaas.
 - **Misto:** sem juros até um número (ex.: 3x) e, acima dele, o aluno paga (ex.: 4x a 12x).
 
-Nas parcelas com juros o total é calculado para a escola receber o valor cheio do curso, já descontada a taxa (2,99% à vista, 3,49% até 6x, 3,99% até 12x, 4,29% até 21x, mais R$ 0,49). As taxas ficam em `shared/utils/cartao.ts`: se o Asaas mudar, atualize lá. O total é sempre recalculado no servidor (nunca vem do navegador), e a parcela mínima é R$ 5,00.
+**Recebimento em até 2 dias úteis:** a antecipação automática do cartão está ligada na conta Asaas (vale para todas as cobranças no cartão da conta). Sem ela, o cartão cai em 32 dias, uma parcela por mês. A taxa da conta é 1,15% ao mês no à vista e 1,60% ao mês no parcelado, sobre o líquido de cada parcela, pelos dias antecipados.
+
+Nas parcelas com juros o total é calculado para a escola receber o valor cheio do curso, já descontadas as taxas do cartão (2,99% à vista, 3,49% até 6x, 3,99% até 12x, 4,29% até 21x, mais R$ 0,49) e da antecipação. Nas parcelas sem juros e no à vista, as taxas são da escola. As taxas ficam em `shared/utils/cartao.ts` (`ANTECIPACAO_CARTAO.ativa = false` se a antecipação for desligada no Asaas). O total é sempre recalculado no servidor (nunca vem do navegador), e a parcela mínima é R$ 5,00.
 
 A tela confere o pagamento sozinha a cada poucos segundos e também quando a pessoa volta para a aba. Quando cai, a matrícula vira "pagamento confirmado", com a forma (Pix ou cartão) e o id da cobrança no Asaas, e aparece a tela de parabéns e boas-vindas. As outras cobranças pendentes daquela matrícula são removidas, para ninguém pagar duas vezes.
 
@@ -69,7 +71,7 @@ A tela confere o pagamento sozinha a cada poucos segundos e também quando a pes
   - `NUXT_ASAAS_API_URL`: `https://api.asaas.com/v3` (produção) ou `https://api-sandbox.asaas.com/v3` (testes).
   - `NUXT_ASAAS_WEBHOOK_TOKEN`: o mesmo token cadastrado no webhook do Asaas.
   - `NUXT_ACADEMY_SEGREDO`: segredo que libera a confirmação no banco. O banco guarda só o hash, em `academy_segredos`.
-- **Sem chave ou sem segredo:** o site segue como antes, com o link de pagamento e a chave Pix do curso. O mesmo acontece se o Asaas falhar na hora da matrícula.
+- **Sem chave ou sem segredo:** o site mostra o link reserva (InfinitePay) e a chave Pix do curso, se houver. O mesmo acontece se o Asaas falhar na hora da matrícula. Sem link e sem chave Pix, a tela avisa que a equipe vai chamar a pessoa no WhatsApp. O link reserva é opcional: para o curso aparecer no site bastam matrícula aberta e valor.
 - **Webhook:** no Asaas, em Integrações → Webhooks, cadastre:
   - URL: `https://inscricao.agzapacademy.com.br/api/asaas/webhook`;
   - token de autenticação: o valor de `NUXT_ASAAS_WEBHOOK_TOKEN`;

@@ -4,7 +4,7 @@
 export function pendenciaMatricula(curso: Curso): string {
   if (!curso.matricula_aberta) return ''
   if (curso.valor === null) return 'Falta o valor'
-  if (!curso.link_pagamento) return 'Falta o link'
+  // O site cobra pelo Asaas: o link da InfinitePay é só reserva (opcional).
   return ''
 }
 

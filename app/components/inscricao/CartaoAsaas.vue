@@ -74,7 +74,7 @@ async function pagar() {
           placeholder="Escolha as parcelas"
         />
         <p v-if="escolhida?.juros" class="mt-2 text-xs leading-relaxed text-slate-500">
-          Com juros: o total de <span class="tabular-nums text-slate-700">{{ formatarMoeda(escolhida.total) }}</span> inclui a taxa do cartão.
+          Com juros: o total de <span class="tabular-nums text-slate-700">{{ formatarMoeda(escolhida.total) }}</span> inclui as taxas do cartão.
         </p>
       </template>
       <p v-else class="text-sm text-slate-600">

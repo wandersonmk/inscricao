@@ -636,9 +636,10 @@ begin
     if v_cidade is null then raise exception 'dados_invalidos' using errcode = '22023', detail = 'cidade'; end if;
     if v_uf is null then raise exception 'dados_invalidos' using errcode = '22023', detail = 'uf'; end if;
 
+    -- Link da InfinitePay opcional desde a seção 18.
     select * into v_curso from public.academy_cursos c
      where c.id = v_curso_id and c.matricula_aberta
-       and c.valor is not null and c.link_pagamento is not null;
+       and c.valor is not null;
     if not found then
       raise exception 'curso_indisponivel' using errcode = 'P0001';
     end if;
@@ -1014,3 +1015,33 @@ as $$
 $$;
 revoke all on function public.academy_cursos_cartao() from public;
 grant execute on function public.academy_cursos_cartao() to anon, authenticated;
+
+-- 18 · Link da InfinitePay opcional (migração academy_25_link_pagamento_opcional)
+-- O site cobra pelo Asaas; o link de pagamento do curso virou reserva (aparece
+-- só se o Asaas falhar na hora da matrícula). Matrícula aberta + valor já
+-- bastam para o curso aparecer e aceitar matrícula. Em academy_enviar_inscricao
+-- (seção 15) a busca do curso da matrícula deixou de exigir o link:
+--   where c.id = v_curso_id and c.matricula_aberta and c.valor is not null;
+-- (a migração trocou só esse trecho da função, sem mudar o resto).
+create or replace function public.academy_cursos_site()
+returns table (id uuid, nome text, valor numeric, aceita_matricula boolean, aceita_pre_matricula boolean, subtitulo text, carga_horas smallint, encontros smallint, inicio date, agenda text, horario text, nivel text, professor text, parcelas smallint)
+language sql stable security definer set search_path = ''
+as $$
+  select c.id, c.nome,
+    case when c.matricula_aberta then c.valor end,
+    (c.matricula_aberta and c.valor is not null),
+    c.mostrar_na_pre_matricula, c.subtitulo, c.carga_horas, c.encontros, c.inicio,
+    c.agenda, c.horario, c.nivel, c.professor,
+    case when c.matricula_aberta then c.parcelas end
+  from public.academy_cursos c
+  where c.mostrar_na_pre_matricula or (c.matricula_aberta and c.valor is not null)
+  order by c.ordem, c.nome;
+$$;
+
+create or replace function public.academy_cursos_cartao()
+returns table (id uuid, parcelas smallint, parcelas_max smallint)
+language sql stable security definer set search_path = ''
+as $$
+  select c.id, c.parcelas, c.parcelas_max from public.academy_cursos c
+   where c.matricula_aberta and c.valor is not null;
+$$;

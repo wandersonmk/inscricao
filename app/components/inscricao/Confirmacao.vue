@@ -221,26 +221,34 @@ const etapas = [
       </div>
 
       <template v-else-if="matricula">
-        <a
-          v-if="props.resultado.linkPagamento"
-          :href="props.resultado.linkPagamento"
-          target="_blank"
-          rel="noopener"
-          class="botao-site mt-6 h-14 w-full whitespace-nowrap rounded-xl px-4 text-[15px] sm:text-base"
+        <!-- Reserva: só quando o Asaas não respondeu na hora da matrícula -->
+        <template v-if="props.resultado.linkPagamento">
+          <a
+            :href="props.resultado.linkPagamento"
+            target="_blank"
+            rel="noopener"
+            class="botao-site mt-6 h-14 w-full whitespace-nowrap rounded-xl px-4 text-[15px] sm:text-base"
+          >
+            <i class="fa-solid fa-lock text-sm" aria-hidden="true" />
+            Pagar via Pix ou cartão de crédito
+          </a>
+          <div class="mt-4 flex flex-col items-center gap-2.5">
+            <AppPagamentos />
+            <p class="text-center text-xs leading-relaxed text-slate-500">
+              O pagamento abre em outra aba, no link seguro da InfinitePay. Depois de pagar, a equipe confere e confirma sua matrícula.
+            </p>
+          </div>
+        </template>
+        <p
+          v-else-if="!props.resultado.chavePix"
+          class="mt-6 rounded-xl bg-slate-50 px-4 py-3 text-sm leading-relaxed text-slate-600 ring-1 ring-inset ring-slate-900/5"
         >
-          <i class="fa-solid fa-lock text-sm" aria-hidden="true" />
-          Pagar via Pix ou cartão de crédito
-        </a>
-        <div class="mt-4 flex flex-col items-center gap-2.5">
-          <AppPagamentos />
-          <p class="text-center text-xs leading-relaxed text-slate-500">
-            O pagamento abre em outra aba, no link seguro da InfinitePay. Depois de pagar, a equipe confere e confirma sua matrícula.
-          </p>
-        </div>
+          Sua matrícula está salva. A equipe vai chamar você no WhatsApp para combinar o pagamento.
+        </p>
 
         <!-- Pix direto (quando o curso tem chave) -->
         <template v-if="props.resultado.chavePix">
-          <div class="my-6 flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
+          <div v-if="props.resultado.linkPagamento" class="my-6 flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
             <span class="h-px flex-1 bg-slate-200" />
             ou pague direto pelo Pix
             <span class="h-px flex-1 bg-slate-200" />
@@ -252,6 +260,7 @@ const etapas = [
             :valor="props.resultado.valor"
             :curso="props.resultado.cursoNome"
             :nome="props.resultado.nome"
+            :class="props.resultado.linkPagamento ? '' : 'mt-6'"
           />
         </template>
       </template>

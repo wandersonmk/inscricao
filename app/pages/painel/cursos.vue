@@ -205,12 +205,12 @@ const BOTAO_ICONE = 'flex h-8 w-8 items-center justify-center rounded-lg text-mu
           <div class="flex items-center gap-2.5 text-xs">
             <span
               class="inline-flex items-center gap-1"
-              :class="curso.link_pagamento ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-300'"
-              :title="curso.link_pagamento ? 'Link de pagamento informado' : 'Sem link de pagamento'"
+              :class="curso.link_pagamento ? 'text-muted-foreground' : 'text-muted-foreground/70'"
+              :title="curso.link_pagamento ? 'Link reserva (InfinitePay) informado' : 'Sem link reserva (opcional)'"
             >
               <i class="fa-solid fa-link text-[11px]" aria-hidden="true" />
-              <i :class="curso.link_pagamento ? 'fa-solid fa-check text-green-600 dark:text-green-400' : 'fa-solid fa-xmark'" class="text-[10px]" aria-hidden="true" />
-              <span class="sr-only">{{ curso.link_pagamento ? 'Link de pagamento informado' : 'Sem link de pagamento' }}</span>
+              <i :class="curso.link_pagamento ? 'fa-solid fa-check text-green-600 dark:text-green-400' : 'fa-solid fa-minus'" class="text-[10px]" aria-hidden="true" />
+              <span class="sr-only">{{ curso.link_pagamento ? 'Link reserva informado' : 'Sem link reserva' }}</span>
             </span>
             <span
               class="inline-flex items-center gap-1"

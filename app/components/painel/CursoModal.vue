@@ -113,8 +113,8 @@ function validar() {
   if (campoValor.value.trim() && (valor === null || valor <= 0)) e.valor = 'Informe um valor maior que zero.'
   else if (campoMatricula.value && valor === null) e.valor = 'Para abrir a matrícula, informe o valor.'
   const link = campoLink.value.trim()
+  // Opcional: o site cobra pelo Asaas; o link só aparece se o Asaas falhar.
   if (link && !/^https:\/\/\S+$/i.test(link)) e.link = 'O link precisa começar com https://'
-  else if (campoMatricula.value && !link) e.link = 'Para abrir a matrícula, informe o link de pagamento.'
   if (!/^-?\d+$/.test(campoOrdem.value.trim())) e.ordem = 'Use um número inteiro.'
 
   const subtitulo = lerTexto(campoSubtitulo.value, 160)
@@ -145,7 +145,7 @@ function validar() {
     else if (maximo < 3) e.parcelas = 'Para misturar, o máximo precisa ser 3 ou mais.'
     else {
       const ate = lerInteiro(campoParcelas.value, 2, maximo - 1)
-      if (!ate) e.parcelas = `De 2 a ${maximo - 1}.`
+      if (!ate) e.parcelas = `De 2 a ${maximo - 1} (menor que o máximo de ${maximo}x).`
       else parcelas = ate
     }
   }
@@ -188,6 +188,16 @@ function validar() {
 
 /** Máximo de parcelas digitado (0 = vazio ou inválido). */
 const maximoAtual = computed(() => lerInteiro(campoParcelasMax.value, 1, MAX_PARCELAS_CARTAO) ?? 0)
+
+/** No misto, o "sem juros até" precisa ficar abaixo do máximo de parcelas. */
+const avisoMisto = computed(() => {
+  if (campoJuros.value !== 'misto') return ''
+  const max = maximoAtual.value
+  const ate = lerInteiro(campoParcelas.value, 1, 99)
+  if (max > 1 && max < 3) return `Com máximo de ${max}x não dá para misturar. Aumente o máximo de parcelas (ao lado do valor), por exemplo para 12.`
+  if (ate && ate >= max) return `O máximo de parcelas está em ${max}x, então não sobra parcela com juros. Para o aluno poder parcelar acima de ${ate}x pagando a taxa, aumente o máximo de parcelas (ao lado do valor), por exemplo para 12. O Asaas aceita até 21x.`
+  return ''
+})
 
 /** Como o parcelamento vai aparecer para o aluno, com o valor digitado. */
 const previa = computed(() => {
@@ -256,7 +266,7 @@ async function salvar() {
                 :formatar="formatarReais"
                 :erro="erros.valor"
               />
-              <AppInput v-model="campoParcelasMax" label="Parcelas no cartão (máximo)" inputmode="numeric" placeholder="12" :erro="erros.parcelasMax" />
+              <AppInput v-model="campoParcelasMax" label="Máximo de parcelas no cartão" inputmode="numeric" placeholder="12" :erro="erros.parcelasMax" />
             </div>
 
             <!-- Quem paga os juros do parcelamento -->
@@ -291,17 +301,20 @@ async function salvar() {
                 class="sm:max-w-[14rem]"
                 :erro="erros.parcelas"
               />
+              <p v-if="avisoMisto" class="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-800 ring-1 ring-inset ring-amber-500/30 dark:text-amber-200">
+                {{ avisoMisto }}
+              </p>
               <p v-if="previa" class="rounded-lg bg-card px-3 py-2 text-xs ring-1 ring-inset ring-border">
                 <span class="text-muted-foreground">No site:</span> {{ previa }}
               </p>
               <p class="text-xs leading-relaxed text-muted-foreground">
-                Nas parcelas com juros, o aluno paga a taxa do Asaas (3,49% até 6x, 3,99% até 12x, 4,29% até 21x, mais R$ 0,49) e a escola recebe o valor cheio do curso.
+                O cartão cai em até 2 dias úteis (antecipação automática do Asaas). Nas parcelas com juros, o aluno paga as taxas do cartão (3,49% até 6x, 3,99% até 12x, 4,29% até 21x, mais R$ 0,49) e da antecipação (1,60% ao mês por parcela), e a escola recebe o valor cheio do curso. Nas sem juros, as taxas são da escola.
               </p>
             </div>
 
             <AppInput
               v-model="campoLink"
-              label="Link de pagamento reserva (InfinitePay)"
+              label="Link de pagamento reserva (InfinitePay, opcional)"
               type="url"
               inputmode="url"
               placeholder="https://"

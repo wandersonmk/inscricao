@@ -10,8 +10,9 @@ const resultado = ref<ResultadoEnvio | null>(null)
 </script>
 
 <template>
-  <!-- Fundo levemente tingido: os cartões se destacam, como no "Como funciona" do início. -->
-  <div class="min-h-full border-t border-slate-900/[0.04] bg-gradient-to-b from-slate-50/60 via-slate-50/80 to-violet-50/50">
+  <!-- Fundo com luzes de cor passando atrás dos cartões (InscricaoFundo). -->
+  <div class="relative isolate min-h-full border-t border-slate-900/[0.04]">
+    <InscricaoFundo />
     <div class="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12 lg:py-16">
       <div v-if="resultado" class="mx-auto max-w-xl">
         <InscricaoConfirmacao :resultado="resultado" />
@@ -47,7 +48,7 @@ const resultado = ref<ResultadoEnvio | null>(null)
           </div>
           <h1 class="mt-4 text-3xl font-medium tracking-[-0.025em] text-slate-950 sm:text-4xl">Deixe seu interesse</h1>
           <p class="mt-3 text-slate-600">Conte o que você quer aprender. A equipe fala com você pelo WhatsApp.</p>
-          <InscricaoProximosPassos tipo="pre_matricula" class="cartao-site mt-8 hidden p-6 lg:block" />
+          <InscricaoProximosPassos tipo="pre_matricula" class="cartao-site cartao-tinta mt-8 hidden p-6 lg:block" />
         </aside>
 
         <div>
@@ -57,7 +58,7 @@ const resultado = ref<ResultadoEnvio | null>(null)
             @enviado="resultado = $event"
             @curso-indisponivel="refresh()"
           />
-          <InscricaoProximosPassos tipo="pre_matricula" class="cartao-site mt-8 p-6 lg:hidden" />
+          <InscricaoProximosPassos tipo="pre_matricula" class="cartao-site cartao-tinta mt-8 p-6 lg:hidden" />
         </div>
       </div>
     </div>

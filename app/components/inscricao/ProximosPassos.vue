@@ -22,7 +22,7 @@ const passos = computed(() => props.tipo === 'matricula'
       <li v-for="(passo, i) in passos" :key="passo.titulo" class="flex items-start gap-2.5">
         <span
           class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] tabular-nums"
-          :class="i === 0 ? 'bg-violet-600 text-white' : 'bg-white text-slate-700 ring-1 ring-inset ring-slate-400'"
+          :class="i === 0 ? 'bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white shadow-[0_3px_8px_-2px_rgb(124_58_237/0.55)]' : 'bg-white text-slate-700 ring-1 ring-inset ring-slate-400'"
           aria-hidden="true"
         >{{ i + 1 }}</span>
         <p class="text-sm leading-snug text-slate-700">

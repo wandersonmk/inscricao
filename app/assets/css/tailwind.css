@@ -111,6 +111,13 @@
       0 8px 16px -6px rgb(15 23 42 / 0.10),
       0 28px 56px -16px rgb(76 29 149 / 0.24);
   }
+  /* Cartão com um toque de cor: violeta no canto de cima e fúcsia no de baixo,
+     bem leves, sobre o branco do cartão (resumo e próximos passos). */
+  .cartao-tinta {
+    background-image:
+      radial-gradient(120% 130% at 0% 0%, rgb(139 92 246 / 0.10), transparent 55%),
+      radial-gradient(100% 110% at 100% 100%, rgb(217 70 239 / 0.07), transparent 55%);
+  }
   /* Cartão que sobe um pouco no hover (passos, dúvidas). */
   .cartao-elevar {
     transition: transform 0.25s ease, box-shadow 0.25s ease;

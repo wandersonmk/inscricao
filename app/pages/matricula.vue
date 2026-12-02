@@ -20,8 +20,9 @@ const cursoAtual = ref<CursoPublico | null>(
 </script>
 
 <template>
-  <!-- Fundo levemente tingido: os cartões se destacam, como no "Como funciona" do início. -->
-  <div class="min-h-full border-t border-slate-900/[0.04] bg-gradient-to-b from-slate-50/60 via-slate-50/80 to-violet-50/50">
+  <!-- Fundo com luzes de cor passando atrás dos cartões (InscricaoFundo). -->
+  <div class="relative isolate min-h-full border-t border-slate-900/[0.04]">
+    <InscricaoFundo />
     <div class="mx-auto w-full max-w-5xl px-4 pb-10 pt-4 sm:px-6 sm:pt-6 lg:pb-14 lg:pt-8">
       <div v-if="resultado" class="mx-auto max-w-[620px]">
         <InscricaoConfirmacao :resultado="resultado" :parcelas="cursoAtual?.parcelas" :curso="cursoAtual" />
@@ -70,7 +71,7 @@ const cursoAtual = ref<CursoPublico | null>(
 
           <aside class="space-y-3 lg:sticky lg:top-24" aria-label="Resumo da matrícula">
             <InscricaoResumo :curso="cursoAtual" class="hidden lg:block" />
-            <InscricaoProximosPassos class="cartao-site p-4" />
+            <InscricaoProximosPassos class="cartao-site cartao-tinta p-4" />
             <p v-if="temPre" class="px-1 text-center text-sm leading-snug text-slate-700 lg:text-left">
               Não encontrou o curso que procura?
               <NuxtLink to="/pre-matricula" class="text-violet-700 underline underline-offset-4 hover:text-violet-800">Faça uma pré-matrícula</NuxtLink>

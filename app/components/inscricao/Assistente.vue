@@ -7,6 +7,7 @@
 // campos de 16px, contraste alto, "Passo 2 de 6 — Seu nome" por extenso,
 // botão Voltar com texto e erros em palavras simples, com ícone, sob o campo.
 import { APP } from '~/constants/app'
+import { tomDaTurma } from '~/constants/turmas'
 
 type Etapa = 'curso' | 'nome' | 'whatsapp' | 'cpf' | 'endereco' | 'revisao'
 
@@ -247,7 +248,7 @@ function aviso(campo: CampoInscricao): string | undefined {
   <div ref="caixa" class="scroll-mt-20 sm:scroll-mt-24">
     <div class="cartao-site relative overflow-hidden" :class="{ tremer }">
       <!-- Onde a pessoa está: "Passo 2 de 6 — Seu nome" e a barra -->
-      <div class="border-b border-slate-900/[0.07] px-5 py-3.5 sm:px-6">
+      <div class="topo-etapas border-b border-slate-900/[0.07] px-5 py-3.5 sm:px-6">
         <div class="flex items-center gap-2.5">
           <span
             :key="etapa"
@@ -264,7 +265,7 @@ function aviso(campo: CampoInscricao): string | undefined {
         </div>
         <div class="mt-2.5 flex gap-1" aria-hidden="true">
           <span v-for="(e, i) in ETAPAS" :key="e" class="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200">
-            <span class="block h-full origin-left rounded-full bg-violet-600 transition-transform duration-500 ease-out" :class="i <= indice ? 'scale-x-100' : 'scale-x-0'" />
+            <span class="block h-full origin-left rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-500 transition-transform duration-500 ease-out" :class="i <= indice ? 'scale-x-100' : 'scale-x-0'" />
           </span>
         </div>
       </div>
@@ -282,21 +283,23 @@ function aviso(campo: CampoInscricao): string | undefined {
                 <!-- 1. Curso -->
                 <template v-if="etapa === 'curso'">
                   <div role="radiogroup" :aria-label="matricula ? 'Curso' : 'Curso de interesse'" class="space-y-2.5">
+                    <!-- Cada curso com a cor da sua turma (a mesma do início): faixa
+                         na lateral, degradê bem leve no fundo e sombra colorida. -->
                     <button
-                      v-for="curso in props.cursos"
+                      v-for="(curso, i) in props.cursos"
                       :key="curso.id"
                       type="button"
                       role="radio"
                       :aria-checked="form.cursoId === curso.id"
-                      class="opcao flex min-h-[56px] w-full items-center gap-3 rounded-xl border bg-white px-4 py-3 text-left transition-[border-color,box-shadow,background-color] duration-200 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/20"
-                      :class="form.cursoId === curso.id
-                        ? 'border-violet-600 bg-violet-50/50 shadow-[0_0_0_1px_theme(colors.violet.600)]'
-                        : 'border-slate-300 shadow-[0_1px_2px_rgb(15_23_42/0.04)] hover:border-slate-400'"
+                      class="opcao opcao-curso relative flex min-h-[56px] w-full items-center gap-3 overflow-hidden rounded-xl py-3 pl-5 pr-4 text-left focus-visible:outline-none"
+                      :class="{ escolhida: form.cursoId === curso.id }"
+                      :style="{ '--tom': tomDaTurma(i).rgb }"
                       @click="escolher(curso.id)"
                     >
+                      <span class="faixa-opcao absolute inset-y-0 left-0 w-1 bg-gradient-to-b" :class="tomDaTurma(i).faixa" aria-hidden="true" />
                       <span
                         class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors"
-                        :class="form.cursoId === curso.id ? 'marcado border-violet-600 bg-violet-600' : 'border-slate-400 bg-white'"
+                        :class="form.cursoId === curso.id ? ['marcado border-transparent bg-gradient-to-br', tomDaTurma(i).faixa] : 'border-slate-400 bg-white'"
                         aria-hidden="true"
                       >
                         <i v-if="form.cursoId === curso.id" class="fa-solid fa-check text-[9px] text-white" />
@@ -304,7 +307,7 @@ function aviso(campo: CampoInscricao): string | undefined {
                       <span class="min-w-0 flex-1">
                         <span class="block break-words text-[15px] font-medium leading-snug text-slate-950">{{ curso.nome }}</span>
                         <span v-if="linhaDoCurso(curso)" class="mt-0.5 block text-sm leading-snug text-slate-600">{{ linhaDoCurso(curso) }}</span>
-                        <span v-if="matricula && textoParcelas(curso)" class="block text-sm leading-snug text-violet-700">ou até {{ textoParcelas(curso) }}</span>
+                        <span v-if="matricula && textoParcelas(curso)" class="block text-sm leading-snug" :class="tomDaTurma(i).texto">ou até {{ textoParcelas(curso) }}</span>
                         <span v-if="matricula && situacaoVagas(curso)?.tipo === 'poucas'" class="mt-1 flex items-center gap-1.5 text-xs text-amber-700">
                           <i class="fa-solid fa-fire text-[10px] text-amber-500" aria-hidden="true" />
                           {{ situacaoVagas(curso)!.texto }}
@@ -590,6 +593,63 @@ function aviso(campo: CampoInscricao): string | undefined {
 </template>
 
 <style scoped>
+/* Topo do cartão (Passo X de Y): um tom violeta bem leve que some para o branco. */
+.topo-etapas {
+  background-image:
+    radial-gradient(90% 180% at 0% 0%, rgb(139 92 246 / 0.10), transparent 60%),
+    radial-gradient(70% 160% at 100% 0%, rgb(217 70 239 / 0.07), transparent 60%);
+}
+
+/* Opção de curso: fundo com a cor da turma (--tom) bem suave, faixa na
+   lateral e sombra colorida. Escolhida: contorno e cor mais fortes. */
+.opcao-curso {
+  background-color: #fff;
+  background-image:
+    radial-gradient(140% 170% at 0% 0%, rgb(var(--tom) / 0.08), transparent 55%),
+    linear-gradient(120deg, transparent 45%, rgb(var(--tom) / 0.06));
+  box-shadow:
+    0 0 0 1px rgb(15 23 42 / 0.1),
+    0 1px 2px rgb(15 23 42 / 0.05),
+    0 8px 18px -12px rgb(var(--tom) / 0.4);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+.faixa-opcao {
+  opacity: 0.45;
+  transition: opacity 0.2s ease;
+}
+@media (hover: hover) {
+  .opcao-curso:not(.escolhida):hover {
+    box-shadow:
+      0 0 0 1px rgb(var(--tom) / 0.4),
+      0 2px 4px rgb(15 23 42 / 0.05),
+      0 14px 26px -14px rgb(var(--tom) / 0.5);
+  }
+  .opcao-curso:hover .faixa-opcao {
+    opacity: 0.8;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .opcao-curso:not(.escolhida):hover {
+    transform: translateY(-1px);
+  }
+}
+.opcao-curso.escolhida {
+  background-image:
+    radial-gradient(140% 170% at 0% 0%, rgb(var(--tom) / 0.16), transparent 58%),
+    linear-gradient(120deg, rgb(var(--tom) / 0.03) 30%, rgb(var(--tom) / 0.11));
+  box-shadow:
+    0 0 0 2px rgb(var(--tom)),
+    0 16px 30px -16px rgb(var(--tom) / 0.65);
+}
+.opcao-curso.escolhida .faixa-opcao {
+  opacity: 1;
+}
+.opcao-curso:focus-visible {
+  box-shadow:
+    0 0 0 2px rgb(var(--tom)),
+    0 0 0 6px rgb(var(--tom) / 0.2);
+}
+
 /* Troca de etapa: desliza para o lado em que a pessoa está indo. */
 .frente-enter-active,
 .frente-leave-active,

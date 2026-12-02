@@ -37,19 +37,19 @@ const detalhes = computed(() => {
     <span class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r" :class="[props.tom.faixa, { 'opacity-40': lotada }]" aria-hidden="true" />
     <span class="veu pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-br" :class="props.tom.faixa" aria-hidden="true" />
 
-    <div class="relative flex flex-1 flex-col p-5">
+    <div class="relative flex flex-1 flex-col px-5 pb-4 pt-[18px]">
       <!-- Ícone + nome + selos (nível e situação) -->
-      <div class="flex items-start gap-3.5">
+      <div class="flex items-start gap-3">
         <span
-          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white"
+          class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white"
           :class="[props.tom.faixa, lotada ? 'opacity-50' : props.tom.sombra]"
           aria-hidden="true"
         >
-          <i class="fa-solid fa-graduation-cap text-[15px]" />
+          <i class="fa-solid fa-graduation-cap text-[14px]" />
         </span>
         <div class="min-w-0 flex-1">
-          <h3 class="text-lg font-medium leading-tight tracking-[-0.015em] text-slate-950">{{ props.curso.nome }}</h3>
-          <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <h3 class="text-[17px] font-medium leading-tight tracking-[-0.015em] text-slate-950">{{ props.curso.nome }}</h3>
+          <div class="mt-1 flex flex-wrap items-center gap-1.5">
             <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
             <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
             <AppSelo v-else tom="sucesso" ponto pulsar>Aberta</AppSelo>
@@ -58,14 +58,15 @@ const detalhes = computed(() => {
         </div>
       </div>
 
-      <p v-if="props.curso.subtitulo" class="mt-3 line-clamp-2 text-sm leading-relaxed text-slate-500">{{ props.curso.subtitulo }}</p>
+      <!-- Uma linha só: o texto inteiro aparece ao parar o mouse (title). -->
+      <p v-if="props.curso.subtitulo" class="mt-2.5 truncate text-sm text-slate-500" :title="props.curso.subtitulo">{{ props.curso.subtitulo }}</p>
 
       <!-- Detalhes em etiquetas, lado a lado -->
-      <ul v-if="detalhes.length" class="mt-3.5 flex flex-wrap gap-1.5 text-xs text-slate-700">
+      <ul v-if="detalhes.length" class="mt-2.5 flex flex-wrap gap-1.5 text-xs text-slate-700">
         <li
           v-for="d in detalhes"
           :key="d.icone"
-          class="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 ring-1 ring-inset ring-slate-900/[0.08]"
+          class="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-[3px] ring-1 ring-inset ring-slate-900/[0.08]"
         >
           <i class="text-[11px]" :class="[d.icone, props.tom.texto]" aria-hidden="true" />
           {{ d.texto }}
@@ -73,13 +74,13 @@ const detalhes = computed(() => {
       </ul>
 
       <!-- Vagas, valor e botão sempre no pé: alinhados entre os cartões lado a lado -->
-      <div class="mt-auto pt-4">
-        <InscricaoVagas :curso="props.curso" :tom="props.tom" class="mb-4" />
+      <div class="mt-auto pt-3">
+        <InscricaoVagas :curso="props.curso" :tom="props.tom" class="mb-3" />
 
-        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-3 border-t border-slate-900/[0.07] pt-4">
+        <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 border-t border-slate-900/[0.07] pt-3">
           <div v-if="props.curso.valor !== null" class="min-w-0" :class="{ 'opacity-60': lotada }">
-            <p class="text-2xl font-medium leading-none tracking-[-0.025em] text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</p>
-            <p v-if="textoParcelas(props.curso)" class="mt-1.5 text-xs text-slate-500">
+            <p class="text-[22px] font-medium leading-none tracking-[-0.025em] text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</p>
+            <p v-if="textoParcelas(props.curso)" class="mt-1 text-xs text-slate-500">
               ou até <span :class="props.tom.texto">{{ textoParcelas(props.curso) }}</span>
             </p>
           </div>
@@ -87,7 +88,7 @@ const detalhes = computed(() => {
           <NuxtLink
             v-if="!lotada"
             :to="`/matricula?curso=${props.curso.id}`"
-            class="botao-site group h-11 shrink-0 gap-1.5 px-5 text-sm"
+            class="botao-site group h-10 shrink-0 gap-1.5 px-5 text-sm"
             :aria-label="`Matricular-se no ${props.curso.nome}`"
           >
             Matricular-se
@@ -96,7 +97,7 @@ const detalhes = computed(() => {
           <NuxtLink
             v-else-if="props.curso.aceitaPreMatricula"
             to="/pre-matricula"
-            class="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-white px-5 text-sm text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-[background-color,transform] duration-200 hover:bg-slate-50 motion-safe:active:scale-[0.97]"
+            class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-5 text-sm text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-[background-color,transform] duration-200 hover:bg-slate-50 motion-safe:active:scale-[0.97]"
             :aria-label="`Entrar na lista de espera do ${props.curso.nome}`"
           >
             <i class="fa-regular fa-bell text-xs text-violet-600" aria-hidden="true" />

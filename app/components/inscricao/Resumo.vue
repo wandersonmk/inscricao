@@ -17,7 +17,7 @@ const parcelas = computed(() => (props.curso ? textoParcelas(props.curso) : ''))
 
 <template>
   <!-- Celular: linha compacta que abre os detalhes -->
-  <div v-if="props.modo === 'linha' && props.curso" class="cartao-site overflow-hidden">
+  <div v-if="props.modo === 'linha' && props.curso" class="cartao-site cartao-tinta overflow-hidden">
     <button
       type="button"
       class="flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500"
@@ -49,7 +49,7 @@ const parcelas = computed(() => (props.curso ? textoParcelas(props.curso) : ''))
   </div>
 
   <!-- Computador: cartão ao lado do formulário -->
-  <div v-else-if="props.modo === 'cartao'" class="cartao-site overflow-hidden">
+  <div v-else-if="props.modo === 'cartao'" class="cartao-site cartao-tinta overflow-hidden">
     <Transition name="troca" mode="out-in">
       <div v-if="props.curso" :key="props.curso.id">
         <div class="px-4 pb-3 pt-4">
@@ -58,7 +58,7 @@ const parcelas = computed(() => (props.curso ? textoParcelas(props.curso) : ''))
           <p v-if="props.curso.subtitulo" class="mt-0.5 text-[13px] leading-snug text-slate-600">{{ props.curso.subtitulo }}</p>
         </div>
         <InscricaoCursoDetalhes :curso="props.curso" variante="lista" class="border-t border-slate-900/[0.07] px-4 py-3" />
-        <div v-if="props.curso.valor !== null" class="border-t border-dashed border-slate-200 bg-slate-50/80 px-4 py-3">
+        <div v-if="props.curso.valor !== null" class="border-t border-dashed border-violet-200/70 bg-violet-50/40 px-4 py-3">
           <p class="flex items-baseline justify-between gap-4">
             <span class="text-sm text-slate-700">Total</span>
             <span class="text-xl font-medium tracking-tight text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</span>
@@ -74,7 +74,7 @@ const parcelas = computed(() => (props.curso ? textoParcelas(props.curso) : ''))
       </div>
 
       <div v-else key="vazio" class="flex items-center gap-3 p-4">
-        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-50 text-violet-700 ring-1 ring-inset ring-violet-600/15" aria-hidden="true">
+        <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 to-fuchsia-500 text-white shadow-[0_6px_14px_-4px_rgb(124_58_237/0.55)]" aria-hidden="true">
           <i class="fa-solid fa-graduation-cap text-[13px]" />
         </span>
         <p class="text-sm leading-snug text-slate-700">Escolha o curso no primeiro passo para ver o valor aqui.</p>

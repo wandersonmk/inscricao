@@ -107,9 +107,10 @@ const duvidas = computed(() => [
     <!-- ============ Topo ============ -->
     <!-- Uma turma: texto à esquerda e o cartão à direita. Várias: título no
          centro e as turmas lado a lado logo abaixo. -->
+    <!-- Várias turmas: topo enxuto, para as turmas aparecerem logo, até em telas menores. -->
     <section
-      class="mx-auto w-full px-4 pb-16 pt-10 sm:px-6 sm:pt-16 lg:pb-24"
-      :class="variasTurmas ? 'max-w-[90rem] lg:pt-16' : 'grid max-w-7xl items-center gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:pt-20'"
+      class="mx-auto w-full px-4 pb-16 sm:px-6 lg:pb-24"
+      :class="variasTurmas ? 'max-w-[90rem] pt-7 sm:pt-10 lg:pt-11' : 'grid max-w-7xl items-center gap-12 pt-10 sm:pt-16 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:pt-20'"
     >
       <div :class="variasTurmas ? 'mx-auto max-w-4xl text-center' : 'text-center lg:text-left'">
         <!-- Selo de vidro com borda em degradê -->
@@ -124,7 +125,7 @@ const duvidas = computed(() => [
         </NuxtLink>
 
         <h1
-          class="surgir mt-7 text-balance text-[2.35rem] font-medium leading-[1.04] tracking-[-0.04em] text-slate-950 sm:text-6xl lg:text-[4.1rem]"
+          class="surgir mt-5 text-balance text-[2rem] font-medium leading-[1.08] tracking-[-0.035em] text-slate-950 sm:text-[2.6rem] lg:text-[3.25rem]"
           style="--atraso: 60ms"
         >
           Sua matrícula na
@@ -132,7 +133,7 @@ const duvidas = computed(() => [
           em poucos minutos
         </h1>
         <p
-          class="surgir mx-auto mt-6 max-w-2xl text-pretty text-[17px] leading-relaxed text-slate-600 sm:text-lg"
+          class="surgir mx-auto mt-4 max-w-2xl text-pretty text-base leading-relaxed text-slate-600 sm:text-[17px]"
           :class="{ 'lg:mx-0': !variasTurmas }"
           style="--atraso: 120ms"
         >
@@ -141,15 +142,15 @@ const duvidas = computed(() => [
 
         <div
           v-if="abertos.length"
-          class="surgir mt-9 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-center"
+          class="surgir mt-7 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-center"
           :class="{ 'lg:justify-start': !variasTurmas }"
           style="--atraso: 180ms"
         >
-          <NuxtLink :to="linkPrincipal" class="botao-site botao-destaque group h-[52px] px-7 text-base">
+          <NuxtLink :to="linkPrincipal" class="botao-site botao-destaque group h-12 px-7 text-base">
             Começar minha matrícula
             <i class="fa-solid fa-arrow-right text-sm transition-transform group-hover:translate-x-1" aria-hidden="true" />
           </NuxtLink>
-          <a href="#como-funciona" class="botao-vidro group h-[52px]">
+          <a href="#como-funciona" class="botao-vidro group h-12">
             Como funciona
             <i class="fa-solid fa-chevron-down text-[10px] text-violet-500 transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
           </a>
@@ -158,7 +159,7 @@ const duvidas = computed(() => [
         <!-- Confiança, em uma linha (várias turmas; com uma turma ficam os números abaixo) -->
         <ul
           v-if="variasTurmas"
-          class="surgir mx-auto mt-8 flex max-w-2xl flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13px] text-slate-500"
+          class="surgir mx-auto mt-5 flex max-w-2xl flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13px] text-slate-500"
           style="--atraso: 240ms"
         >
           <li class="flex items-center gap-2"><i class="fa-solid fa-bolt text-[11px] text-violet-500" aria-hidden="true" />Leva uns 2 minutos</li>
@@ -180,7 +181,7 @@ const duvidas = computed(() => [
            computador; a última linha incompleta fica centralizada. -->
       <div
         v-if="variasTurmas"
-        class="surgir mx-auto mt-14 w-full"
+        class="surgir mx-auto mt-9 w-full lg:mt-10"
         :class="tresColunas ? 'max-w-xl md:max-w-none' : 'max-w-xl md:max-w-5xl'"
         style="--atraso: 220ms"
       >

@@ -686,3 +686,149 @@ begin
     'chave_pix', v_pix, 'pix_titular', v_pix_titular, 'whatsapp_comprovante', v_whatsapp_comprovante);
 end;
 $function$;
+
+
+-- 14 · Vendas no dashboard (migração academy_15_metricas_vendas) ----------------
+-- Substitui a função da seção 10: mesmas chaves + vendas_confirmado,
+-- vendas_aguardando e vendas_por_dia (R$, só matrícula). Confirmado conta no dia
+-- da confirmação do pagamento (pagamento_confirmado_em); aguardando, no dia da
+-- inscrição (criada_em). Dias no horário de Brasília; o gráfico mostra pelo menos 7.
+create or replace function public.academy_metricas(inicio timestamptz, fim timestamptz)
+returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_dia_fim date;
+  v_dia_inicio date;
+  v_inicio_grafico timestamptz;
+  r jsonb;
+begin
+  if not public.academy_eh_equipe() then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  if inicio is null or fim is null or fim <= inicio or fim - inicio > interval '400 days' then
+    raise exception 'periodo_invalido' using errcode = '22023';
+  end if;
+
+  v_dia_fim := ((fim - interval '1 microsecond') at time zone 'America/Sao_Paulo')::date;
+  v_dia_inicio := least((inicio at time zone 'America/Sao_Paulo')::date, v_dia_fim - 6);
+  v_inicio_grafico := v_dia_inicio::timestamp at time zone 'America/Sao_Paulo';
+
+  with ev as (
+    select e.visitante, e.evento, e.origem
+    from public.academy_eventos e
+    where e.criado_em >= inicio and e.criado_em < fim
+  ),
+  enviou as (
+    select distinct e.visitante
+    from public.academy_eventos e
+    where e.evento = 'envio' and e.criado_em < fim
+  ),
+  ins as (
+    select i.tipo, i.status, i.valor, i.curso_nome
+    from public.academy_inscricoes i
+    where i.criada_em >= inicio and i.criada_em < fim
+  ),
+  conf as (
+    select i.valor
+    from public.academy_inscricoes i
+    where i.status = 'pagamento_confirmado'
+      and i.pagamento_confirmado_em >= inicio and i.pagamento_confirmado_em < fim
+  ),
+  pend as (
+    select i.valor from public.academy_inscricoes i where i.status = 'aguardando_pagamento'
+  )
+  select jsonb_build_object(
+    'visitantes', (select count(distinct visitante) from ev where evento = 'visita'),
+    'comecaram', (select count(distinct visitante) from ev where evento = 'inicio'),
+    'enviaram', (select count(distinct visitante) from ev where evento = 'envio'),
+    'sem_inscricao', (
+      select count(distinct ev.visitante) from ev
+      where ev.evento = 'visita' and ev.visitante not in (select visitante from enviou)
+    ),
+    'pararam_no_formulario', (
+      select count(distinct ev.visitante) from ev
+      where ev.evento = 'inicio' and ev.visitante not in (select visitante from enviou)
+    ),
+    'inscricoes', (select count(*) from ins),
+    'matriculas', (select count(*) from ins where tipo = 'matricula'),
+    'pre_matriculas', (select count(*) from ins where tipo = 'pre_matricula'),
+    'aguardando', (select count(*) from ins where status = 'aguardando_pagamento'),
+    'aguardando_valor', (select coalesce(sum(valor), 0) from ins where status = 'aguardando_pagamento'),
+    'confirmados', (select count(*) from conf),
+    'confirmados_valor', (select coalesce(sum(valor), 0) from conf),
+    'pendentes_total', (select count(*) from pend),
+    'pendentes_valor', (select coalesce(sum(valor), 0) from pend),
+    'origens', (
+      select coalesce(jsonb_agg(o order by o.visitantes desc, o.origem), '[]'::jsonb) from (
+        select coalesce(ev.origem, 'direto') as origem,
+               count(distinct ev.visitante) as visitantes,
+               count(distinct ev.visitante) filter (where ev.visitante in (select visitante from enviou)) as inscritos
+        from ev where ev.evento = 'visita'
+        group by 1 order by 2 desc limit 8
+      ) o
+    ),
+    'cursos', (
+      select coalesce(jsonb_agg(c order by c.inscricoes desc, c.curso), '[]'::jsonb) from (
+        select coalesce(ins.curso_nome, 'Outro curso') as curso,
+               count(*) as inscricoes,
+               count(*) filter (where ins.status = 'pagamento_confirmado') as confirmados
+        from ins group by 1 order by 2 desc limit 10
+      ) c
+    ),
+    'por_dia', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'dia', d.dia, 'visitantes', coalesce(v.n, 0), 'inscricoes', coalesce(i.n, 0)
+             ) order by d.dia), '[]'::jsonb)
+      from (select g::date as dia from generate_series(v_dia_inicio, v_dia_fim, interval '1 day') g) d
+      left join (
+        select (e.criado_em at time zone 'America/Sao_Paulo')::date as dia, count(distinct e.visitante) as n
+        from public.academy_eventos e
+        where e.evento = 'visita' and e.criado_em >= v_inicio_grafico and e.criado_em < fim
+        group by 1
+      ) v using (dia)
+      left join (
+        select (x.criada_em at time zone 'America/Sao_Paulo')::date as dia, count(*) as n
+        from public.academy_inscricoes x
+        where x.criada_em >= v_inicio_grafico and x.criada_em < fim
+        group by 1
+      ) i using (dia)
+    ),
+    -- Vendas (R$, só matrícula) no período.
+    'vendas_confirmado', (
+      select coalesce(sum(x.valor), 0)
+      from public.academy_inscricoes x
+      where x.tipo = 'matricula' and x.status = 'pagamento_confirmado'
+        and x.pagamento_confirmado_em >= inicio and x.pagamento_confirmado_em < fim
+    ),
+    'vendas_aguardando', (
+      select coalesce(sum(valor), 0) from ins
+      where tipo = 'matricula' and status = 'aguardando_pagamento'
+    ),
+    -- Vendas por dia: mesmos dias do gráfico (pelo menos 7).
+    'vendas_por_dia', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'dia', d.dia, 'confirmado', coalesce(c.valor, 0), 'aguardando', coalesce(p.valor, 0)
+             ) order by d.dia), '[]'::jsonb)
+      from (select g::date as dia from generate_series(v_dia_inicio, v_dia_fim, interval '1 day') g) d
+      left join (
+        select (x.pagamento_confirmado_em at time zone 'America/Sao_Paulo')::date as dia, sum(x.valor) as valor
+        from public.academy_inscricoes x
+        where x.tipo = 'matricula' and x.status = 'pagamento_confirmado'
+          and x.pagamento_confirmado_em >= v_inicio_grafico and x.pagamento_confirmado_em < fim
+        group by 1
+      ) c using (dia)
+      left join (
+        select (x.criada_em at time zone 'America/Sao_Paulo')::date as dia, sum(x.valor) as valor
+        from public.academy_inscricoes x
+        where x.tipo = 'matricula' and x.status = 'aguardando_pagamento'
+          and x.criada_em >= v_inicio_grafico and x.criada_em < fim
+        group by 1
+      ) p using (dia)
+    )
+  ) into r;
+
+  return r;
+end;
+$$;
+revoke all on function public.academy_metricas(timestamptz, timestamptz) from public, anon;
+grant execute on function public.academy_metricas(timestamptz, timestamptz) to authenticated;

@@ -89,7 +89,7 @@ const linkComprovante = computed(() => {
           :href="linkComprovante"
           target="_blank"
           rel="noopener"
-          class="mt-3 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] text-[15px] text-white shadow-[0_8px_20px_-8px_rgb(37_211_102/0.7)] transition-colors hover:bg-[#1ebe5b]"
+          class="mt-3 inline-flex h-12 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-[#25D366] px-3 text-sm text-white sm:text-[15px] shadow-[0_8px_20px_-8px_rgb(37_211_102/0.7)] transition-colors hover:bg-[#1ebe5b]"
         >
           <i class="fa-brands fa-whatsapp text-lg" aria-hidden="true" />
           Enviar comprovante pelo WhatsApp

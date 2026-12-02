@@ -22,7 +22,24 @@ const tresColunas = computed(() => abertos.value.length >= 3)
 const FUNDO_TINGIDO = 'border-y border-slate-900/[0.06] bg-gradient-to-b from-slate-50 via-slate-50 to-violet-50/60'
 const FUNDO_BRANCO = 'bg-white'
 const fundoComo = computed(() => (variasTurmas.value ? FUNDO_BRANCO : FUNDO_TINGIDO))
-const fundoDuvidas = computed(() => (variasTurmas.value ? FUNDO_TINGIDO : FUNDO_BRANCO))
+const fundoLocal = computed(() => (variasTurmas.value ? FUNDO_TINGIDO : FUNDO_BRANCO))
+const fundoDuvidas = fundoComo
+
+// Local das aulas: endereço, mapa e fotos das salas.
+const enderecoCompleto = `${APP.local.endereco.replace(' · ', ' - ')}, ${APP.local.cidade.replace('/', ' - ')}, ${APP.local.cep}`
+const linkMapa = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoCompleto)}`
+const FOTOS = [
+  { src: '/local/sala-1.webp', largura: 1200, altura: 540, alt: 'Sala de aula com mesas, cadeiras e projetor' },
+  { src: '/local/sala-2.webp', largura: 1200, altura: 675, alt: 'Sala com mesa de reunião, cadeiras e TV na parede' },
+  { src: '/local/sala-3.webp', largura: 1200, altura: 675, alt: 'Sala com mesa de reunião e o logotipo da Agzap Academy na TV' }
+]
+const { copiar } = useCopiar()
+const enderecoCopiado = ref(false)
+async function copiarEndereco() {
+  if (!(await copiar(enderecoCompleto))) return
+  enderecoCopiado.value = true
+  setTimeout(() => { enderecoCopiado.value = false }, 2500)
+}
 
 /** Maior número de parcelas sem juros entre as turmas abertas. */
 const maxParcelas = computed(() => Math.max(0, ...abertos.value.map(c => c.parcelas ?? 0)))
@@ -260,7 +277,64 @@ const duvidas = computed(() => [
       </div>
     </section>
 
-    <!-- ============ Dúvidas (branco com uma turma; tingido com várias) ============ -->
+    <!-- ============ Local das aulas (alterna com "Como funciona") ============ -->
+    <section id="local" class="scroll-mt-16" :class="fundoLocal" aria-labelledby="titulo-local">
+      <div class="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
+        <header class="mx-auto max-w-2xl text-center">
+          <AppSelo tom="marca" forma="pilula" icone="fa-solid fa-location-dot">Local das aulas</AppSelo>
+          <h2 id="titulo-local" class="mt-4 text-3xl font-medium tracking-[-0.025em] text-slate-950 sm:text-4xl">Aulas presenciais no Centro de Salto</h2>
+          <p class="mt-4 text-slate-600">Veja onde fica a Agzap Academy e como são as nossas salas.</p>
+        </header>
+
+        <!-- Endereço -->
+        <div class="cartao-site mx-auto mt-12 flex max-w-3xl flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <div class="flex items-start gap-4">
+            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-purple-500 text-white shadow-[0_6px_14px_-4px_rgb(124_58_237/0.55)]" aria-hidden="true">
+              <i class="fa-solid fa-location-dot" />
+            </span>
+            <address class="not-italic">
+              <p class="font-medium text-slate-900">{{ APP.local.endereco }}</p>
+              <p class="mt-0.5 text-sm text-slate-500">{{ APP.local.cidade }} · CEP {{ APP.local.cep }}</p>
+            </address>
+          </div>
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <a :href="linkMapa" target="_blank" rel="noopener" class="botao-site group h-11 px-5 text-sm">
+              <i class="fa-solid fa-map-location-dot text-sm" aria-hidden="true" />
+              Ver no mapa
+            </a>
+            <button
+              type="button"
+              class="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-white px-5 text-sm ring-1 ring-inset ring-slate-900/10 transition-colors hover:bg-slate-50"
+              :class="enderecoCopiado ? 'text-emerald-700' : 'text-slate-700'"
+              @click="copiarEndereco"
+            >
+              <i :class="enderecoCopiado ? 'fa-solid fa-check' : 'fa-regular fa-copy'" class="text-xs" aria-hidden="true" />
+              {{ enderecoCopiado ? 'Endereço copiado!' : 'Copiar endereço' }}
+            </button>
+            <span class="sr-only" aria-live="polite">{{ enderecoCopiado ? 'Endereço copiado' : '' }}</span>
+          </div>
+        </div>
+
+        <!-- Fotos das salas: lado a lado no computador; no celular, arrasta para o lado -->
+        <ul class="-mx-4 mt-8 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0" aria-label="Fotos das salas">
+          <li v-for="foto in FOTOS" :key="foto.src" class="w-[84%] shrink-0 snap-center sm:w-auto">
+            <figure class="cartao-site cartao-elevar overflow-hidden p-1.5">
+              <img
+                :src="foto.src"
+                :width="foto.largura"
+                :height="foto.altura"
+                :alt="foto.alt"
+                loading="lazy"
+                decoding="async"
+                class="aspect-[4/3] w-full rounded-xl object-cover"
+              >
+            </figure>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ============ Dúvidas (mesmo fundo de "Como funciona") ============ -->
     <section id="duvidas" class="scroll-mt-16" :class="fundoDuvidas" aria-labelledby="titulo-duvidas">
       <div class="mx-auto w-full max-w-6xl px-4 py-20 sm:px-6 lg:py-28">
         <header class="mx-auto max-w-2xl text-center">

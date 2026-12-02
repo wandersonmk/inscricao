@@ -44,6 +44,19 @@ const etapasFunil = computed(() => (m.value
 const visitantesPorDia = computed(() => m.value?.por_dia.map(d => ({ dia: d.dia, valor: d.visitantes })) ?? [])
 const inscricoesPorDia = computed(() => m.value?.por_dia.map(d => ({ dia: d.dia, valor: d.inscricoes })) ?? [])
 
+// ---- Vendas (R$, só matrícula) ----------------------------------------------
+const vendasPorDia = computed(() => m.value?.vendas_por_dia ?? [])
+const detalheVendido = computed(() => {
+  if (!m.value) return null
+  const n = m.value.confirmados
+  return n === 1 ? '1 pagamento confirmado' : `${n} pagamentos confirmados`
+})
+const detalheReceber = computed(() => {
+  if (!m.value) return null
+  const n = m.value.aguardando
+  return n === 1 ? '1 matrícula aguardando' : `${n} matrículas aguardando`
+})
+
 // ---- De onde vêm -----------------------------------------------------------
 const ORIGENS: Record<string, { rotulo: string, icone: string }> = {
   direto: { rotulo: 'Direto (link sem origem)', icone: 'fa-solid fa-link' },
@@ -258,6 +271,43 @@ onMounted(() => {
           <PainelGraficoDias titulo="Abriram o link" :dias="visitantesPorDia" :unidade="['pessoa', 'pessoas']" />
           <PainelGraficoDias titulo="Inscrições" :dias="inscricoesPorDia" :unidade="['inscrição', 'inscrições']" />
         </div>
+      </PainelCartao>
+    </div>
+
+    <!-- Vendas -->
+    <div class="grid gap-4 xl:grid-cols-12">
+      <section aria-label="Vendas do período" class="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:col-span-4 xl:grid-cols-1 xl:grid-rows-2">
+        <PainelKpi
+          rotulo="Vendido"
+          icone="fa-sack-dollar"
+          :valor="formatarMoeda(m?.vendas_confirmado ?? 0)"
+          :detalhe="detalheVendido"
+          :atual="m?.vendas_confirmado"
+          :anterior="a?.vendas_confirmado"
+          :comparacao="comparacao"
+          :carregando="carregando"
+          :erro="erro"
+          to="/painel/inscricoes?status=pagamento_confirmado"
+          dica="Matrículas com pagamento confirmado no período (pela data da confirmação)"
+          @tentar-de-novo="carregar"
+        />
+        <PainelKpi
+          rotulo="A receber"
+          icone="fa-clock"
+          :valor="formatarMoeda(m?.vendas_aguardando ?? 0)"
+          :detalhe="detalheReceber"
+          :carregando="carregando"
+          :erro="erro"
+          to="/painel/inscricoes?status=aguardando_pagamento"
+          dica="Matrículas feitas no período que ainda aguardam pagamento"
+          @tentar-de-novo="carregar"
+        />
+      </section>
+
+      <PainelCartao class="xl:col-span-8" titulo="Vendas por dia" subtitulo="Matrículas em R$. Passe o mouse ou toque numa barra" icone="fa-solid fa-chart-column">
+        <div v-if="carregando" class="h-40 rounded-lg bg-muted motion-safe:animate-pulse" />
+        <p v-else-if="erro" class="py-6 text-center text-sm text-muted-foreground">Não carregou. Use o botão de atualizar no topo.</p>
+        <PainelGraficoVendas v-else :dias="vendasPorDia" />
       </PainelCartao>
     </div>
 

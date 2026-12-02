@@ -20,6 +20,7 @@ const linkMatricula = computed(() => (abertos.value.length === 1 ? `/matricula?c
 
       <nav v-if="noInicio" class="flex items-center gap-1 text-sm text-slate-600" aria-label="Atalhos">
         <a href="#como-funciona" class="hidden rounded-md px-3 py-2 transition-colors hover:text-slate-900 md:block">Como funciona</a>
+        <a href="#local" class="hidden rounded-md px-3 py-2 transition-colors hover:text-slate-900 md:block">Local das aulas</a>
         <a href="#duvidas" class="hidden rounded-md px-3 py-2 transition-colors hover:text-slate-900 md:block">Dúvidas</a>
         <NuxtLink
           v-if="abertos.length"

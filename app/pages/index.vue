@@ -112,22 +112,30 @@ const duvidas = computed(() => [
       :class="variasTurmas ? 'lg:pt-16' : 'grid items-center gap-12 lg:grid-cols-[1.1fr_0.9fr] lg:gap-16 lg:pt-20'"
     >
       <div :class="variasTurmas ? 'mx-auto max-w-4xl text-center' : 'text-center lg:text-left'">
+        <!-- Selo de vidro com borda em degradê -->
         <NuxtLink
           v-if="abertos.length"
           :to="linkPrincipal"
-          class="surgir group inline-flex max-w-full items-center gap-2.5 rounded-full bg-white py-1 pl-1 pr-3 text-xs text-slate-600 shadow-[0_1px_2px_rgb(15_23_42/0.05)] ring-1 ring-inset ring-slate-900/10 transition-shadow hover:ring-slate-900/20"
+          class="selo-topo surgir group inline-flex max-w-full items-center gap-2.5 rounded-full py-1 pl-1 pr-3.5 text-xs text-slate-600 transition-shadow"
         >
           <AppSelo tom="sucesso" ponto pulsar forma="pilula">Matrículas abertas</AppSelo>
           <span class="truncate">{{ destaque ? destaque.nome : `${abertos.length} turmas disponíveis` }}</span>
-          <i class="fa-solid fa-chevron-right text-[9px] text-slate-400 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+          <i class="fa-solid fa-arrow-right text-[10px] text-violet-500 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
         </NuxtLink>
 
-        <h1 class="surgir mt-6 text-[2.3rem] font-medium leading-[1.06] tracking-[-0.035em] text-slate-950 sm:text-6xl lg:text-[3.6rem]" style="--atraso: 60ms">
+        <h1
+          class="surgir mt-7 text-balance text-[2.35rem] font-medium leading-[1.04] tracking-[-0.04em] text-slate-950 sm:text-6xl lg:text-[4.1rem]"
+          style="--atraso: 60ms"
+        >
           Sua matrícula na
-          <span class="bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-500 bg-clip-text text-transparent">Agzap Academy</span>
+          <span class="texto-marca">Agzap Academy</span>
           em poucos minutos
         </h1>
-        <p class="surgir mx-auto mt-6 max-w-xl text-lg leading-relaxed text-slate-600" :class="{ 'lg:mx-0': !variasTurmas }" style="--atraso: 120ms">
+        <p
+          class="surgir mx-auto mt-6 max-w-2xl text-pretty text-[17px] leading-relaxed text-slate-600 sm:text-lg"
+          :class="{ 'lg:mx-0': !variasTurmas }"
+          style="--atraso: 120ms"
+        >
           Escolha o curso, responda algumas perguntas rápidas e pague com Pix ou cartão de crédito. Sem fila e sem papelada.
         </p>
 
@@ -137,18 +145,26 @@ const duvidas = computed(() => [
           :class="{ 'lg:justify-start': !variasTurmas }"
           style="--atraso: 180ms"
         >
-          <NuxtLink :to="linkPrincipal" class="botao-site group h-12">
+          <NuxtLink :to="linkPrincipal" class="botao-site botao-destaque group h-[52px] px-7 text-base">
             Começar minha matrícula
-            <i class="fa-solid fa-arrow-right text-sm transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+            <i class="fa-solid fa-arrow-right text-sm transition-transform group-hover:translate-x-1" aria-hidden="true" />
           </NuxtLink>
-          <a
-            href="#como-funciona"
-            class="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-white px-6 text-[15px] text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-[color,background-color,transform] duration-200 ease-out hover:bg-slate-50 hover:text-slate-900 motion-safe:active:scale-[0.97]"
-          >
+          <a href="#como-funciona" class="botao-vidro group h-[52px]">
             Como funciona
-            <i class="fa-solid fa-chevron-down text-[10px] text-slate-400" aria-hidden="true" />
+            <i class="fa-solid fa-chevron-down text-[10px] text-violet-500 transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
           </a>
         </div>
+
+        <!-- Confiança, em uma linha (várias turmas; com uma turma ficam os números abaixo) -->
+        <ul
+          v-if="variasTurmas"
+          class="surgir mx-auto mt-8 flex max-w-2xl flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13px] text-slate-500"
+          style="--atraso: 240ms"
+        >
+          <li class="flex items-center gap-2"><i class="fa-solid fa-bolt text-[11px] text-violet-500" aria-hidden="true" />Leva uns 2 minutos</li>
+          <li class="flex items-center gap-2"><i class="fa-solid fa-shield-halved text-[11px] text-violet-500" aria-hidden="true" />Pagamento seguro pelo Asaas</li>
+          <li class="flex items-center gap-2"><i class="fa-solid fa-circle-check text-[11px] text-violet-500" aria-hidden="true" />Confirmação na hora</li>
+        </ul>
 
         <dl v-if="!variasTurmas" class="surgir mx-auto mt-12 grid max-w-lg grid-cols-3 divide-x divide-slate-900/[0.07] lg:mx-0" style="--atraso: 240ms">
           <div v-for="n in numeros" :key="n.valor" class="px-3 first:pl-0 last:pr-0 sm:px-5">
@@ -168,8 +184,9 @@ const duvidas = computed(() => [
         :class="tresColunas ? 'max-w-xl md:max-w-none' : 'max-w-xl md:max-w-5xl'"
         style="--atraso: 220ms"
       >
-        <div class="mb-3 flex items-center justify-between gap-3 px-1">
-          <h2 class="text-sm text-slate-500">{{ abertos.length ? 'Turmas abertas' : 'Turmas' }}</h2>
+        <div class="mb-4 flex items-center gap-3 px-1">
+          <h2 class="shrink-0 text-sm font-medium text-slate-700">{{ abertos.length ? 'Turmas abertas' : 'Turmas' }}</h2>
+          <span class="h-px flex-1 bg-gradient-to-r from-slate-900/10 to-transparent" aria-hidden="true" />
           <AppSelo v-if="abertos.length" tom="sucesso" ponto>{{ abertos.length }} {{ abertos.length === 1 ? 'disponível' : 'disponíveis' }}</AppSelo>
           <AppSelo v-else tom="aviso">Todas esgotadas</AppSelo>
         </div>
@@ -396,6 +413,52 @@ const duvidas = computed(() => [
 </template>
 
 <style scoped>
+/* Selo do topo: fundo branco e borda fina em degradê (violeta, fúcsia, azul). */
+.selo-topo {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(#fff, #fff) padding-box,
+    linear-gradient(90deg, rgb(167 139 250 / 0.7), rgb(240 171 252 / 0.7), rgb(125 211 252 / 0.7)) border-box;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 8px 24px -12px rgb(124 58 237 / 0.35);
+}
+.selo-topo:hover {
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 10px 28px -10px rgb(124 58 237 / 0.5);
+}
+
+/* "Agzap Academy" no título: degradê que passa devagar pelas letras. */
+.texto-marca {
+  background-image: linear-gradient(90deg, #7c3aed, #a855f7, #d946ef, #a855f7, #7c3aed);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Botão principal: degradê violeta → fúcsia e brilho que acompanha. */
+.botao-destaque {
+  background-image: linear-gradient(120deg, #7c3aed 0%, #8b5cf6 40%, #a21caf 100%);
+  background-size: 160% 100%;
+  background-position: 0% 50%;
+  transition: background-position 0.5s ease, transform 0.2s ease-out, box-shadow 0.3s ease;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    0 1px 2px rgb(76 29 149 / 0.3),
+    0 14px 30px -10px rgb(124 58 237 / 0.65);
+}
+.botao-destaque:hover {
+  background-position: 100% 50%;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.25),
+    0 1px 2px rgb(76 29 149 / 0.3),
+    0 18px 40px -10px rgb(147 51 234 / 0.75);
+}
+
+/* Botão secundário de vidro: deixa ver o degradê do fundo. */
+.botao-vidro {
+  @apply inline-flex items-center justify-center gap-2 rounded-full bg-white/70 px-7 text-[15px] text-slate-700 ring-1 ring-inset ring-slate-900/10 backdrop-blur-md transition-[color,background-color,transform,box-shadow] duration-200 ease-out hover:bg-white hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 motion-safe:active:scale-[0.97];
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 6px 16px -8px rgb(15 23 42 / 0.15);
+}
+
 /* Dúvida aberta: contorno violeta e sombra um pouco maior. */
 .duvida[open] {
   box-shadow:
@@ -435,6 +498,9 @@ const duvidas = computed(() => [
   .aura {
     animation: girar 18s ease-in-out infinite alternate;
   }
+  .texto-marca {
+    animation: brilho-texto 9s linear infinite;
+  }
   .duvida[open] .resposta {
     animation: surgir 0.3s ease-out;
   }
@@ -442,6 +508,9 @@ const duvidas = computed(() => [
 @keyframes surgir {
   from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }
+}
+@keyframes brilho-texto {
+  to { background-position: 200% center; }
 }
 @keyframes girar {
   from { transform: rotate(-6deg) scale(1); }

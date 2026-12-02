@@ -25,23 +25,26 @@ const detalhes = computed(() => {
 })
 </script>
 
+
 <template>
   <!-- Sem h-full: na fileira (flex-wrap) os cartões esticam juntos e ficam da mesma altura. -->
   <article
-    class="cartao-site relative flex flex-col overflow-hidden"
-    :class="lotada ? 'bg-slate-50/80' : 'cartao-elevar'"
+    class="turma cartao-site relative flex flex-col overflow-hidden"
+    :class="lotada ? 'esgotada' : 'cartao-elevar'"
   >
-    <span class="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r" :class="[props.tom.faixa, { 'opacity-40': lotada }]" aria-hidden="true" />
+    <!-- Faixa e um véu bem leve da cor da turma no alto do cartão -->
+    <span class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r" :class="[props.tom.faixa, { 'opacity-40': lotada }]" aria-hidden="true" />
+    <span class="veu pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-br" :class="props.tom.faixa" aria-hidden="true" />
 
-    <div class="flex flex-1 flex-col px-5 pb-5 pt-5">
+    <div class="relative flex flex-1 flex-col p-5 sm:p-6">
       <!-- Ícone na cor da turma + selos: nível e situação (Aberta / Últimas vagas / Turma esgotada) -->
       <div class="flex items-start justify-between gap-3">
         <span
-          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white"
+          class="icone flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white"
           :class="[props.tom.faixa, lotada ? 'opacity-50' : props.tom.sombra]"
           aria-hidden="true"
         >
-          <i class="fa-solid fa-graduation-cap text-[13px]" />
+          <i class="fa-solid fa-graduation-cap text-[15px]" />
         </span>
         <div class="flex flex-wrap items-center justify-end gap-1.5">
           <AppSelo v-if="props.curso.nivel" tom="marca" icone="fa-solid fa-signal">{{ props.curso.nivel }}</AppSelo>
@@ -51,24 +54,28 @@ const detalhes = computed(() => {
         </div>
       </div>
 
-      <h3 class="mt-4 text-[17px] font-medium leading-snug tracking-tight text-slate-950">{{ props.curso.nome }}</h3>
-      <p v-if="props.curso.subtitulo" class="mt-1.5 line-clamp-2 text-[13px] leading-relaxed text-slate-500">{{ props.curso.subtitulo }}</p>
+      <h3 class="mt-5 text-lg font-medium leading-snug tracking-[-0.015em] text-slate-950">{{ props.curso.nome }}</h3>
+      <p v-if="props.curso.subtitulo" class="mt-1.5 line-clamp-2 text-sm leading-relaxed text-slate-500">{{ props.curso.subtitulo }}</p>
 
-      <ul v-if="detalhes.length" class="mt-4 space-y-1.5 text-[13px] text-slate-600">
-        <li v-for="d in detalhes" :key="d.icone" class="flex items-center gap-2">
-          <i class="w-4 text-center text-[12px] text-slate-400" :class="d.icone" aria-hidden="true" />
+      <!-- Detalhes: ícone em caixinha na cor da turma -->
+      <ul v-if="detalhes.length" class="mt-5 space-y-2.5 text-[13px] text-slate-700">
+        <li v-for="d in detalhes" :key="d.icone" class="flex items-center gap-2.5">
+          <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900/[0.04] ring-1 ring-inset ring-slate-900/[0.06]" aria-hidden="true">
+            <i class="text-[11px]" :class="[d.icone, props.tom.texto]" />
+          </span>
           {{ d.texto }}
         </li>
       </ul>
 
       <!-- Vagas, valor e botão sempre no pé: alinhados entre os cartões lado a lado -->
-      <div class="mt-auto pt-5">
-        <InscricaoVagas :curso="props.curso" :tom="props.tom" class="mb-4" />
+      <div class="mt-auto pt-6">
+        <InscricaoVagas :curso="props.curso" :tom="props.tom" class="mb-5" />
 
-        <div class="flex items-end justify-between gap-3 border-t border-dashed border-slate-200 pt-4">
+        <div class="flex flex-wrap items-end justify-between gap-x-3 gap-y-4 border-t border-slate-900/[0.07] pt-5">
           <div v-if="props.curso.valor !== null" class="min-w-0" :class="{ 'opacity-60': lotada }">
-            <p class="text-xl font-medium leading-none tracking-[-0.02em] text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</p>
-            <p v-if="textoParcelas(props.curso)" class="mt-1.5 text-[11px] text-slate-500">
+            <p class="text-[11px] uppercase tracking-[0.12em] text-slate-400">Investimento</p>
+            <p class="mt-1 text-2xl font-medium leading-none tracking-[-0.025em] text-slate-950 tabular-nums">{{ formatarMoeda(props.curso.valor) }}</p>
+            <p v-if="textoParcelas(props.curso)" class="mt-1.5 text-xs text-slate-500">
               ou até <span :class="props.tom.texto">{{ textoParcelas(props.curso) }}</span>
             </p>
           </div>
@@ -76,19 +83,19 @@ const detalhes = computed(() => {
           <NuxtLink
             v-if="!lotada"
             :to="`/matricula?curso=${props.curso.id}`"
-            class="botao-site group h-10 shrink-0 gap-1.5 px-4 text-[13px]"
+            class="botao-site group h-11 shrink-0 gap-1.5 px-5 text-sm"
             :aria-label="`Matricular-se no ${props.curso.nome}`"
           >
             Matricular-se
-            <i class="fa-solid fa-arrow-right text-[11px] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+            <i class="fa-solid fa-arrow-right text-xs transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
           </NuxtLink>
           <NuxtLink
             v-else-if="props.curso.aceitaPreMatricula"
             to="/pre-matricula"
-            class="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-[background-color,transform] duration-200 hover:bg-slate-50 motion-safe:active:scale-[0.97]"
+            class="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-white px-5 text-sm text-slate-700 ring-1 ring-inset ring-slate-900/10 transition-[background-color,transform] duration-200 hover:bg-slate-50 motion-safe:active:scale-[0.97]"
             :aria-label="`Entrar na lista de espera do ${props.curso.nome}`"
           >
-            <i class="fa-regular fa-bell text-[11px] text-violet-600" aria-hidden="true" />
+            <i class="fa-regular fa-bell text-xs text-violet-600" aria-hidden="true" />
             Lista de espera
           </NuxtLink>
         </div>
@@ -96,3 +103,27 @@ const detalhes = computed(() => {
     </div>
   </article>
 </template>
+
+<style scoped>
+/* Véu da cor da turma: bem fraco e sumindo para baixo. */
+.veu {
+  opacity: 0.08;
+  mask-image: linear-gradient(to bottom, black, transparent);
+}
+/* Turma esgotada: fundo acinzentado e sem o véu colorido. */
+.esgotada {
+  background-color: rgb(248 250 252);
+}
+.esgotada .veu {
+  display: none;
+}
+/* No hover o véu acende um pouco. */
+@media (prefers-reduced-motion: no-preference) {
+  .veu {
+    transition: opacity 0.3s ease;
+  }
+}
+.turma:hover .veu {
+  opacity: 0.13;
+}
+</style>

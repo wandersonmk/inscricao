@@ -31,6 +31,10 @@ export default defineNuxtConfig({
     asaasApiUrl: 'https://api.asaas.com/v3',
     asaasWebhookToken: '',
     academySegredo: '',
+    // Envio de WhatsApp pela API do Agzap (Prospecção): token da instância
+    // (NUXT_AGZAP_TOKEN). Sem ele, o botão "Enviar mensagem" avisa que falta configurar.
+    agzapToken: '',
+    agzapApiUrl: 'https://app.agzap.com.br',
     public: {
       // Supabase do Agzap (tabelas academy_*). A chave publicável é pública
       // por natureza (vai para o navegador); o acesso é travado por RLS.

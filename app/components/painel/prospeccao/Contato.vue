@@ -78,6 +78,7 @@ watch(() => (aberto.value ? props.contato?.id ?? null : null), (id) => {
   erroIA.value = ''
   avisoRegistro.value = ''
   avisoMensagem.value = ''
+  erroEnvio.value = ''
   ultimoRegistro.value = null
   void carregarHistorico()
 }, { immediate: true })
@@ -224,6 +225,8 @@ const sugestao = ref('')
 const erroIA = ref('')
 const salvandoMensagem = ref(false)
 const avisoMensagem = ref('')
+const enviando = ref(false)
+const erroEnvio = ref('')
 const mensagemMudou = computed(() => (mensagem.value.trim() || null) !== (c.value?.mensagem ?? null))
 
 async function melhorarComIA() {
@@ -239,6 +242,25 @@ async function melhorarComIA() {
   } catch (e) {
     ia.cancelar()
     erroIA.value = mensagemDoErro(e, 'Não foi possível melhorar agora. Tente de novo.')
+  }
+}
+
+/** Envia pelo WhatsApp do Agzap (o servidor pega o número do cadastro) e guarda o texto no contato. */
+async function enviarMensagem() {
+  const x = c.value
+  const texto = mensagem.value.trim()
+  if (!x || !texto || enviando.value) return
+  enviando.value = true
+  erroEnvio.value = ''
+  avisoMensagem.value = ''
+  try {
+    await enviar('/api/prospeccao/enviar-mensagem', { contatoId: x.id, texto })
+    if (mensagemMudou.value) await salvarMensagem()
+    avisoMensagem.value = `Mensagem enviada para ${formatarTelefone(x.whatsapp)}.`
+  } catch (e) {
+    erroEnvio.value = mensagemDoErro(e, 'Não foi possível enviar. Tente de novo.')
+  } finally {
+    enviando.value = false
   }
 }
 
@@ -364,7 +386,7 @@ const ESCOLHA = 'inline-flex min-h-[2.75rem] items-center gap-2 rounded-lg borde
 </script>
 
 <template>
-  <AppModal v-model="aberto" :titulo="c ? nome : 'Contato'" largura="xl" :travado="registrando || excluindo || confirmarExclusao">
+  <AppModal v-model="aberto" :titulo="c ? nome : 'Contato'" largura="xl" :travado="registrando || enviando || excluindo || confirmarExclusao">
     <template v-if="c" #abas>
       <div role="tablist" aria-label="Partes do contato" class="-mb-px flex gap-1 overflow-x-auto overflow-y-hidden" @keydown="teclarAba">
         <button
@@ -548,7 +570,7 @@ const ESCOLHA = 'inline-flex min-h-[2.75rem] items-center gap-2 rounded-lg borde
 
       <!-- Mensagem de WhatsApp -->
       <div v-show="aba === 'mensagem'" :id="`${idAbas}-painel-mensagem`" role="tabpanel" :aria-labelledby="`${idAbas}-aba-mensagem`" class="space-y-3">
-        <p class="text-sm text-muted-foreground">Escreva, peça para a IA melhorar e abra o WhatsApp com o texto.</p>
+        <p class="text-sm text-muted-foreground">Escreva, peça para a IA melhorar e envie: a mensagem sai pelo WhatsApp do Agzap.</p>
         <div>
           <label for="mensagem-contato" class="sr-only">Mensagem para {{ primeiroNome }}</label>
           <textarea
@@ -591,7 +613,7 @@ const ESCOLHA = 'inline-flex min-h-[2.75rem] items-center gap-2 rounded-lg borde
             :numero="c.whatsapp"
             :nome="nome"
             :texto="mensagem.trim()"
-            rotulo="Abrir no WhatsApp"
+            rotulo="Abrir no meu WhatsApp"
             class="h-10"
           />
         </div>
@@ -670,6 +692,7 @@ const ESCOLHA = 'inline-flex min-h-[2.75rem] items-center gap-2 rounded-lg borde
           </button>
         </p>
       </template>
+      <p v-else-if="aba === 'mensagem' && erroEnvio" role="alert" class="self-center text-sm text-red-600 dark:text-red-300">{{ erroEnvio }}</p>
       <span v-else-if="aba === 'mensagem' && avisoMensagem" role="status" class="self-center text-sm text-muted-foreground">{{ avisoMensagem }}</span>
       <span v-else-if="aba === 'dados' && avisoDados" role="status" class="self-center text-sm text-muted-foreground">{{ avisoDados }}</span>
 
@@ -677,9 +700,12 @@ const ESCOLHA = 'inline-flex min-h-[2.75rem] items-center gap-2 rounded-lg borde
       <AppButton v-if="aba === 'registrar'" :loading="registrando" @click="registrarContato">
         <i v-if="!registrando" class="fa-solid fa-check text-xs" aria-hidden="true" /> Registrar contato
       </AppButton>
-      <AppButton v-else-if="aba === 'mensagem'" :loading="salvandoMensagem" :disabled="!mensagemMudou" @click="salvarMensagem">
-        <i v-if="!salvandoMensagem" class="fa-solid fa-check text-xs" aria-hidden="true" /> Salvar mensagem
-      </AppButton>
+      <template v-else-if="aba === 'mensagem'">
+        <AppButton variant="outline" :loading="salvandoMensagem && !enviando" :disabled="!mensagemMudou || enviando" @click="salvarMensagem">Salvar mensagem</AppButton>
+        <AppButton :loading="enviando" :disabled="!mensagem.trim()" @click="enviarMensagem">
+          <i v-if="!enviando" class="fa-solid fa-paper-plane text-xs" aria-hidden="true" /> Enviar mensagem
+        </AppButton>
+      </template>
       <AppButton v-else-if="aba === 'dados'" :loading="salvandoDados" :disabled="!!erroEmail" @click="salvarDados">
         <i v-if="!salvandoDados" class="fa-solid fa-check text-xs" aria-hidden="true" /> Salvar dados
       </AppButton>

@@ -2597,3 +2597,120 @@ begin
     'proxima', v_proxima);
 end;
 $function$;
+
+-- ---------------------------------------------------------------------------
+-- academy_58 a 61: link do grupo da palestra (WhatsApp, Telegram...).
+-- Aparece só para quem concluiu (ingresso e resposta do concluir), nunca na
+-- página pública (academy_palestra_publica não o devolve).
+alter table public.academy_palestras add column if not exists link_grupo text;
+alter table public.academy_palestras add constraint academy_palestras_link_grupo_check
+  check (link_grupo is null or (length(link_grupo) <= 500 and link_grupo ~* '^https://[^[:space:]]+$'));
+comment on column public.academy_palestras.link_grupo is 'Link do grupo da palestra (https). Só vai para quem concluiu (ingresso).';
+
+create or replace view public.academy_palestras_painel with (security_invoker = true) as
+select p.id, p.codigo, p.titulo, p.descricao, p.palestrante, p.data_hora, p.duracao_min,
+       p.local, p.endereco, p.link_mapa, p.vagas, p.campos, p.aparencia, p.ativo,
+       p.criado_em, p.atualizado_em,
+       coalesce(c.concluidas, 0)::integer as concluidas,
+       coalesce(c.iniciadas, 0)::integer as iniciadas,
+       coalesce(c.desistiram, 0)::integer as desistiram,
+       coalesce(c.presentes, 0)::integer as presentes,
+       p.link_grupo
+from public.academy_palestras p
+left join lateral (
+  select count(*) filter (where i.status = 'concluida') as concluidas,
+         count(*) filter (where i.status = 'iniciada') as iniciadas,
+         count(*) filter (where i.status = 'iniciada' and i.atualizado_em < now() - interval '30 minutes') as desistiram,
+         count(*) filter (where i.presente_em is not null) as presentes
+  from public.academy_palestra_inscricoes i
+  where i.palestra_id = p.id
+) c on true;
+
+create or replace function public.academy_palestra_ingresso(dados jsonb)
+ returns jsonb
+ language plpgsql
+ stable security definer
+ set search_path to ''
+as $function$
+declare
+  v_resultado jsonb;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  select jsonb_build_object(
+           'ingresso', i.ingresso, 'nome', i.nome, 'presente_em', i.presente_em, 'concluido_em', i.concluido_em,
+           'palestra', jsonb_build_object(
+             'codigo', p.codigo, 'titulo', p.titulo, 'palestrante', p.palestrante, 'data_hora', p.data_hora,
+             'duracao_min', p.duracao_min, 'local', p.local, 'endereco', p.endereco, 'link_mapa', p.link_mapa,
+             'link_grupo', p.link_grupo, 'aparencia', p.aparencia))
+    into v_resultado
+  from public.academy_palestra_inscricoes i
+  join public.academy_palestras p on p.id = i.palestra_id
+  where i.ingresso = upper(btrim(coalesce(dados ->> 'ingresso', '')))
+    and i.status = 'concluida'
+    and (coalesce(dados ->> 'codigo', '') = '' or p.codigo = lower(btrim(dados ->> 'codigo')));
+  return v_resultado;
+end;
+$function$;
+
+create or replace function public.academy_palestra_concluir(dados jsonb)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to ''
+as $function$
+declare
+  v_id uuid;
+  v_chave uuid;
+  v_i public.academy_palestra_inscricoes;
+  v_p public.academy_palestras;
+  v_limpo jsonb;
+  v_ingresso text;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  begin
+    v_id := (dados ->> 'id')::uuid;
+    v_chave := (dados ->> 'chave')::uuid;
+  exception when invalid_text_representation then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end;
+  if v_id is null or v_chave is null then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+
+  select * into v_i from public.academy_palestra_inscricoes i where i.id = v_id and i.chave = v_chave for update;
+  if not found then
+    raise exception 'inscricao_nao_encontrada' using errcode = 'P0002';
+  end if;
+  if v_i.status = 'concluida' then
+    return jsonb_build_object('ingresso', v_i.ingresso, 'ja_concluida', true,
+      'link_grupo', (select p.link_grupo from public.academy_palestras p where p.id = v_i.palestra_id));
+  end if;
+
+  -- Trava a palestra: duas pessoas não pegam a última vaga ao mesmo tempo.
+  select * into v_p from public.academy_palestras p where p.id = v_i.palestra_id for update;
+  if not v_p.ativo or now() >= v_p.data_hora + make_interval(mins => coalesce(v_p.duracao_min, 120)) then
+    raise exception 'palestra_indisponivel' using errcode = 'P0002';
+  end if;
+  if v_p.vagas is not null and (select count(*) from public.academy_palestra_inscricoes i
+                                where i.palestra_id = v_p.id and i.status = 'concluida') >= v_p.vagas then
+    raise exception 'palestra_lotada' using errcode = 'P0001';
+  end if;
+
+  v_limpo := public.academy_palestra_respostas(v_p.campos, coalesce(dados -> 'respostas', '{}'::jsonb));
+
+  loop
+    select string_agg(substr('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 1 + floor(random() * 31)::int, 1), '')
+      into v_ingresso from generate_series(1, 8);
+    exit when not exists (select 1 from public.academy_palestra_inscricoes i where i.ingresso = v_ingresso);
+  end loop;
+
+  update public.academy_palestra_inscricoes i
+     set status = 'concluida', respostas = v_limpo, ingresso = v_ingresso, concluido_em = now(), atualizado_em = now()
+   where i.id = v_i.id;
+  return jsonb_build_object('ingresso', v_ingresso, 'ja_concluida', false, 'link_grupo', v_p.link_grupo);
+end;
+$function$;

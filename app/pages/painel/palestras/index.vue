@@ -253,7 +253,7 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
         dica="Ver quem começou a inscrição e não terminou"
         @abrir="verInscritos('desistiu')"
       />
-      <PainelKpi rotulo="Presenças" icone="fa-user-check" tom="azul" :valor="String(numeros.presentes)" detalhe="check-in na entrada" :carregando="carregando" />
+      <PainelKpi rotulo="Compareceram" icone="fa-user-check" tom="azul" :valor="String(numeros.presentes)" detalhe="QR Code lido na entrada" :carregando="carregando" />
     </div>
 
     <p v-if="erro" role="alert" class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">
@@ -364,7 +364,7 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
             </span>
             <span class="text-emerald-700 dark:text-emerald-300"><span class="font-medium tabular-nums">{{ p.concluidas }}</span> concluíram</span>
             <span class="text-amber-700 dark:text-amber-300"><span class="font-medium tabular-nums">{{ p.desistiram }}</span> desistiram</span>
-            <span class="text-sky-700 dark:text-sky-300"><span class="font-medium tabular-nums">{{ p.presentes }}</span> presentes</span>
+            <span class="text-sky-700 dark:text-sky-300"><span class="font-medium tabular-nums">{{ p.presentes }}</span> {{ p.presentes === 1 ? 'compareceu' : 'compareceram' }}</span>
             <span v-if="p.iniciadas > p.desistiram" class="text-muted-foreground">
               <i class="fa-solid fa-pen mr-0.5 text-[9px]" aria-hidden="true" />{{ p.iniciadas - p.desistiram }} preenchendo
             </span>

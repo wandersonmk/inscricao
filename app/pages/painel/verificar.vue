@@ -1,9 +1,10 @@
 <script setup lang="ts">
 // Verificar ingresso (pensada para o celular, na porta da palestra): a equipe
 // lê o QR Code do ingresso com a câmera (ou digita o código) e vê na hora se
-// ele é verdadeiro, de quem é e de qual palestra. Daqui mesmo confirma a
-// entrada (presente_em). A câmera usa o leitor do navegador (Android) ou o
-// jsQR (iPhone): useLeitorQr.
+// ele é verdadeiro, de quem é e de qual palestra. Ingresso válido de palestra
+// de hoje já marca a presença sozinho (presente_em: "Compareceu" no painel);
+// de outro dia, pede para confirmar. A câmera usa o leitor do navegador
+// (Android) ou o jsQR (iPhone): useLeitorQr.
 import type { ErroCamera } from '~/composables/useLeitorQr'
 
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
@@ -31,7 +32,7 @@ interface Leitura {
   texto: string
   origem: Origem
   inscricao: IngressoLido | null
-  /** A entrada foi confirmada nesta tela (verde). Se já tinha entrada antes: âmbar. */
+  /** A presença foi marcada nesta tela (verde). Se já tinha antes: âmbar. */
   confirmadaAqui: boolean
   lidoEm: number
 }
@@ -147,9 +148,9 @@ function avisoDoDia(l: Leitura): string {
 function textosDe(l: Leitura): { titulo: string, texto: string, curto: string } {
   const entrada = l.inscricao?.presente_em
   switch (visualDe(l)) {
-    case 'valido': return { titulo: 'Ingresso válido', texto: 'Confira o nome e confirme a entrada.', curto: 'Válido, sem entrada' }
-    case 'confirmado': return { titulo: 'Ingresso válido', texto: `Entrada confirmada ${entrada ? quandoEntrou(entrada) : ''}.`, curto: `Entrou ${entrada ? quandoEntrou(entrada) : ''}` }
-    case 'ja-entrou': return { titulo: 'Já entrou', texto: `Entrada já registrada ${entrada ? quandoEntrou(entrada) : ''}. Este ingresso já foi usado.`, curto: 'Já tinha entrado' }
+    case 'valido': return { titulo: 'Ingresso válido', texto: 'A presença ainda não foi marcada. Confira o nome e confirme.', curto: 'Válido, sem presença' }
+    case 'confirmado': return { titulo: 'Presença confirmada', texto: `Compareceu: presença marcada ${entrada ? quandoEntrou(entrada) : ''}.`, curto: `Compareceu ${entrada ? quandoEntrou(entrada) : ''}` }
+    case 'ja-entrou': return { titulo: 'Já entrou', texto: `A presença já tinha sido marcada ${entrada ? quandoEntrou(entrada) : ''}. Este ingresso já foi usado.`, curto: 'Já tinha entrado' }
     case 'falha': return { titulo: 'Não deu para verificar', texto: 'O sistema não respondeu. Confira a internet e tente de novo.', curto: 'Não verificado' }
     default: return INVALIDO[l.tipo as keyof typeof INVALIDO] ?? INVALIDO['nao-encontrado']
   }
@@ -203,8 +204,11 @@ async function focarResultado() {
   caixaResultado.value?.focus()
 }
 
-/** Confere o texto (QR ou digitado) e mostra o resultado. `auto`: pode confirmar sozinho. */
-async function verificar(texto: string, origem: Origem, auto = origem === 'camera') {
+/**
+ * Confere o texto (QR ou digitado) e mostra o resultado. Ingresso válido de
+ * palestra de hoje já marca a presença (`auto`; rever do histórico não marca).
+ */
+async function verificar(texto: string, origem: Origem, auto = true) {
   if (verificando.value || salvando.value) return
   pausar()
   verificando.value = true
@@ -215,7 +219,7 @@ async function verificar(texto: string, origem: Origem, auto = origem === 'camer
   historico.value = [nova, ...historico.value.filter(h => (nova.codigo ? h.codigo !== nova.codigo : h.texto !== nova.texto))].slice(0, 5)
   atual.value = historico.value[0] ?? null
   const l = atual.value
-  if (auto && autoConfirmar.value && l && visualDe(l) === 'valido' && ehDeHoje(l)) await confirmarEntrada(l)
+  if (auto && l && visualDe(l) === 'valido' && ehDeHoje(l)) await confirmarEntrada(l)
   await focarResultado()
 }
 
@@ -234,7 +238,7 @@ async function confirmarEntrada(l = atual.value) {
     .maybeSingle()
   if (error) {
     salvando.value = false
-    erroAcao.value = 'Não foi possível confirmar a entrada. Confira a internet e tente de novo.'
+    erroAcao.value = 'Não foi possível marcar a presença. Confira a internet e tente de novo.'
     return
   }
   const marcada = (data as { presente_em: string | null } | null)?.presente_em
@@ -251,7 +255,7 @@ async function confirmarEntrada(l = atual.value) {
       i.presente_em = jaTinha
       l.confirmadaAqui = false
     } else {
-      erroAcao.value = 'Não foi possível confirmar a entrada. Confira o ingresso de novo.'
+      erroAcao.value = 'Não foi possível marcar a presença. Confira o ingresso de novo.'
     }
   }
   salvando.value = false
@@ -266,7 +270,7 @@ async function desfazerEntrada() {
   const { error } = await supabase.from('academy_palestra_inscricoes').update({ presente_em: null }).eq('id', i.id)
   salvando.value = false
   if (error) {
-    erroAcao.value = 'Não foi possível desfazer a entrada. Tente de novo.'
+    erroAcao.value = 'Não foi possível desfazer a presença. Tente de novo.'
     return
   }
   if (l.confirmadaAqui) confirmadasNaSessao.value = Math.max(0, confirmadasNaSessao.value - 1)
@@ -298,20 +302,9 @@ async function abrirCamera() {
   await leitor.abrir()
 }
 
-// Confirmar sozinho ao ler (desligado por padrão; fica salvo neste aparelho).
-const CHAVE_AUTO = 'academy-verificar-auto'
-const autoConfirmar = ref(false)
 onMounted(() => {
   if (!window.isSecureContext) motivoSemCamera.value = 'https'
   else if (!navigator.mediaDevices?.getUserMedia) motivoSemCamera.value = 'sem-suporte'
-  try {
-    autoConfirmar.value = localStorage.getItem(CHAVE_AUTO) === '1'
-  } catch { /* sem armazenamento: fica desligado */ }
-})
-watch(autoConfirmar, (ligado) => {
-  try {
-    localStorage.setItem(CHAVE_AUTO, ligado ? '1' : '0')
-  } catch { /* sem armazenamento */ }
 })
 
 // ---- Próximo -------------------------------------------------------------------------------------
@@ -350,8 +343,9 @@ function verDeNovo(l: Leitura) {
   void verificar(l.texto, l.origem, false)
 }
 
+/** Depois de uma falha (internet): confere de novo e marca a presença se der. */
 function tentarDeNovo() {
-  if (atual.value) verDeNovo(atual.value)
+  if (atual.value) void verificar(atual.value.texto, atual.value.origem)
 }
 
 const visualAtual = computed(() => (atual.value ? visualDe(atual.value) : null))
@@ -364,7 +358,7 @@ const avisoAtual = computed(() => (atual.value ? avisoDoDia(atual.value) : ''))
   <div class="mx-auto max-w-2xl space-y-5">
     <div>
       <h1 class="text-xl font-semibold">Verificar ingresso</h1>
-      <p class="mt-1 text-sm text-muted-foreground">Leia o QR Code do ingresso com a câmera: o sistema confere na hora se ele é verdadeiro e de quem é.</p>
+      <p class="mt-1 text-sm text-muted-foreground">Leia o QR Code do ingresso com a câmera: o sistema confere se ele é verdadeiro, mostra de quem é e já marca a presença.</p>
     </div>
 
     <section class="cartao-painel overflow-hidden" aria-label="Leitura do ingresso">
@@ -427,10 +421,6 @@ const avisoAtual = computed(() => (atual.value ? avisoDoDia(atual.value) : ''))
             <span>{{ avisoAtual }}</span>
           </p>
 
-          <p v-if="visualAtual === 'confirmado' && atual.inscricao?.presente_em" class="mt-4 flex items-center gap-2 text-base text-emerald-800 dark:text-emerald-200">
-            <i class="fa-solid fa-user-check" aria-hidden="true" />
-            Entrada confirmada {{ quandoEntrou(atual.inscricao.presente_em) }}
-          </p>
         </div>
 
         <p v-if="erroAcao" role="alert" class="mt-3 text-sm text-rose-600 dark:text-rose-400">{{ erroAcao }}</p>
@@ -446,7 +436,7 @@ const avisoAtual = computed(() => (atual.value ? avisoDoDia(atual.value) : ''))
           >
             <span v-if="salvando" class="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden="true" />
             <i v-else class="fa-solid fa-user-check" aria-hidden="true" />
-            Confirmar entrada
+            Confirmar presença
           </button>
           <button
             v-if="visualAtual === 'falha'"
@@ -476,7 +466,7 @@ const avisoAtual = computed(() => (atual.value ? avisoDoDia(atual.value) : ''))
             :disabled="salvando"
             @click="desfazerEntrada"
           >
-            <i class="fa-solid fa-rotate-left text-xs" aria-hidden="true" /> Desfazer entrada
+            <i class="fa-solid fa-rotate-left text-xs" aria-hidden="true" /> Desfazer presença
           </button>
         </div>
       </div>
@@ -503,14 +493,14 @@ const avisoAtual = computed(() => (atual.value ? avisoDoDia(atual.value) : ''))
           </div>
         </div>
         <div class="mx-auto mt-3 flex max-w-md flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <PainelInterruptor v-model="autoConfirmar" rotulo="Confirmar a entrada ao ler" class="min-h-[44px]" />
+          <p class="flex min-w-0 flex-1 items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+            <i class="fa-solid fa-user-check mt-0.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            Ingresso válido de palestra de hoje já marca a presença ao ler.
+          </p>
           <AppButton variant="outline" class="h-11" @click="leitor.fechar()">
             <i class="fa-solid fa-video-slash text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Fechar câmera
           </AppButton>
         </div>
-        <p v-if="autoConfirmar" class="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-          Ingresso válido de palestra de hoje entra sozinho. Os outros casos continuam pedindo confirmação.
-        </p>
       </div>
 
       <!-- Começo: abrir a câmera -->
@@ -557,7 +547,7 @@ const avisoAtual = computed(() => (atual.value ? avisoDoDia(atual.value) : ''))
       <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border px-4 py-3 sm:px-5">
         <h2 id="titulo-historico" class="text-[15px] font-medium">Últimos lidos</h2>
         <span class="text-xs text-muted-foreground">
-          {{ confirmadasNaSessao === 1 ? '1 entrada confirmada' : `${confirmadasNaSessao} entradas confirmadas` }} nesta tela
+          {{ confirmadasNaSessao === 1 ? '1 presença marcada' : `${confirmadasNaSessao} presenças marcadas` }} nesta tela
         </span>
       </header>
       <ul class="divide-y divide-border">

@@ -3,7 +3,8 @@
 // navegador uma imagem (PNG) com a palestra, o dia, o local, o nome da pessoa
 // e o QR Code, que abre o próprio ingresso (/p/<codigo>?ingresso=<código>):
 // é ele que a equipe confere na entrada. Dá para baixar, compartilhar (no
-// celular), pôr na agenda e abrir o mapa. Fica dentro de <FormularioPalco>
+// celular), pôr na agenda e abrir o mapa. Se a palestra tem grupo, o botão
+// "Entrar no grupo" vem antes da imagem. Fica dentro de <FormularioPalco>
 // (cores --cor-forte e --cor-2-forte da palestra).
 const props = withDefaults(defineProps<{
   ingresso: IngressoPalestra
@@ -43,6 +44,21 @@ const textoAlternativo = computed(() => [
 const linkConversa = computed(() => (p.value.aparencia.whatsapp
   ? linkWhatsApp(p.value.aparencia.whatsapp, `Olá! Tenho o ingresso ${props.ingresso.ingresso} da palestra "${p.value.titulo}".`)
   : ''))
+
+/** Grupo da palestra (o link que a equipe cadastrou): ícone do WhatsApp ou do Telegram. */
+const grupo = computed(() => {
+  const url = p.value.link_grupo?.trim() ?? ''
+  if (!/^https:\/\/\S+$/i.test(url)) return null
+  let host = ''
+  try {
+    host = new URL(url).hostname.toLowerCase()
+  } catch {
+    return null
+  }
+  if (host.endsWith('whatsapp.com') || host === 'wa.me') return { url, icone: 'fa-brands fa-whatsapp', app: 'WhatsApp' }
+  if (host === 't.me' || host.endsWith('telegram.me') || host.endsWith('telegram.org')) return { url, icone: 'fa-brands fa-telegram', app: 'Telegram' }
+  return { url, icone: 'fa-solid fa-users', app: '' }
+})
 
 // ---- Imagem do ingresso (canvas) ----------------------------------------------------
 const FONTE = '"Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
@@ -512,6 +528,34 @@ const classeSecundario = `${classeBotao} border border-slate-300 bg-white text-s
       <i class="fa-regular fa-clock" aria-hidden="true" />
       Esta palestra já aconteceu.
     </p>
+
+    <!-- Grupo da palestra: o próximo passo logo depois da inscrição (antes do
+         ingresso, para aparecer sem rolar a tela no celular) -->
+    <section
+      v-if="grupo"
+      class="mx-auto mt-7 max-w-md rounded-2xl bg-emerald-50 px-4 py-5 text-center ring-1 ring-inset ring-emerald-600/20 sm:px-6"
+      aria-labelledby="titulo-grupo"
+    >
+      <span class="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-600/15" aria-hidden="true">
+        <i class="text-xl" :class="grupo.icone" />
+      </span>
+      <h2 id="titulo-grupo" class="mt-3 text-[18px] font-medium leading-snug text-slate-950">
+        {{ novo ? 'Agora, entre no grupo da palestra' : 'Grupo da palestra' }}
+      </h2>
+      <p class="mx-auto mt-1.5 max-w-sm text-[15px] leading-relaxed text-slate-600">
+        Entre agora no grupo para aguardar mais informações. É por lá que vamos mandar os avisos da palestra.
+      </p>
+      <a
+        :href="grupo.url"
+        target="_blank"
+        rel="noopener"
+        class="mt-4 inline-flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-emerald-700 px-5 text-[17px] font-normal text-white shadow-[0_10px_24px_-10px_rgb(4_120_87/0.7)] transition-[background-color,transform] hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-500/30 motion-safe:active:scale-[0.98]"
+      >
+        <i class="text-[20px]" :class="grupo.icone" aria-hidden="true" />
+        {{ grupo.app ? `Entrar no grupo do ${grupo.app}` : 'Entrar no grupo' }}
+        <span class="sr-only">(abre em outra aba)</span>
+      </a>
+    </section>
 
     <!-- A imagem do ingresso -->
     <div class="mx-auto mt-7 w-full max-w-[340px]">

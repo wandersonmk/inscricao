@@ -254,12 +254,12 @@ async function concluir() {
   erroGeral.value = ''
   enviando.value = true
   try {
-    const r = await $fetch<{ ingresso: string }>('/api/p/concluir', {
+    const r = await $fetch<ConclusaoPalestra>('/api/p/concluir', {
       method: 'POST',
       body: { id: atual.id, chave: atual.chave, respostas: respostasParaEnviar(p.campos) }
     })
     guardar({ ...atual, nome: limparNomePalestra(contato.nome), whatsapp: whatsappDaPalestra(contato.whatsapp), ingresso: r.ingresso })
-    await abrirIngresso(r.ingresso, true)
+    await abrirIngresso(r.ingresso, true, r.link_grupo)
   } catch (e) {
     const falha = e as { statusCode?: number, data?: { data?: { erros?: Record<string, string> } } }
     const doServidor = Object.fromEntries(Object.entries(falha.data?.data?.erros ?? {}).filter(([id]) => p.campos.some(c => c.id === id)))
@@ -285,8 +285,11 @@ async function concluir() {
   }
 }
 
-/** Mostra o ingresso (o endereço ganha ?ingresso=, que é o link do QR Code). */
-async function abrirIngresso(codigoNovo: string, agora: boolean) {
+/**
+ * Mostra o ingresso (o endereço ganha ?ingresso=, que é o link do QR Code).
+ * `linkGrupo` (do concluir) garante o botão do grupo mesmo se a leitura falhar.
+ */
+async function abrirIngresso(codigoNovo: string, agora: boolean, linkGrupo: string | null = null) {
   const p = palestra.value
   novo.value = agora
   try {
@@ -308,6 +311,7 @@ async function abrirIngresso(codigoNovo: string, agora: boolean) {
             local: p.local,
             endereco: p.endereco,
             link_mapa: p.link_mapa,
+            link_grupo: linkGrupo,
             aparencia: p.aparencia
           }
         }

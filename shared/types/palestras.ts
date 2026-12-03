@@ -24,6 +24,8 @@ export interface Palestra {
   endereco: string | null
   /** Link do Google Maps (https://). */
   link_mapa: string | null
+  /** Link do grupo da palestra (https://). Só quem concluiu vê (junto do ingresso). */
+  link_grupo: string | null
   /** Vazio = sem limite. Cada inscrição concluída ocupa uma vaga. */
   vagas: number | null
   /** Campos extras escolhidos pela equipe. */
@@ -91,7 +93,17 @@ export interface IngressoPalestra {
   nome: string
   presente_em: string | null
   concluido_em: string | null
-  palestra: Pick<Palestra, 'codigo' | 'titulo' | 'palestrante' | 'data_hora' | 'duracao_min' | 'local' | 'endereco' | 'link_mapa' | 'aparencia'>
+  palestra: Pick<Palestra, 'codigo' | 'titulo' | 'palestrante' | 'data_hora' | 'duracao_min' | 'local' | 'endereco' | 'link_mapa' | 'aparencia'> & {
+    /** Link do grupo (vazio = a palestra não tem grupo). */
+    link_grupo?: string | null
+  }
+}
+
+/** Resposta do POST /api/p/concluir. */
+export interface ConclusaoPalestra {
+  ingresso: string
+  /** Link do grupo da palestra (para o botão "Entrar no grupo"). */
+  link_grupo: string | null
 }
 
 /** Resposta do POST /api/p/iniciar (primeiro passo). */
@@ -118,6 +130,8 @@ export interface RascunhoPalestra {
   local: string | null
   endereco: string | null
   vagas: number | null
+  /** Link do grupo, se veio no pedido (o sistema tira do texto, não a IA). */
+  link_grupo: string | null
   campos: CampoFormulario[]
   cor: string | null
   /** O que a IA fez, para a equipe. */

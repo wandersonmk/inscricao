@@ -7,9 +7,9 @@
 const supabase = useSupabase()
 const POR_PAGINA = 50
 const TABELA = 'academy_palestra_inscricoes'
-const COLUNAS = 'id, palestra_id, nome, whatsapp, respostas, status, ingresso, presente_em, origem, dispositivo, criado_em, atualizado_em, concluido_em, palestra:academy_palestras(id, titulo, codigo, data_hora, campos)'
+const COLUNAS = 'id, palestra_id, nome, whatsapp, respostas, status, ingresso, presente_em, origem, dispositivo, criado_em, atualizado_em, concluido_em, palestra:academy_palestras(id, titulo, codigo, data_hora, campos, link_grupo)'
 
-type PalestraDaLinha = Pick<Palestra, 'id' | 'titulo' | 'codigo' | 'data_hora' | 'campos'>
+type PalestraDaLinha = Pick<Palestra, 'id' | 'titulo' | 'codigo' | 'data_hora' | 'campos' | 'link_grupo'>
 type Linha = InscricaoPalestra & { palestra: PalestraDaLinha | null }
 
 // ---- Filtros -------------------------------------------------------------------------
@@ -234,7 +234,7 @@ async function baixarCsv() {
   }
   const referencia = Date.now()
   baixarCsvPalestras([
-    ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Palestra', 'Data da palestra', 'Situação', 'Ingresso', 'Presença', 'Começou em', 'Concluiu em', 'Origem', 'Respostas'],
+    ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Palestra', 'Data da palestra', 'Situação', 'Ingresso', 'Compareceu em', 'Começou em', 'Concluiu em', 'Origem', 'Respostas'],
     ...todas.map(l => [
       l.nome,
       formatarTelefone(l.whatsapp),
@@ -406,7 +406,7 @@ async function baixarCsv() {
                   <i class="fa-solid text-[10px]" :class="ESTADO_INSCRICAO_PALESTRA[estado(l)].icone" aria-hidden="true" />
                   {{ ESTADO_INSCRICAO_PALESTRA[estado(l)].rotulo }}
                 </span>
-                <span v-if="l.presente_em" class="mt-1 block text-xs text-emerald-700 dark:text-emerald-300">Presente</span>
+                <span v-if="l.presente_em" class="mt-1 block text-xs text-emerald-700 dark:text-emerald-300">Compareceu</span>
               </td>
               <td class="whitespace-nowrap px-4 py-3">
                 <span class="block">{{ quando(l.criado_em) }}</span>
@@ -463,7 +463,7 @@ async function baixarCsv() {
             <div class="min-w-0">
               <dt class="text-muted-foreground">{{ l.ingresso ? 'Ingresso' : 'Última ação' }}</dt>
               <dd class="mt-0.5 text-foreground" :class="{ 'font-mono tracking-wider': l.ingresso }">
-                {{ l.ingresso ?? quando(l.atualizado_em) }}<template v-if="l.presente_em"> · presente</template>
+                {{ l.ingresso ?? quando(l.atualizado_em) }}<template v-if="l.presente_em"> · compareceu</template>
               </dd>
             </div>
           </dl>

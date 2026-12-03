@@ -5,7 +5,8 @@ import { origemDosFormularios } from '~/components/painel/formularios/LinkCurto.
 // Cadastro e edição de palestra (<PainelPalestrasEditor v-model :palestra
 // :rascunho @salvo />), em abas:
 // Palestra (título, palestrante, descrição, data, hora, duração, vagas e
-// local) · Inscrição (campos extras a captar; nome e WhatsApp são fixos) ·
+// local) · Inscrição (campos extras a captar, nome e WhatsApp fixos, e o
+// link do grupo, que aparece junto com o ingresso) ·
 // Link e aparência (link curto, inscrições abertas, cor e WhatsApp para
 // dúvidas). Com `rascunho` (montado pela IA), abre preenchido para a equipe
 // conferir. Ao salvar com erro, abre a aba onde está o problema.
@@ -18,11 +19,11 @@ const emit = defineEmits<{ salvo: [palestra: Palestra] }>()
 
 const supabase = useSupabase()
 
-type CampoErro = 'titulo' | 'palestrante' | 'descricao' | 'dia' | 'hora' | 'vagas' | 'local' | 'endereco' | 'linkMapa' | 'campos' | 'codigo' | 'whatsapp'
+type CampoErro = 'titulo' | 'palestrante' | 'descricao' | 'dia' | 'hora' | 'vagas' | 'local' | 'endereco' | 'linkMapa' | 'campos' | 'linkGrupo' | 'codigo' | 'whatsapp'
 type Aba = 'palestra' | 'inscricao' | 'link'
 const ABAS: { valor: Aba, titulo: string, icone: string, campos: CampoErro[] }[] = [
   { valor: 'palestra', titulo: 'Palestra', icone: 'fa-microphone-lines', campos: ['titulo', 'palestrante', 'descricao', 'dia', 'hora', 'vagas', 'local', 'endereco', 'linkMapa'] },
-  { valor: 'inscricao', titulo: 'Inscrição', icone: 'fa-list-check', campos: ['campos'] },
+  { valor: 'inscricao', titulo: 'Inscrição', icone: 'fa-list-check', campos: ['campos', 'linkGrupo'] },
   { valor: 'link', titulo: 'Link e aparência', icone: 'fa-link', campos: ['codigo', 'whatsapp'] }
 ]
 const aba = ref<Aba>('palestra')
@@ -73,6 +74,8 @@ interface Dados {
   endereco: string
   linkMapa: string
   campos: CampoFormulario[]
+  /** Link do grupo da palestra (aparece com o ingresso). */
+  linkGrupo: string
   codigo: string
   ativo: boolean
   cor: string
@@ -83,7 +86,7 @@ interface Dados {
 function emBranco(): Dados {
   return {
     titulo: '', palestrante: '', descricao: '', dia: '', hora: '19:00', duracao: '120', vagas: '',
-    local: '', endereco: '', linkMapa: '', campos: [], codigo: '', ativo: true,
+    local: '', endereco: '', linkMapa: '', campos: [], linkGrupo: '', codigo: '', ativo: true,
     cor: APARENCIA_PALESTRA.cor, cor2: '', whatsapp: ''
   }
 }
@@ -144,6 +147,7 @@ watch(aberto, (agora) => {
       endereco: p.endereco ?? '',
       linkMapa: p.link_mapa ?? '',
       campos: camposDaPalestra(p.campos),
+      linkGrupo: p.link_grupo ?? '',
       codigo: p.codigo,
       ativo: p.ativo,
       cor: p.aparencia.cor ?? APARENCIA_PALESTRA.cor,
@@ -166,6 +170,7 @@ watch(aberto, (agora) => {
       endereco: r.endereco ?? '',
       linkMapa: r.endereco && r.local !== 'Online' ? linkDoMapa(r.endereco) : '',
       campos: camposDaPalestra(r.campos),
+      linkGrupo: r.link_grupo ?? '',
       codigo: codigoDoTitulo(r.titulo),
       cor: r.cor ?? base.cor
     }
@@ -237,6 +242,8 @@ function validar(): Partial<Record<CampoErro, string>> {
   const link = d.linkMapa.trim()
   if (link && (!/^https:\/\/\S+$/i.test(link) || link.length > 500)) e.linkMapa = 'O link precisa começar com https://'
   if (d.campos.some(c => !c.rotulo.trim())) e.campos = 'Tem campo sem pergunta: escreva a pergunta ou remova o campo.'
+  const grupo = d.linkGrupo.trim()
+  if (grupo && (!/^https:\/\/\S+$/i.test(grupo) || grupo.length > 500)) e.linkGrupo = 'Cole o link do convite, começando com https:// (ex.: https://chat.whatsapp.com/...).'
   if (!CODIGO_FORMULARIO.test(d.codigo)) e.codigo = 'Use de 3 a 40 letras minúsculas, números e hífen (sem hífen nas pontas).'
   else if (erroCodigoBanco.value) e.codigo = erroCodigoBanco.value
   const whats = d.whatsapp.replace(/\D/g, '')
@@ -283,6 +290,7 @@ async function salvar() {
     local: texto(d.local),
     endereco: texto(d.endereco),
     link_mapa: d.linkMapa.trim() || null,
+    link_grupo: d.linkGrupo.trim() || null,
     campos: camposDaPalestra(d.campos),
     codigo: d.codigo,
     ativo: d.ativo,
@@ -443,6 +451,22 @@ async function salvar() {
           <p class="text-xs leading-relaxed text-muted-foreground">
             Depois vêm os campos ao lado, um por vez. No fim, a pessoa recebe o ingresso com QR Code para baixar no celular.
           </p>
+
+          <div class="space-y-3 border-t border-border pt-4">
+            <PainelSecaoTitulo icone="fa-users" titulo="Grupo da palestra" texto="Ao terminar a inscrição, junto com o QR Code, a pessoa vê o botão “Entrar no grupo”." />
+            <AppInput
+              v-model="f.linkGrupo"
+              label="Link do grupo (opcional)"
+              placeholder="https://chat.whatsapp.com/..."
+              inputmode="url"
+              autocomplete="off"
+              :maxlength="500"
+              :erro="erros.linkGrupo"
+            />
+            <p class="-mt-1 text-xs leading-relaxed text-muted-foreground">
+              No WhatsApp: abra o grupo, toque no nome dele, “Convidar via link” e copie. Só quem concluiu a inscrição vê o link.
+            </p>
+          </div>
         </section>
         <section class="min-w-0 space-y-3">
           <p v-if="erros.campos" role="alert" class="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300">{{ erros.campos }}</p>

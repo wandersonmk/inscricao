@@ -40,13 +40,14 @@ export function linkDoIngressoNoPainel(codigo: string, ingresso: string): string
 /** Texto pronto para chamar a pessoa no WhatsApp (ingresso ou lembrete para terminar). */
 export function mensagemInscricaoPalestra(
   i: Pick<InscricaoPalestra, 'nome' | 'status' | 'ingresso'>,
-  p: Pick<Palestra, 'titulo' | 'codigo' | 'data_hora'>
+  p: Pick<Palestra, 'titulo' | 'codigo' | 'data_hora'> & { link_grupo?: string | null }
 ): string {
   const primeiro = primeiroNomeContato(i.nome)
   const oi = primeiro ? `Olá, ${primeiro}!` : 'Olá!'
   const quando = `${diaDaPalestra(p.data_hora, true).toLowerCase()}, às ${horaDaPalestra(p.data_hora)}`
   if (i.status === 'concluida' && i.ingresso) {
-    return `${oi} Sua inscrição na palestra "${p.titulo}" (${quando}) está confirmada. Seu ingresso com o QR Code: ${linkDoIngressoNoPainel(p.codigo, i.ingresso)}`
+    const grupo = p.link_grupo ? ` Entre também no grupo da palestra para receber os avisos: ${p.link_grupo}` : ''
+    return `${oi} Sua inscrição na palestra "${p.titulo}" (${quando}) está confirmada. Seu ingresso com o QR Code: ${linkDoIngressoNoPainel(p.codigo, i.ingresso)}${grupo}`
   }
   return `${oi} Vi que você começou a inscrição na palestra "${p.titulo}" (${quando}). Ainda dá tempo de garantir sua vaga: ${linkDaPalestra(p.codigo)}`
 }

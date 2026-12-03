@@ -44,6 +44,13 @@ function limpar(texto: string | null | undefined, max: number): string | null {
   return t ? t.slice(0, max) : null
 }
 
+/** Link de convite de grupo (WhatsApp ou Telegram) no pedido: tirado do texto aqui, sem passar pela IA. */
+function linkDoGrupo(pedido: string): string | null {
+  const achado = /https:\/\/(?:chat\.whatsapp\.com|t\.me|telegram\.me)\/[^\s"'<>]+/i.exec(pedido)?.[0]
+  const link = achado?.replace(/[.,;:!?)\]]+$/, '')
+  return link && link.length <= 500 ? link : null
+}
+
 function hojeEmBrasilia(): { iso: string, extenso: string } {
   const agora = new Date()
   const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(agora)
@@ -74,6 +81,7 @@ Regras:
 - "duracao_min": duração em minutos, só se foi dita (ex.: "das 19h às 21h" = 120); senão null.
 - "local" e "endereco": só se foram ditos. Se disser que é na escola (Agzap Academy), use local "Agzap Academy" e endereço "Av. Dom Pedro II, 131 · Centro · Salto/SP". Online: local "Online" e endereço null. Senão, null.
 - "vagas": só se foi dito; senão null.
+- Links que vierem no pedido (como o do grupo do WhatsApp) não entram na descrição: o sistema guarda à parte.
 - "campos": de 1 a 4 campos extras úteis para a equipe (NÃO inclua nome nem WhatsApp, que já são pedidos). Bons exemplos: e-mail (opcional), cidade, profissão ou área, se já usa o tema da palestra, como soube da palestra, o que espera aprender. Prefira escolhas (escolha, multipla, lista, sim_nao, escala): são rápidas no celular. Obrigatório só o essencial. Se a pessoa pediu campos específicos, use exatamente os que ela pediu.
 - Em cada campo: "ajuda" é uma frase curta ou ""; "opcoes" só para escolha, multipla e lista (2 a 6 opções curtas), nos outros []; "min"/"max" só para escala (ex.: 0 e 10), nos outros 0 e 0; "rotulo_min"/"rotulo_max" para as pontas da escala ou "".
 - "cor": uma destas cores: ${CORES_FORMULARIO.join(', ')}.
@@ -117,6 +125,7 @@ ${tipos}`
     local: limpar(gerado.local, 160),
     endereco: limpar(gerado.endereco, 300),
     vagas,
+    link_grupo: linkDoGrupo(pedido),
     campos,
     cor: CORES_FORMULARIO.includes(gerado.cor) ? gerado.cor : null,
     explicacao: gerado.explicacao.trim().slice(0, 600)

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Uma palestra no painel: números (concluíram, desistiram, presenças), a
-// entrada (check-in pelo código do ingresso ou lendo o QR Code com a câmera)
+// Uma palestra no painel: números (concluíram, desistiram, compareceram), a
+// entrada (check-in pelo código do ingresso ou lendo o QR Code com a câmera;
+// o QR lido em Verificar ingresso também marca: "Compareceu")
 // e a lista de inscritos com filtro, busca, respostas, WhatsApp (manda o
 // ingresso para quem concluiu ou chama quem desistiu), presença, apagar e CSV.
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
@@ -68,6 +69,8 @@ const contagem = computed(() => {
   }
   return c
 })
+/** Dos que concluíram, quantos % compareceram (QR Code lido na entrada). */
+const taxaComparecimento = computed(() => (contagem.value.concluida ? Math.round((contagem.value.presentes / contagem.value.concluida) * 100) : null))
 const taxaConclusao = computed(() => {
   const base = contagem.value.concluida + contagem.value.desistiu
   return base ? Math.round((contagem.value.concluida / base) * 100) : null
@@ -85,7 +88,7 @@ const FILTROS = computed<{ valor: Filtro, rotulo: string, total: number }[]>(() 
   { valor: 'concluida', rotulo: 'Concluíram', total: contagem.value.concluida },
   { valor: 'desistiu', rotulo: 'Desistiram', total: contagem.value.desistiu },
   ...(contagem.value.preenchendo ? [{ valor: 'preenchendo' as Filtro, rotulo: 'Preenchendo', total: contagem.value.preenchendo }] : []),
-  { valor: 'presentes', rotulo: 'Presentes', total: contagem.value.presentes }
+  { valor: 'presentes', rotulo: 'Compareceram', total: contagem.value.presentes }
 ])
 
 function semAcento(texto: string): string {
@@ -167,7 +170,7 @@ async function conferirIngresso(texto = textoEntrada.value) {
     return
   }
   if (i.presente_em) {
-    resultado.value = { tipo: 'aviso', texto: `${i.nome} já entrou (presença marcada às ${horaCurta(i.presente_em)}).` }
+    resultado.value = { tipo: 'aviso', texto: `${i.nome} já entrou (compareceu às ${horaCurta(i.presente_em)}).` }
     textoEntrada.value = ''
     return
   }
@@ -175,7 +178,7 @@ async function conferirIngresso(texto = textoEntrada.value) {
   const ok = await marcarPresenca(i, true)
   conferindo.value = false
   resultado.value = ok
-    ? { tipo: 'ok', texto: `Presença de ${i.nome} confirmada. Ingresso ${codigo}.` }
+    ? { tipo: 'ok', texto: `${i.nome} compareceu: presença marcada. Ingresso ${codigo}.` }
     : { tipo: 'erro', texto: 'Não foi possível marcar a presença. Tente de novo.' }
   if (ok) textoEntrada.value = ''
 }
@@ -254,7 +257,7 @@ function baixarCsv() {
   if (!p) return
   const campos = p.campos
   const linhas: unknown[][] = [
-    ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Situação', 'Ingresso', 'Presença', 'Começou em', 'Concluiu em', 'Origem', ...campos.map(c => c.rotulo)],
+    ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Situação', 'Ingresso', 'Compareceu em', 'Começou em', 'Concluiu em', 'Origem', ...campos.map(c => c.rotulo)],
     ...visiveis.value.map(i => [
       i.nome,
       formatarTelefone(i.whatsapp),
@@ -406,11 +409,11 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
           :carregando="carregando"
         />
         <PainelKpi
-          rotulo="Presenças"
+          rotulo="Compareceram"
           icone="fa-user-check"
           tom="azul"
           :valor="String(contagem.presentes)"
-          :detalhe="contagem.concluida ? `de ${contagem.concluida} inscritos` : 'check-in na entrada'"
+          :detalhe="contagem.concluida ? `de ${contagem.concluida} inscritos · ${taxaComparecimento}%` : 'QR Code lido na entrada'"
           :carregando="carregando"
         />
       </div>
@@ -500,7 +503,7 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
                 <th scope="col" class="px-4 py-3 font-normal">WhatsApp</th>
                 <th scope="col" class="px-4 py-3 font-normal">Situação</th>
                 <th scope="col" class="px-4 py-3 font-normal">Quando</th>
-                <th scope="col" class="px-4 py-3 font-normal">Presença</th>
+                <th scope="col" class="px-4 py-3 font-normal">Compareceu</th>
                 <th scope="col" class="w-px px-5 py-3"><span class="sr-only">Ações</span></th>
               </tr>
             </thead>
@@ -539,11 +542,11 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
                     :class="i.presente_em ? 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300' : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'"
                     :disabled="marcando.has(i.id)"
                     :aria-pressed="!!i.presente_em"
-                    :title="i.presente_em ? 'Desmarcar a presença' : 'Marcar presença'"
+                    :title="i.presente_em ? 'Desmarcar (não compareceu)' : 'Marcar que compareceu'"
                     @click="marcarPresenca(i, !i.presente_em)"
                   >
                     <i class="fa-solid text-[11px]" :class="i.presente_em ? 'fa-user-check' : 'fa-user-plus'" aria-hidden="true" />
-                    {{ i.presente_em ? `Presente · ${horaCurta(i.presente_em)}` : 'Marcar' }}
+                    {{ i.presente_em ? `Compareceu · ${horaCurta(i.presente_em)}` : 'Marcar' }}
                   </button>
                   <span v-else class="text-xs text-muted-foreground">—</span>
                 </td>
@@ -593,7 +596,7 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
                   @click="marcarPresenca(i, !i.presente_em)"
                 >
                   <i class="fa-solid text-[11px]" :class="i.presente_em ? 'fa-user-check' : 'fa-user-plus'" aria-hidden="true" />
-                  {{ i.presente_em ? `Presente · ${horaCurta(i.presente_em)}` : 'Marcar presença' }}
+                  {{ i.presente_em ? `Compareceu · ${horaCurta(i.presente_em)}` : 'Marcar presença' }}
                 </button>
                 <AppButton variant="outline" size="sm" class="flex-1" @click="vendo = i">
                   <i class="fa-regular fa-rectangle-list text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Respostas
@@ -626,7 +629,7 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
             <p class="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
               <span>Começou: {{ formatarDataHora(vendo.criado_em) }}</span>
               <span v-if="vendo.concluido_em">Concluiu: {{ formatarDataHora(vendo.concluido_em) }}</span>
-              <span v-if="vendo.presente_em">Entrou: {{ formatarDataHora(vendo.presente_em) }}</span>
+              <span v-if="vendo.presente_em">Compareceu: {{ formatarDataHora(vendo.presente_em) }}</span>
               <span v-if="vendo.origem">Origem: {{ vendo.origem }}</span>
               <span v-if="vendo.dispositivo">{{ vendo.dispositivo }}</span>
             </p>

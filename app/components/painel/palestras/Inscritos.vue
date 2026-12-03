@@ -10,7 +10,7 @@ const supabase = useSupabase()
 const LIMITE = 300
 
 type Linha = Pick<InscricaoPalestra, 'id' | 'nome' | 'whatsapp' | 'status' | 'ingresso' | 'presente_em' | 'atualizado_em' | 'concluido_em'> & {
-  palestra: Pick<Palestra, 'id' | 'titulo' | 'codigo' | 'data_hora'> | null
+  palestra: Pick<Palestra, 'id' | 'titulo' | 'codigo' | 'data_hora' | 'link_grupo'> | null
 }
 
 const linhas = ref<Linha[]>([])
@@ -27,7 +27,7 @@ async function carregar() {
   erro.value = ''
   let q = supabase
     .from('academy_palestra_inscricoes')
-    .select('id, nome, whatsapp, status, ingresso, presente_em, atualizado_em, concluido_em, palestra:academy_palestras(id, titulo, codigo, data_hora)')
+    .select('id, nome, whatsapp, status, ingresso, presente_em, atualizado_em, concluido_em, palestra:academy_palestras(id, titulo, codigo, data_hora, link_grupo)')
   q = concluidas.value
     ? q.eq('status', 'concluida').order('concluido_em', { ascending: false })
     : q.eq('status', 'iniciada')
@@ -168,7 +168,7 @@ const iniciais = (nome: string) => nome.trim().split(/\s+/).slice(0, 2).map(p =>
           <div class="shrink-0 text-xs text-muted-foreground sm:w-36 sm:text-right">
             <span class="block">{{ concluidas ? 'Inscreveu-se' : 'Parou em' }} {{ quando(l) }}</span>
             <span v-if="l.presente_em" class="mt-0.5 inline-flex items-center gap-1 text-sky-700 dark:text-sky-300">
-              <i class="fa-solid fa-user-check text-[10px]" aria-hidden="true" /> Presente
+              <i class="fa-solid fa-user-check text-[10px]" aria-hidden="true" /> Compareceu
             </span>
           </div>
           <a

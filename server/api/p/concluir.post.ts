@@ -1,12 +1,14 @@
+import type { ConclusaoPalestra } from '#shared/types/palestras'
 import { chamarFuncaoSupabase, erroDoSupabase } from '../../utils/supabase'
 
 // POST /api/p/concluir: termina a inscrição na palestra (id e chave do
 // primeiro passo + as respostas dos campos extras). O banco confere cada
 // resposta e gera o código do ingresso (vai no QR Code). Repetir não duplica.
+// Devolve também o link do grupo da palestra (botão "Entrar no grupo").
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export default defineEventHandler(async (event): Promise<{ ingresso: string }> => {
+export default defineEventHandler(async (event): Promise<ConclusaoPalestra> => {
   const corpo = await readBody<Record<string, unknown> | null>(event).catch(() => null)
   const id = String(corpo?.id ?? '')
   const chave = String(corpo?.chave ?? '')
@@ -19,10 +21,10 @@ export default defineEventHandler(async (event): Promise<{ ingresso: string }> =
   if (!academySegredo) throw createError({ statusCode: 503, statusMessage: 'As inscrições não estão disponíveis agora. Tente de novo em instantes.' })
 
   try {
-    const r = await chamarFuncaoSupabase<{ ingresso: string }>('academy_palestra_concluir', {
+    const r = await chamarFuncaoSupabase<{ ingresso: string, link_grupo?: string | null }>('academy_palestra_concluir', {
       dados: { segredo: academySegredo, id, chave, respostas }
     })
-    return { ingresso: r.ingresso }
+    return { ingresso: r.ingresso, link_grupo: r.link_grupo || null }
   } catch (erro) {
     const pg = erroDoSupabase(erro)
     if (pg?.message === 'campo_obrigatorio' || pg?.message === 'campo_invalido') {

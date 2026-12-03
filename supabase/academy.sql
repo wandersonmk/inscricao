@@ -4135,3 +4135,31 @@ create policy "academy: equipe lê inscrições começadas" on public.academy_in
 -- academy_enviar_inscricao(dados): passou a aceitar `email` (opcional, valida
 -- o formato, detail 'email') e `rascunho_id` (dá baixa na inscrição começada:
 -- concluida_em e inscricao_id). Alterada no lugar em academy_117.
+
+-- ============================================================================
+-- 37. E-mail marketing: descadastro, fluxos e envios (academy_118 a academy_120)
+-- ============================================================================
+-- academy_email_descadastros (email pk): quem pediu para não receber.
+-- academy_email_fluxos (fluxo pk, ligado): liga/desliga de cada fluxo; nasce
+--   desligado; a equipe muda pelo painel.
+-- academy_email_envios: um registro por pessoa e passo (unique rascunho_id,
+--   fluxo, passo), com status enviando/enviado/falhou e até 3 tentativas.
+-- Todas com RLS: a equipe só lê (e liga/desliga os fluxos).
+--
+-- Funções (pedem o segredo do servidor):
+--   academy_email_descadastrar(dados)          -> grava o e-mail em descadastros
+--   academy_email_recuperacao_reservar(dados)  -> reserva os e-mails vencidos do
+--     fluxo "inscrição não concluída" (1 h, 1 dia e 3 dias depois da última
+--     vez que a pessoa mexeu no formulário); pula quem concluiu, quem se
+--     inscreveu por outro caminho e quem se descadastrou; nunca dois e-mails
+--     para a mesma pessoa em menos de 20 horas
+--   academy_email_marcar_envio(dados)          -> marca enviado ou falhou
+--
+-- Agendador (pg_cron + pg_net), a cada 10 minutos:
+--   select cron.schedule('academy-email-fluxos', '*/10 * * * *', $$
+--     select net.http_post(
+--       url := 'https://inscricao.agzapacademy.com.br/api/email/disparar',
+--       headers := '{"content-type":"application/json"}'::jsonb,
+--       body := '{}'::jsonb,
+--       timeout_milliseconds := 30000)
+--   $$);

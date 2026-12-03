@@ -10,6 +10,8 @@ export async function enviarEmailBrevo(opcoes: {
   texto?: string
   /** Etiqueta para separar os envios nos relatórios da Brevo (ex.: "recuperacao-1"). */
   etiqueta?: string
+  /** Link de descadastro: vira o "cancelar inscrição" do próprio programa de e-mail. */
+  linkSair?: string
 }): Promise<{ id: string | null }> {
   const { brevoApiKey, brevoApiUrl, emailRemetente, emailRemetenteNome, emailResposta } = useRuntimeConfig()
   if (!brevoApiKey) {
@@ -26,7 +28,15 @@ export async function enviarEmailBrevo(opcoes: {
         subject: opcoes.assunto,
         htmlContent: opcoes.html,
         ...(opcoes.texto ? { textContent: opcoes.texto } : {}),
-        ...(opcoes.etiqueta ? { tags: [opcoes.etiqueta] } : {})
+        ...(opcoes.etiqueta ? { tags: [opcoes.etiqueta] } : {}),
+        ...(opcoes.linkSair
+          ? {
+              headers: {
+                'List-Unsubscribe': `<${opcoes.linkSair.replace('/sair-emails?', '/api/email/sair?')}>`,
+                'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'
+              }
+            }
+          : {})
       },
       timeout: 15000
     })

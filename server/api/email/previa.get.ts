@@ -14,7 +14,7 @@ export default defineEventHandler(async (event) => {
     nome: 'Maria da Silva',
     curso: 'IA na Prática',
     link: `${site}/matricula`,
-    linkSair: `${site}/`,
+    linkSair: `${site}/sair-emails`,
     site
   })
   return { passo, assunto: email.assunto, previa: email.previa, html: email.html }

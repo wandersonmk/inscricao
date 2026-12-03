@@ -105,13 +105,62 @@ function numero(n: number | null): string {
   return n === null ? '—' : n.toLocaleString('pt-BR')
 }
 
+// ---- Ligar e desligar o fluxo de recuperação ------------------------------------
+const recuperacaoLigada = ref(false)
+const enviadosRecuperacao = ref<number | null>(null)
+const recuperadas = ref<number | null>(null)
+const confirmarLigar = ref(false)
+const trocandoFluxo = ref(false)
+const erroFluxo = ref('')
+
+async function carregarFluxo() {
+  const [{ data: fluxo }, { data: envios, count }] = await Promise.all([
+    supabase.from('academy_email_fluxos').select('ligado').eq('fluxo', 'recuperacao').maybeSingle(),
+    supabase.from('academy_email_envios').select('rascunho_id', { count: 'exact' })
+      .eq('fluxo', 'recuperacao').eq('status', 'enviado').limit(1000)
+  ])
+  recuperacaoLigada.value = fluxo?.ligado === true
+  enviadosRecuperacao.value = count ?? 0
+  // Recuperadas: receberam pelo menos um e-mail do fluxo e depois concluíram.
+  const ids = [...new Set((envios ?? []).map(e => e.rascunho_id as string | null).filter((id): id is string => !!id))]
+  if (!ids.length) {
+    recuperadas.value = 0
+    return
+  }
+  const { count: concluidas, error } = await supabase.from('academy_inscricoes_iniciadas')
+    .select('id', { count: 'exact', head: true }).in('id', ids).not('concluida_em', 'is', null)
+  recuperadas.value = error ? null : (concluidas ?? 0)
+}
+
+function pedirTroca() {
+  erroFluxo.value = ''
+  if (recuperacaoLigada.value) void trocarFluxo(false)
+  else confirmarLigar.value = true
+}
+
+async function trocarFluxo(ligar: boolean) {
+  if (trocandoFluxo.value) return
+  trocandoFluxo.value = true
+  erroFluxo.value = ''
+  const { data, error } = await supabase.from('academy_email_fluxos')
+    .update({ ligado: ligar, atualizado_em: new Date().toISOString() })
+    .eq('fluxo', 'recuperacao').select('ligado').maybeSingle()
+  trocandoFluxo.value = false
+  if (error || !data) {
+    erroFluxo.value = 'Não foi possível alterar o fluxo agora. Tente de novo.'
+    return
+  }
+  recuperacaoLigada.value = data.ligado === true
+  confirmarLigar.value = false
+}
+
 const FLUXOS = computed(() => [
   {
     titulo: 'Inscrição não concluída',
     icone: 'fa-rotate-left',
     texto: 'Para quem deixou o e-mail na inscrição e parou no meio. Para sozinho quando a pessoa conclui.',
     passos: ['1 hora depois · "Faltou pouco"', '1 dia depois · "Posso te ajudar?"', '3 dias depois · "Última mensagem"'],
-    // Estes e-mails já estão escritos: dá para ver e mandar um teste.
+    // Estes e-mails já estão escritos: dá para ver, mandar um teste e ligar.
     comPrevia: true,
     rotulo: 'Na fila hoje',
     total: numeros.value.fila,
@@ -257,7 +306,7 @@ async function atualizar() {
   if (atualizando.value) return
   atualizando.value = true
   agora.value = Date.now()
-  await Promise.all([carregarSituacao(), carregarNumeros(), carregarIniciadas()])
+  await Promise.all([carregarSituacao(), carregarNumeros(), carregarIniciadas(), carregarFluxo()])
   atualizando.value = false
 }
 onMounted(() => { void atualizar() })
@@ -396,7 +445,18 @@ onMounted(() => { void atualizar() })
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <h3 class="text-[15px]">{{ f.titulo }}</h3>
-                  <span class="inline-flex h-6 items-center rounded-full border border-border bg-muted px-2 text-[11px] text-muted-foreground">Ainda não ligado</span>
+                  <PainelChaveSituacao
+                    v-if="f.comPrevia"
+                    :ligado="recuperacaoLigada"
+                    rotulo-ligado="Ligado"
+                    rotulo-desligado="Desligado"
+                    nome="Fluxo de inscrição não concluída"
+                    :carregando="trocandoFluxo"
+                    :desabilitado="!recuperacaoLigada && !prontoParaEnviar"
+                    :dica="recuperacaoLigada ? 'Desligue para parar os envios' : (prontoParaEnviar ? 'Ligue para começar a enviar' : 'Falta configurar a conta de envio')"
+                    @trocar="pedirTroca"
+                  />
+                  <span v-else class="inline-flex h-6 items-center rounded-full border border-border bg-muted px-2 text-[11px] text-muted-foreground">Ainda não ligado</span>
                 </div>
                 <p class="mt-1 text-sm leading-snug text-muted-foreground">{{ f.texto }}</p>
               </div>
@@ -432,12 +492,17 @@ onMounted(() => { void atualizar() })
                 <span class="text-2xl tabular-nums">{{ numero(f.total) }}</span>
                 <span class="text-xs leading-snug text-muted-foreground">{{ f.detalhe }}</span>
               </p>
+              <p v-if="f.comPrevia" class="mt-2 text-xs text-muted-foreground">
+                E-mails enviados: <span class="tabular-nums text-foreground">{{ numero(enviadosRecuperacao) }}</span>
+                · Inscrições recuperadas: <span class="tabular-nums text-foreground">{{ numero(recuperadas) }}</span>
+              </p>
+              <p v-if="f.comPrevia && erroFluxo" role="alert" class="mt-2 text-xs text-red-600 dark:text-red-300">{{ erroFluxo }}</p>
             </div>
           </article>
         </div>
         <p class="text-xs leading-relaxed text-muted-foreground">
-          Os números acima já são reais: mostram quantas pessoas cada fluxo alcançaria hoje. Os e-mails ainda não são enviados;
-          cada fluxo é ligado depois que a conta de envio estiver pronta e o texto for aprovado.
+          Os números mostram quantas pessoas cada fluxo alcança hoje. O de inscrição não concluída já pode ser ligado:
+          os envios saem sozinhos a cada 10 minutos e param quando a pessoa conclui ou pede para não receber. Os outros dois ainda não enviam.
         </p>
       </section>
     </div>
@@ -548,6 +613,24 @@ onMounted(() => { void atualizar() })
         Importar uma planilha de e-mails e enviar campanha para uma lista entram na próxima etapa, depois que a conta de envio estiver pronta.
       </p>
     </div>
+
+    <!-- Confirmar antes de ligar: passa a enviar e-mails de verdade -->
+    <AppModal v-model="confirmarLigar" titulo="Ligar o fluxo de inscrição não concluída?" :travado="trocandoFluxo">
+      <p class="text-sm leading-relaxed">
+        A partir de agora, quem começar a inscrição, deixar o e-mail e não terminar recebe até 3 e-mails:
+        1 hora, 1 dia e 3 dias depois.
+      </p>
+      <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
+        <template v-if="numeros.fila">Hoje há <span class="tabular-nums text-foreground">{{ numeros.fila }}</span> {{ numeros.fila === 1 ? 'pessoa' : 'pessoas' }} na fila; quem parou há menos de 2 dias recebe o primeiro e-mail em até 10 minutos.</template>
+        <template v-else>Hoje não há ninguém na fila, então nada sai agora.</template>
+        Os envios param sozinhos quando a pessoa conclui a inscrição ou pede para não receber.
+      </p>
+      <p v-if="erroFluxo" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-300">{{ erroFluxo }}</p>
+      <template #rodape>
+        <AppButton variant="ghost" :disabled="trocandoFluxo" @click="confirmarLigar = false">Agora não</AppButton>
+        <AppButton :loading="trocandoFluxo" @click="trocarFluxo(true)">Ligar e começar a enviar</AppButton>
+      </template>
+    </AppModal>
 
     <!-- Prévia do e-mail, com dados de exemplo -->
     <AppModal v-model="previaAberta" :titulo="previa ? `E-mail ${previa.passo} · como a pessoa recebe` : 'E-mail'" largura="lg" :travado="enviandoTeste">

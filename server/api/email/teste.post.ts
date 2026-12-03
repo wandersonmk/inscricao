@@ -1,5 +1,6 @@
 import { emailRecuperacao, PASSOS_RECUPERACAO } from '../../utils/emails'
 import { enviarEmailBrevo } from '../../utils/brevo'
+import { linkSairEmails } from '../../utils/emailSair'
 
 // POST /api/email/teste { passo }: manda um e-mail do fluxo, com dados de
 // exemplo, para o e-mail de quem está logado no painel. Nunca para outro
@@ -25,7 +26,8 @@ export default defineEventHandler(async (event) => {
     nome: 'Maria da Silva',
     curso: 'IA na Prática',
     link: `${site}/matricula`,
-    linkSair: `${site}/`,
+    // Link de verdade (assinado) para o seu próprio e-mail: dá para testar a página de saída.
+    linkSair: linkSairEmails(site, destino),
     site
   })
   await enviarEmailBrevo({

@@ -44,6 +44,8 @@ export default defineNuxtConfig({
     emailRemetente: 'contato@agzapacademy.com.br',
     emailRemetenteNome: 'Agzap Academy',
     emailResposta: 'contato@agzap.com.br',
+    // Endereço do site nos links dos e-mails enviados sozinhos (fluxos).
+    siteUrl: 'https://inscricao.agzapacademy.com.br',
     public: {
       // Supabase do Agzap (tabelas academy_*). A chave publicável é pública
       // por natureza (vai para o navegador); o acesso é travado por RLS.

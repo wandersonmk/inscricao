@@ -123,7 +123,13 @@ function dataEHora(iso: string) {
 }
 function mensagemWhatsApp(l: Linha) {
   const primeiro = l.nome?.trim().split(/\s+/)[0]
-  return `Olá${primeiro ? `, ${primeiro}` : ''}! Aqui é da Agzap Academy. Vi que você respondeu o nosso formulário "${props.formulario.titulo}". Posso te ajudar?`
+  return [
+    `Olá${primeiro ? `, ${primeiro}` : ''}! 👋`, '',
+    'Aqui é da *Agzap Academy*.', '',
+    'Vi que você respondeu o nosso formulário:',
+    `📝 *${props.formulario.titulo}*`, '',
+    'Posso te ajudar com alguma dúvida?'
+  ].join('\n')
 }
 
 // ---- Status -------------------------------------------------------------------

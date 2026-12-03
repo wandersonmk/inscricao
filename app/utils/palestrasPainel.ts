@@ -50,16 +50,43 @@ export function mensagemInscricaoPalestra(
   p: Pick<Palestra, 'titulo' | 'codigo' | 'data_hora'> & { link_grupo?: string | null }
 ): string {
   const primeiro = primeiroNomeContato(i.nome)
-  const oi = primeiro ? `Olá, ${primeiro}!` : 'Olá!'
-  const quando = `${diaDaPalestra(p.data_hora, true).toLowerCase()}, às ${horaDaPalestra(p.data_hora)}`
+  const oi = primeiro ? `Olá, ${primeiro}! 👋` : 'Olá! 👋'
+  // Formato do WhatsApp: *negrito*, uma informação por linha.
+  const dados = [
+    `🎤 *Palestra:* ${p.titulo}`,
+    `📅 *Quando:* ${diaDaPalestra(p.data_hora, true)}, às ${horaDaPalestra(p.data_hora)}`
+  ]
+  const fim = 'Qualquer dúvida, é só chamar por aqui!'
   if (i.status === 'concluida' && i.ingresso) {
-    const grupo = p.link_grupo ? ` Entre também no grupo da palestra para receber os avisos: ${p.link_grupo}` : ''
-    return `${oi} Sua inscrição na palestra "${p.titulo}" (${quando}) está confirmada. Seu ingresso com o QR Code: ${linkDoIngressoNoPainel(p.codigo, i.ingresso)}${grupo}`
+    return [
+      oi, '',
+      'A sua inscrição está *confirmada*! ✅', '',
+      ...dados, '',
+      '🎟️ *Seu ingresso (QR Code):*',
+      linkDoIngressoNoPainel(p.codigo, i.ingresso), '',
+      ...(p.link_grupo ? ['👥 *Grupo da palestra (avisos):*', p.link_grupo, ''] : []),
+      'É só mostrar o QR Code na entrada. Até lá!'
+    ].join('\n')
   }
   if (i.status === 'aguardando_pagamento') {
-    return `${oi} Vi que você fez a inscrição na palestra "${p.titulo}" (${quando}), mas o pagamento ainda não caiu. Para pagar e receber o ingresso, é só entrar no link com o mesmo nome e WhatsApp: ${linkDaPalestra(p.codigo)}`
+    return [
+      oi, '',
+      'Vi que você fez a inscrição na palestra, mas o pagamento ainda não caiu.', '',
+      ...dados, '',
+      '👉 *Link para pagar e receber o ingresso:*',
+      linkDaPalestra(p.codigo), '',
+      'Entre com o mesmo nome e WhatsApp da inscrição.', '',
+      fim
+    ].join('\n')
   }
-  return `${oi} Vi que você começou a inscrição na palestra "${p.titulo}" (${quando}). Ainda dá tempo de garantir sua vaga: ${linkDaPalestra(p.codigo)}`
+  return [
+    oi, '',
+    'Vi que você começou a inscrição na palestra e não terminou. Ainda dá tempo de garantir a sua vaga!', '',
+    ...dados, '',
+    '👉 *Link para concluir a inscrição:*',
+    linkDaPalestra(p.codigo), '',
+    fim
+  ].join('\n')
 }
 
 /** "AB12CD34" de um código digitado ou do link do QR Code (…?ingresso=AB12CD34). */

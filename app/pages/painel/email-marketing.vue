@@ -110,7 +110,9 @@ const FLUXOS = computed(() => [
     titulo: 'Inscrição não concluída',
     icone: 'fa-rotate-left',
     texto: 'Para quem deixou o e-mail na inscrição e parou no meio. Para sozinho quando a pessoa conclui.',
-    passos: ['1 hora depois · "Faltou pouco"', '1 dia depois · "Sua vaga está guardada"', '3 dias depois · "Última chamada"'],
+    passos: ['1 hora depois · "Faltou pouco"', '1 dia depois · "Posso te ajudar?"', '3 dias depois · "Última mensagem"'],
+    // Estes e-mails já estão escritos: dá para ver e mandar um teste.
+    comPrevia: true,
     rotulo: 'Na fila hoje',
     total: numeros.value.fila,
     detalhe: 'começaram, deixaram e-mail e pararam há mais de 1 hora'
@@ -120,6 +122,7 @@ const FLUXOS = computed(() => [
     icone: 'fa-hand-sparkles',
     texto: 'Sai quando o pagamento da matrícula é confirmado, com a data, o horário e o local da turma.',
     passos: ['Na hora · "Bem-vindo à Agzap Academy"', '2 dias antes da aula · "Lembrete da sua turma"'],
+    comPrevia: false,
     rotulo: 'Alunos com e-mail',
     total: numeros.value.confirmadas,
     detalhe: 'matrículas confirmadas que informaram e-mail'
@@ -129,11 +132,51 @@ const FLUXOS = computed(() => [
     icone: 'fa-hourglass-half',
     texto: 'Para quem chegou ao pagamento e não pagou em 1 dia. Leva o link de pagamento (Pix ou cartão).',
     passos: ['1 dia depois · "Falta só o pagamento"', '3 dias depois · "Seu link de pagamento"'],
+    comPrevia: false,
     rotulo: 'Na fila hoje',
     total: numeros.value.pendentes,
     detalhe: 'aguardando pagamento há mais de 1 dia, com e-mail'
   }
 ])
+
+// ---- Prévia e teste dos e-mails ------------------------------------------------
+const previaAberta = ref(false)
+const previa = ref<{ passo: number, assunto: string, previa: string, html: string } | null>(null)
+const carregandoPrevia = ref(false)
+const erroPrevia = ref('')
+const enviandoTeste = ref(false)
+const avisoTeste = ref('')
+const { enviar: enviarApi } = useApiPainel()
+
+async function abrirPrevia(passo: number) {
+  previaAberta.value = true
+  previa.value = null
+  erroPrevia.value = ''
+  avisoTeste.value = ''
+  carregandoPrevia.value = true
+  try {
+    previa.value = await $fetch('/api/email/previa', { query: { passo }, headers: await cabecalhos() })
+  } catch (erro) {
+    erroPrevia.value = mensagemDoErro(erro, 'Não foi possível abrir o e-mail agora.')
+  } finally {
+    carregandoPrevia.value = false
+  }
+}
+
+async function enviarTeste() {
+  if (!previa.value || enviandoTeste.value) return
+  enviandoTeste.value = true
+  erroPrevia.value = ''
+  avisoTeste.value = ''
+  try {
+    const r = await enviarApi<{ enviado: boolean, para: string }>('/api/email/teste', { passo: previa.value.passo })
+    avisoTeste.value = `Teste enviado para ${r.para}. Confira a caixa de entrada (e o spam).`
+  } catch (erro) {
+    erroPrevia.value = mensagemDoErro(erro, 'Não foi possível enviar o teste agora.')
+  } finally {
+    enviandoTeste.value = false
+  }
+}
 
 // ---- Não concluídas -------------------------------------------------------------
 const iniciadas = ref<InscricaoIniciada[]>([])
@@ -360,13 +403,26 @@ onMounted(() => { void atualizar() })
             </div>
 
             <ol class="space-y-1.5">
-              <li
-                v-for="(passo, i) in f.passos"
-                :key="passo"
-                class="flex items-center gap-2 rounded-lg bg-violet-500/[0.07] px-3 py-2 text-[13px] text-violet-900 dark:text-violet-100"
-              >
-                <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-600/15 text-[11px] tabular-nums">{{ i + 1 }}</span>
-                {{ passo }}
+              <li v-for="(passo, i) in f.passos" :key="passo">
+                <button
+                  v-if="f.comPrevia"
+                  type="button"
+                  class="flex min-h-[44px] w-full items-center gap-2 rounded-lg bg-violet-500/[0.07] px-3 py-2 text-left text-[13px] text-violet-900 transition-colors hover:bg-violet-500/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-violet-100"
+                  @click="abrirPrevia(i + 1)"
+                >
+                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-600/15 text-[11px] tabular-nums">{{ i + 1 }}</span>
+                  <span class="min-w-0 flex-1">{{ passo }}</span>
+                  <span class="inline-flex shrink-0 items-center gap-1 text-xs text-violet-700 dark:text-violet-200">
+                    <i class="fa-regular fa-eye text-[11px]" aria-hidden="true" /> Ver e-mail
+                  </span>
+                </button>
+                <div
+                  v-else
+                  class="flex items-center gap-2 rounded-lg bg-violet-500/[0.07] px-3 py-2 text-[13px] text-violet-900 dark:text-violet-100"
+                >
+                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-600/15 text-[11px] tabular-nums">{{ i + 1 }}</span>
+                  {{ passo }}
+                </div>
               </li>
             </ol>
 
@@ -492,5 +548,37 @@ onMounted(() => { void atualizar() })
         Importar uma planilha de e-mails e enviar campanha para uma lista entram na próxima etapa, depois que a conta de envio estiver pronta.
       </p>
     </div>
+
+    <!-- Prévia do e-mail, com dados de exemplo -->
+    <AppModal v-model="previaAberta" :titulo="previa ? `E-mail ${previa.passo} · como a pessoa recebe` : 'E-mail'" largura="lg" :travado="enviandoTeste">
+      <div v-if="carregandoPrevia" class="h-96 rounded-xl bg-muted motion-safe:animate-pulse" aria-hidden="true" />
+      <template v-else-if="previa">
+        <dl class="mb-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+          <dt class="text-muted-foreground">De</dt>
+          <dd class="break-words">Agzap Academy · contato@agzapacademy.com.br</dd>
+          <dt class="text-muted-foreground">Assunto</dt>
+          <dd class="break-words">{{ previa.assunto }}</dd>
+          <dt class="text-muted-foreground">Prévia</dt>
+          <dd class="break-words text-muted-foreground">{{ previa.previa }}</dd>
+        </dl>
+        <iframe
+          :srcdoc="previa.html"
+          title="Prévia do e-mail"
+          sandbox=""
+          class="h-[30rem] w-full rounded-xl border border-border bg-white"
+        />
+        <p class="mt-2 text-xs text-muted-foreground">Exemplo com o nome "Maria da Silva" e o curso "IA na Prática". No envio de verdade entram os dados de cada pessoa.</p>
+      </template>
+      <p v-if="erroPrevia" role="alert" class="mt-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">{{ erroPrevia }}</p>
+      <p v-if="avisoTeste" role="status" class="mt-3 rounded-xl bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-800 dark:text-emerald-200">
+        <i class="fa-solid fa-check mr-1 text-xs" aria-hidden="true" /> {{ avisoTeste }}
+      </p>
+      <template #rodape>
+        <AppButton variant="ghost" :disabled="enviandoTeste" @click="previaAberta = false">Fechar</AppButton>
+        <AppButton :loading="enviandoTeste" :disabled="!previa || !prontoParaEnviar" @click="enviarTeste">
+          <i class="fa-regular fa-paper-plane text-xs" aria-hidden="true" /> Enviar teste para o meu e-mail
+        </AppButton>
+      </template>
+    </AppModal>
   </div>
 </template>

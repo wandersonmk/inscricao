@@ -39,6 +39,11 @@ export default defineNuxtConfig({
     // servidor. Sem ela, a página do painel mostra o que falta configurar.
     brevoApiKey: '',
     brevoApiUrl: 'https://api.brevo.com/v3',
+    // Quem assina os e-mails (remetente do domínio autenticado na Brevo) e
+    // para onde vão as respostas (caixa que a equipe já usa).
+    emailRemetente: 'contato@agzapacademy.com.br',
+    emailRemetenteNome: 'Agzap Academy',
+    emailResposta: 'contato@agzap.com.br',
     public: {
       // Supabase do Agzap (tabelas academy_*). A chave publicável é pública
       // por natureza (vai para o navegador); o acesso é travado por RLS.

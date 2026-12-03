@@ -399,7 +399,7 @@ const SELECT_MARCAR = 'h-9 w-full cursor-pointer appearance-none rounded-lg bord
       <div class="flex min-w-0 items-center gap-3">
         <h1 class="text-xl font-semibold">Prospecção</h1>
         <PainelProspeccaoSino alinhar="esquerda" />
-        <div class="ml-1 flex gap-1 overflow-x-auto" role="tablist" aria-label="Prospecção">
+        <div class="ml-1 flex gap-1" role="tablist" aria-label="Prospecção">
           <button
             v-for="a in ABAS"
             :id="`aba-${a.valor}`"

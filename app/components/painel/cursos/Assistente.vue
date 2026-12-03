@@ -5,10 +5,45 @@
 // o servidor confere tudo e cria o curso (POST /api/ia/curso-chat). Ao lado,
 // a prévia do curso vai sendo preenchida. A conversa continua ao fechar e
 // reabrir a gaveta; "Recomeçar" apaga.
+// No alto, Curso / Palestra: em Palestra, a IA monta a palestra a partir de
+// uma frase (<PainelPalestrasCriarIA>) e o cadastro dela abre preenchido na
+// página Palestras, para a equipe conferir data, hora e local.
 import { VALOR_MINIMO_ASAAS } from '#shared/utils/cartao'
 
 const aberto = defineModel<boolean>({ default: false })
+const props = withDefaults(defineProps<{
+  /** Com o que a gaveta abre (a pessoa pode trocar no alto). */
+  modoInicial?: 'curso' | 'palestra'
+}>(), { modoInicial: 'curso' })
 const emit = defineEmits<{ criado: [curso: Curso], abrir: [curso: Curso] }>()
+
+type Modo = 'curso' | 'palestra'
+const MODOS: { valor: Modo, rotulo: string, icone: string }[] = [
+  { valor: 'curso', rotulo: 'Curso', icone: 'fa-book-open' },
+  { valor: 'palestra', rotulo: 'Palestra', icone: 'fa-microphone-lines' }
+]
+const modo = ref<Modo>(props.modoInicial)
+watch(aberto, (agora) => {
+  if (agora) modo.value = props.modoInicial
+})
+watch(modo, (atual) => {
+  confirmandoRecomeco.value = false
+  if (atual === 'curso') {
+    nextTick(() => {
+      ajustarAltura()
+      rolarParaFim()
+      campo.value?.focus()
+    })
+  }
+})
+
+/** Palestra montada pela IA: o cadastro abre preenchido na página Palestras. */
+const rascunhoPalestra = useState<RascunhoPalestra | null>('palestra-rascunho-ia', () => null)
+function aoGerarPalestra(r: RascunhoPalestra) {
+  rascunhoPalestra.value = r
+  fechar()
+  void navigateTo('/painel/palestras')
+}
 
 /** O que a IA já sabe do curso (mesmo formato do servidor; null = não informado). */
 interface RascunhoCurso {
@@ -253,8 +288,12 @@ const situacao = computed(() => {
               <i class="fa-solid fa-wand-magic-sparkles text-sm" />
             </span>
             <div class="min-w-0 flex-1">
-              <h2 :id="idTitulo" class="text-base font-medium leading-tight">Criar curso com IA</h2>
-              <p class="mt-0.5 hidden truncate text-xs text-muted-foreground sm:block">Conte como é o curso. Eu pergunto o que faltar e crio para você.</p>
+              <h2 :id="idTitulo" class="text-base font-medium leading-tight">{{ modo === 'palestra' ? 'Criar palestra com IA' : 'Criar curso com IA' }}</h2>
+              <p class="mt-0.5 hidden truncate text-xs text-muted-foreground sm:block">
+                {{ modo === 'palestra'
+                  ? 'Conte como é a palestra. Eu monto e você confere data, hora e local.'
+                  : 'Conte como é o curso. Eu pergunto o que faltar e crio para você.' }}
+              </p>
             </div>
 
             <div v-if="confirmandoRecomeco" class="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 py-1 pl-3 pr-1 text-xs text-amber-800 dark:text-amber-200" role="alert">
@@ -263,7 +302,7 @@ const situacao = computed(() => {
               <button type="button" class="rounded-md px-2 py-1 transition-colors hover:bg-amber-500/15" @click="confirmandoRecomeco = false">Não</button>
               <button type="button" class="rounded-md bg-amber-600 px-2 py-1 text-white transition-colors hover:bg-amber-700" @click="recomecar">Apagar</button>
             </div>
-            <AppButton v-else-if="comecou" variant="ghost" size="sm" @click="pedirRecomeco">
+            <AppButton v-else-if="comecou && modo === 'curso'" variant="ghost" size="sm" @click="pedirRecomeco">
               <i class="fa-solid fa-rotate-left text-xs" aria-hidden="true" /> Recomeçar
             </AppButton>
 
@@ -277,7 +316,33 @@ const situacao = computed(() => {
             </button>
           </header>
 
-          <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
+          <!-- Curso ou palestra -->
+          <div class="flex shrink-0 items-center gap-3 border-b border-border px-4 py-2 sm:px-5">
+            <div role="tablist" aria-label="O que criar" class="inline-flex rounded-lg bg-muted p-1">
+              <button
+                v-for="m in MODOS"
+                :key="m.valor"
+                type="button"
+                role="tab"
+                :aria-selected="modo === m.valor"
+                class="inline-flex h-8 items-center gap-2 rounded-md px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                :class="modo === m.valor ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
+                @click="modo = m.valor"
+              >
+                <i class="fa-solid text-[12px]" :class="[m.icone, modo === m.valor ? 'text-violet-600 dark:text-violet-300' : '']" aria-hidden="true" />
+                {{ m.rotulo }}
+              </button>
+            </div>
+            <p class="hidden text-xs text-muted-foreground md:block">
+              {{ modo === 'palestra' ? 'Palestra: data, local, inscrição com nome e WhatsApp e ingresso com QR Code.' : 'Curso: valor, parcelas, turma e matrícula no site.' }}
+            </p>
+          </div>
+
+          <div v-if="modo === 'palestra'" class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <PainelPalestrasCriarIA @gerado="aoGerarPalestra" />
+          </div>
+
+          <div v-else class="flex min-h-0 flex-1 flex-col lg:flex-row">
             <!-- Prévia (à direita; no celular, recolhida acima da conversa) -->
             <aside class="flex shrink-0 flex-col border-b border-border bg-muted/30 lg:order-2 lg:min-h-0 lg:w-[21rem] lg:border-b-0 lg:border-l xl:w-[23rem]">
               <button

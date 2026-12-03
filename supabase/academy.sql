@@ -2090,3 +2090,452 @@ left join lateral (
 comment on view public.academy_assistente_leads_painel is 'Agzap Academy: leads do assistente com o total de conversas e de mensagens (painel).';
 revoke all on public.academy_assistente_leads_painel from anon, authenticated;
 grant select on public.academy_assistente_leads_painel to authenticated;
+
+
+-- 27 · Palestras (migrações academy_51 a academy_56) ---------------------------------
+-- Palestras com data, hora e local, link curto (/p/<codigo>) e os campos extras
+-- que a equipe escolhe captar (nome e WhatsApp são fixos, no primeiro passo).
+-- A inscrição nasce "iniciada" no primeiro passo e vira "concluida" ao
+-- confirmar, com o código do ingresso (vai no QR Code). Quem começou e não
+-- terminou fica "iniciada": é o "desistiu" do painel. Tudo que é público entra
+-- só pelo servidor (funções com o segredo); a equipe gerencia as palestras,
+-- lê as inscrições, marca presença e apaga.
+create table public.academy_palestras (
+  id uuid primary key default gen_random_uuid(),
+  codigo text not null unique default public.academy_codigo_aleatorio()
+    check (codigo ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'),
+  titulo text not null check (length(btrim(titulo)) between 2 and 160),
+  descricao text check (descricao is null or length(descricao) <= 2000),
+  palestrante text check (palestrante is null or length(btrim(palestrante)) between 2 and 120),
+  data_hora timestamptz not null,
+  duracao_min integer check (duracao_min is null or duracao_min between 10 and 1440),
+  local text check (local is null or length(btrim(local)) between 2 and 160),
+  endereco text check (endereco is null or length(btrim(endereco)) between 2 and 300),
+  link_mapa text check (link_mapa is null or (length(link_mapa) <= 500 and link_mapa ~* '^https://[^[:space:]]+$')),
+  vagas integer check (vagas is null or vagas between 1 and 100000),
+  campos jsonb not null default '[]'::jsonb check (jsonb_typeof(campos) = 'array'),
+  aparencia jsonb not null default '{}'::jsonb check (jsonb_typeof(aparencia) = 'object'),
+  ativo boolean not null default true,
+  criado_por uuid default auth.uid(),
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+comment on table public.academy_palestras is 'Agzap Academy: palestras com inscrição pelo link curto /p/<codigo> (ingresso com QR Code).';
+comment on column public.academy_palestras.campos is 'Campos extras da inscrição (formato CampoFormulario[]); nome e WhatsApp são fixos e não entram aqui.';
+comment on column public.academy_palestras.duracao_min is 'Duração em minutos (vazio = 2 horas). As inscrições fecham quando a palestra termina.';
+create index academy_palestras_data_idx on public.academy_palestras (data_hora desc);
+alter table public.academy_palestras enable row level security;
+revoke all on public.academy_palestras from anon, authenticated;
+grant select, insert, update, delete on public.academy_palestras to authenticated;
+create policy "academy: equipe gerencia palestras" on public.academy_palestras
+  for all to authenticated using ((select public.academy_eh_equipe())) with check ((select public.academy_eh_equipe()));
+
+create table public.academy_palestra_inscricoes (
+  id uuid primary key default gen_random_uuid(),
+  palestra_id uuid not null references public.academy_palestras (id) on delete cascade,
+  chave uuid not null unique default gen_random_uuid(),
+  nome text not null check (length(btrim(nome)) between 2 and 120),
+  whatsapp text not null check (whatsapp ~ '^[1-9]{2}9?[0-9]{8}$'),
+  respostas jsonb not null default '{}'::jsonb check (jsonb_typeof(respostas) = 'object'),
+  status text not null default 'iniciada' check (status in ('iniciada', 'concluida')),
+  ingresso text unique check (ingresso is null or ingresso ~ '^[A-Z0-9]{8}$'),
+  presente_em timestamptz,
+  visitante uuid,
+  ip_hash text check (ip_hash is null or length(ip_hash) <= 64),
+  origem text check (origem is null or length(origem) <= 60),
+  utm jsonb check (utm is null or jsonb_typeof(utm) = 'object'),
+  dispositivo text check (dispositivo is null or dispositivo in ('celular', 'computador', 'tablet')),
+  busca text generated always as (
+    translate(lower(nome), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn') || ' ' || whatsapp
+  ) stored,
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now(),
+  concluido_em timestamptz,
+  unique (palestra_id, whatsapp),
+  constraint academy_palestra_inscricoes_ingresso_status check ((status = 'concluida') = (ingresso is not null)),
+  constraint academy_palestra_inscricoes_presenca check (presente_em is null or status = 'concluida')
+);
+comment on table public.academy_palestra_inscricoes is 'Agzap Academy: inscrições das palestras (iniciada = começou e não terminou; concluida = tem ingresso). Entra só pelo servidor (segredo).';
+comment on column public.academy_palestra_inscricoes.chave is 'Segredo do navegador para continuar a inscrição (nunca aparece no painel).';
+comment on column public.academy_palestra_inscricoes.ingresso is 'Código do ingresso (vai no QR Code).';
+comment on column public.academy_palestra_inscricoes.busca is 'Nome sem acento e WhatsApp, para a busca do painel.';
+create index academy_palestra_inscricoes_palestra_idx on public.academy_palestra_inscricoes (palestra_id, status, criado_em desc);
+create index academy_palestra_inscricoes_criado_idx on public.academy_palestra_inscricoes (criado_em desc);
+create index academy_palestra_inscricoes_ip_idx on public.academy_palestra_inscricoes (ip_hash, criado_em desc);
+alter table public.academy_palestra_inscricoes enable row level security;
+revoke all on public.academy_palestra_inscricoes from anon, authenticated;
+grant select, delete on public.academy_palestra_inscricoes to authenticated;
+grant update (presente_em) on public.academy_palestra_inscricoes to authenticated;
+create policy "academy: equipe lê inscrições das palestras" on public.academy_palestra_inscricoes
+  for select to authenticated using ((select public.academy_eh_equipe()));
+create policy "academy: equipe marca presença nas palestras" on public.academy_palestra_inscricoes
+  for update to authenticated using ((select public.academy_eh_equipe())) with check ((select public.academy_eh_equipe()));
+create policy "academy: equipe apaga inscrições das palestras" on public.academy_palestra_inscricoes
+  for delete to authenticated using ((select public.academy_eh_equipe()));
+
+-- Interna: confere as respostas dos campos extras de uma palestra (as mesmas
+-- regras de academy_formulario_responder) e devolve só os campos conhecidos.
+-- Erros: campo_obrigatorio / campo_invalido (detail = id do campo).
+create or replace function public.academy_palestra_respostas(p_campos jsonb, p_respostas jsonb)
+returns jsonb language plpgsql immutable set search_path = ''
+as $$
+declare
+  v_limpo jsonb := '{}'::jsonb;
+  v_campo jsonb;
+  v_id text;
+  v_tipo text;
+  v_obrig boolean;
+  v_valor jsonb;
+  v_txt text;
+  v_num numeric;
+  v_arr jsonb;
+  v_item jsonb;
+begin
+  if p_respostas is null or jsonb_typeof(p_respostas) <> 'object' or length(p_respostas::text) > 30000 then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+
+  for v_campo in select c from jsonb_array_elements(coalesce(p_campos, '[]'::jsonb)) c loop
+    v_id := v_campo ->> 'id';
+    v_tipo := v_campo ->> 'tipo';
+    if v_id is null or v_tipo is null then continue; end if;
+    v_obrig := coalesce((v_campo ->> 'obrigatorio')::boolean, false);
+    v_valor := p_respostas -> v_id;
+
+    if v_tipo = 'multipla' then
+      v_arr := '[]'::jsonb;
+      if jsonb_typeof(v_valor) = 'array' then
+        for v_item in select i from jsonb_array_elements(v_valor) i limit 30 loop
+          if jsonb_typeof(v_item) = 'string' and coalesce(v_campo -> 'opcoes', '[]'::jsonb) ? (v_item #>> '{}') then
+            v_arr := v_arr || jsonb_build_array(v_item #>> '{}');
+          end if;
+        end loop;
+      end if;
+      if jsonb_array_length(v_arr) = 0 then
+        if v_obrig then raise exception 'campo_obrigatorio' using errcode = '22023', detail = v_id; end if;
+        continue;
+      end if;
+      v_limpo := v_limpo || jsonb_build_object(v_id, v_arr);
+
+    elsif v_tipo = 'sim_nao' then
+      if v_valor is null or jsonb_typeof(v_valor) <> 'boolean' then
+        if v_obrig then raise exception 'campo_obrigatorio' using errcode = '22023', detail = v_id; end if;
+        continue;
+      end if;
+      v_limpo := v_limpo || jsonb_build_object(v_id, v_valor);
+
+    elsif v_tipo in ('escala', 'numero') then
+      v_num := null;
+      if v_valor is not null and jsonb_typeof(v_valor) in ('number', 'string') and btrim(v_valor #>> '{}') <> '' then
+        begin
+          v_num := (v_valor #>> '{}')::numeric;
+        exception when others then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end;
+      end if;
+      if v_num is null then
+        if v_obrig then raise exception 'campo_obrigatorio' using errcode = '22023', detail = v_id; end if;
+        continue;
+      end if;
+      if v_tipo = 'escala' and (v_num < coalesce((v_campo ->> 'min')::numeric, 0) or v_num > coalesce((v_campo ->> 'max')::numeric, 10)) then
+        raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+      end if;
+      v_limpo := v_limpo || jsonb_build_object(v_id, v_num);
+
+    else
+      v_txt := btrim(coalesce(case when jsonb_typeof(v_valor) in ('string', 'number') then v_valor #>> '{}' end, ''));
+      if v_txt = '' then
+        if v_obrig then raise exception 'campo_obrigatorio' using errcode = '22023', detail = v_id; end if;
+        continue;
+      end if;
+      if length(v_txt) > (case when v_tipo = 'texto_longo' then 3000 else 300 end) then
+        raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+      end if;
+
+      if v_tipo = 'whatsapp' then
+        v_txt := regexp_replace(v_txt, '\D', '', 'g');
+        if v_txt ~ '^55[1-9][0-9][0-9]{8,9}$' then v_txt := substr(v_txt, 3); end if;
+        if v_txt !~ '^[1-9][0-9][0-9]{8,9}$' then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end if;
+      elsif v_tipo = 'email' then
+        v_txt := lower(v_txt);
+        if v_txt !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end if;
+      elsif v_tipo = 'nome' then
+        if length(v_txt) < 2 then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end if;
+      elsif v_tipo in ('escolha', 'lista') then
+        if not (coalesce(v_campo -> 'opcoes', '[]'::jsonb) ? v_txt) then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end if;
+      elsif v_tipo = 'data' then
+        if v_txt !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then
+          raise exception 'campo_invalido' using errcode = '22023', detail = v_id;
+        end if;
+      end if;
+      v_limpo := v_limpo || jsonb_build_object(v_id, v_txt);
+    end if;
+  end loop;
+
+  return v_limpo;
+end;
+$$;
+revoke all on function public.academy_palestra_respostas(jsonb, jsonb) from public, anon, authenticated;
+
+-- Servidor (segredo): a palestra pelo link curto, com a situação para o
+-- público (aberta, lotada, encerrada ou fechada). Sem dados internos; os
+-- campos só vão quando a inscrição está aberta.
+create or replace function public.academy_palestra_publica(dados jsonb)
+returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_p public.academy_palestras;
+  v_concluidas integer;
+  v_situacao text;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  select * into v_p from public.academy_palestras p where p.codigo = lower(btrim(coalesce(dados ->> 'codigo', '')));
+  if not found then
+    return null;
+  end if;
+  select count(*) into v_concluidas from public.academy_palestra_inscricoes i
+  where i.palestra_id = v_p.id and i.status = 'concluida';
+  v_situacao := case
+    when not v_p.ativo then 'fechada'
+    when now() >= v_p.data_hora + make_interval(mins => coalesce(v_p.duracao_min, 120)) then 'encerrada'
+    when v_p.vagas is not null and v_concluidas >= v_p.vagas then 'lotada'
+    else 'aberta'
+  end;
+  return jsonb_build_object(
+    'id', v_p.id, 'codigo', v_p.codigo, 'titulo', v_p.titulo, 'descricao', v_p.descricao,
+    'palestrante', v_p.palestrante, 'data_hora', v_p.data_hora, 'duracao_min', v_p.duracao_min,
+    'local', v_p.local, 'endereco', v_p.endereco, 'link_mapa', v_p.link_mapa,
+    'campos', case when v_situacao = 'aberta' then v_p.campos else '[]'::jsonb end,
+    'aparencia', v_p.aparencia,
+    'vagas_restantes', case when v_p.vagas is null then null else greatest(v_p.vagas - v_concluidas, 0) end,
+    'situacao', v_situacao);
+end;
+$$;
+revoke all on function public.academy_palestra_publica(jsonb) from public;
+grant execute on function public.academy_palestra_publica(jsonb) to anon, authenticated;
+
+-- Servidor (segredo): primeiro passo (nome e WhatsApp). Já grava a inscrição
+-- como "iniciada" e devolve a chave para continuar. Mesma palestra + mesmo
+-- WhatsApp = mesma inscrição. Inscrição já concluída só devolve o ingresso
+-- para o mesmo navegador (visitante) ou para quem tem a chave.
+-- Contra robôs: no máximo 20 inscrições novas por hora do mesmo IP.
+create or replace function public.academy_palestra_iniciar(dados jsonb)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_palestra uuid;
+  v_visitante uuid;
+  v_chave uuid;
+  v_nome text := left(regexp_replace(btrim(coalesce(dados ->> 'nome', '')), '\s+', ' ', 'g'), 120);
+  v_whats text := regexp_replace(coalesce(dados ->> 'whatsapp', ''), '\D', '', 'g');
+  v_ip text := left(nullif(dados ->> 'ip_hash', ''), 64);
+  v_p public.academy_palestras;
+  v_i public.academy_palestra_inscricoes;
+  v_dono boolean;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  begin
+    v_palestra := (dados ->> 'palestra')::uuid;
+    v_visitante := nullif(dados ->> 'visitante', '')::uuid;
+    v_chave := nullif(dados ->> 'chave', '')::uuid;
+  exception when invalid_text_representation then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end;
+  if v_whats ~ '^55[1-9]{2}9?[0-9]{8}$' then v_whats := substr(v_whats, 3); end if;
+  if v_palestra is null or length(v_nome) < 2 or v_nome !~ '[[:alpha:]]' or v_whats !~ '^[1-9]{2}9?[0-9]{8}$' then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+
+  select * into v_p from public.academy_palestras p where p.id = v_palestra;
+  if not found or not v_p.ativo
+     or now() >= v_p.data_hora + make_interval(mins => coalesce(v_p.duracao_min, 120)) then
+    raise exception 'palestra_indisponivel' using errcode = 'P0002';
+  end if;
+
+  -- Este WhatsApp já começou (ou terminou) a inscrição nesta palestra.
+  select * into v_i from public.academy_palestra_inscricoes i
+  where i.palestra_id = v_palestra and i.whatsapp = v_whats;
+  if found then
+    v_dono := (v_visitante is not null and v_i.visitante = v_visitante) or (v_chave is not null and v_i.chave = v_chave);
+    if v_i.status = 'concluida' then
+      if v_dono then
+        return jsonb_build_object('id', v_i.id, 'chave', v_i.chave, 'status', v_i.status, 'ingresso', v_i.ingresso);
+      end if;
+      return jsonb_build_object('status', 'concluida', 'outro_aparelho', true);
+    end if;
+    -- Outro aparelho: a chave antiga deixa de valer (a inscrição segue com quem está preenchendo agora).
+    update public.academy_palestra_inscricoes i
+       set nome = v_nome,
+           visitante = coalesce(v_visitante, i.visitante),
+           chave = case when v_dono then i.chave else gen_random_uuid() end,
+           atualizado_em = now()
+     where i.id = v_i.id
+    returning * into v_i;
+    return jsonb_build_object('id', v_i.id, 'chave', v_i.chave, 'status', v_i.status);
+  end if;
+
+  -- Voltou e trocou o WhatsApp: a mesma inscrição segue (sem criar outra).
+  if v_chave is not null then
+    update public.academy_palestra_inscricoes i
+       set nome = v_nome, whatsapp = v_whats, visitante = coalesce(v_visitante, i.visitante), atualizado_em = now()
+     where i.chave = v_chave and i.palestra_id = v_palestra and i.status = 'iniciada'
+    returning * into v_i;
+    if found then
+      return jsonb_build_object('id', v_i.id, 'chave', v_i.chave, 'status', v_i.status);
+    end if;
+  end if;
+
+  if v_ip is not null and (select count(*) from public.academy_palestra_inscricoes i
+                           where i.ip_hash = v_ip and i.criado_em > now() - interval '1 hour') >= 20 then
+    raise exception 'muitas_tentativas' using errcode = 'P0001';
+  end if;
+  if v_p.vagas is not null and (select count(*) from public.academy_palestra_inscricoes i
+                                where i.palestra_id = v_palestra and i.status = 'concluida') >= v_p.vagas then
+    raise exception 'palestra_lotada' using errcode = 'P0001';
+  end if;
+
+  insert into public.academy_palestra_inscricoes (palestra_id, nome, whatsapp, visitante, ip_hash, origem, utm, dispositivo)
+  values (v_palestra, v_nome, v_whats, v_visitante, v_ip,
+          left(lower(nullif(btrim(coalesce(dados ->> 'origem', '')), '')), 60),
+          case when jsonb_typeof(dados -> 'utm') = 'object' and length((dados -> 'utm')::text) < 1000 then dados -> 'utm' end,
+          case when dados ->> 'dispositivo' in ('celular', 'computador', 'tablet') then dados ->> 'dispositivo' end)
+  on conflict (palestra_id, whatsapp) do nothing
+  returning * into v_i;
+  if not found then
+    -- Dois envios ao mesmo tempo com o mesmo WhatsApp: a tela tenta de novo.
+    raise exception 'tente_de_novo' using errcode = 'P0001';
+  end if;
+  return jsonb_build_object('id', v_i.id, 'chave', v_i.chave, 'status', v_i.status);
+end;
+$$;
+revoke all on function public.academy_palestra_iniciar(jsonb) from public;
+grant execute on function public.academy_palestra_iniciar(jsonb) to anon, authenticated;
+
+-- Servidor (segredo): conclui a inscrição (id + chave do primeiro passo) com as
+-- respostas dos campos extras, já conferidas. Gera o código do ingresso (8
+-- letras e números sem os parecidos: I, L, O, 0 e 1). Repetir não duplica.
+-- Erros: inscricao_nao_encontrada, palestra_indisponivel, palestra_lotada,
+-- campo_obrigatorio / campo_invalido (detail = id do campo).
+create or replace function public.academy_palestra_concluir(dados jsonb)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_id uuid;
+  v_chave uuid;
+  v_i public.academy_palestra_inscricoes;
+  v_p public.academy_palestras;
+  v_limpo jsonb;
+  v_ingresso text;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  begin
+    v_id := (dados ->> 'id')::uuid;
+    v_chave := (dados ->> 'chave')::uuid;
+  exception when invalid_text_representation then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end;
+  if v_id is null or v_chave is null then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+
+  select * into v_i from public.academy_palestra_inscricoes i where i.id = v_id and i.chave = v_chave for update;
+  if not found then
+    raise exception 'inscricao_nao_encontrada' using errcode = 'P0002';
+  end if;
+  if v_i.status = 'concluida' then
+    return jsonb_build_object('ingresso', v_i.ingresso, 'ja_concluida', true);
+  end if;
+
+  -- Trava a palestra: duas pessoas não pegam a última vaga ao mesmo tempo.
+  select * into v_p from public.academy_palestras p where p.id = v_i.palestra_id for update;
+  if not v_p.ativo or now() >= v_p.data_hora + make_interval(mins => coalesce(v_p.duracao_min, 120)) then
+    raise exception 'palestra_indisponivel' using errcode = 'P0002';
+  end if;
+  if v_p.vagas is not null and (select count(*) from public.academy_palestra_inscricoes i
+                                where i.palestra_id = v_p.id and i.status = 'concluida') >= v_p.vagas then
+    raise exception 'palestra_lotada' using errcode = 'P0001';
+  end if;
+
+  v_limpo := public.academy_palestra_respostas(v_p.campos, coalesce(dados -> 'respostas', '{}'::jsonb));
+
+  loop
+    select string_agg(substr('ABCDEFGHJKMNPQRSTUVWXYZ23456789', 1 + floor(random() * 31)::int, 1), '')
+      into v_ingresso from generate_series(1, 8);
+    exit when not exists (select 1 from public.academy_palestra_inscricoes i where i.ingresso = v_ingresso);
+  end loop;
+
+  update public.academy_palestra_inscricoes i
+     set status = 'concluida', respostas = v_limpo, ingresso = v_ingresso, concluido_em = now(), atualizado_em = now()
+   where i.id = v_i.id;
+  return jsonb_build_object('ingresso', v_ingresso, 'ja_concluida', false);
+end;
+$$;
+revoke all on function public.academy_palestra_concluir(jsonb) from public;
+grant execute on function public.academy_palestra_concluir(jsonb) to anon, authenticated;
+
+-- Servidor (segredo): o ingresso pelo código (o QR Code abre esta tela).
+-- Com dados.codigo, o ingresso precisa ser daquela palestra.
+create or replace function public.academy_palestra_ingresso(dados jsonb)
+returns jsonb language plpgsql stable security definer set search_path = ''
+as $$
+declare
+  v_resultado jsonb;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  select jsonb_build_object(
+           'ingresso', i.ingresso, 'nome', i.nome, 'presente_em', i.presente_em, 'concluido_em', i.concluido_em,
+           'palestra', jsonb_build_object(
+             'codigo', p.codigo, 'titulo', p.titulo, 'palestrante', p.palestrante, 'data_hora', p.data_hora,
+             'duracao_min', p.duracao_min, 'local', p.local, 'endereco', p.endereco, 'link_mapa', p.link_mapa,
+             'aparencia', p.aparencia))
+    into v_resultado
+  from public.academy_palestra_inscricoes i
+  join public.academy_palestras p on p.id = i.palestra_id
+  where i.ingresso = upper(btrim(coalesce(dados ->> 'ingresso', '')))
+    and i.status = 'concluida'
+    and (coalesce(dados ->> 'codigo', '') = '' or p.codigo = lower(btrim(dados ->> 'codigo')));
+  return v_resultado;
+end;
+$$;
+revoke all on function public.academy_palestra_ingresso(jsonb) from public;
+grant execute on function public.academy_palestra_ingresso(jsonb) to anon, authenticated;
+
+-- Lista do painel (Palestras): cada palestra com as contagens das inscrições.
+-- desistiram = começou (nome e WhatsApp) e parou há mais de 30 minutos;
+-- preenchendo = começou há menos tempo. security_invoker: vale o RLS das
+-- tabelas (só a equipe lê).
+create view public.academy_palestras_painel with (security_invoker = true) as
+select p.id, p.codigo, p.titulo, p.descricao, p.palestrante, p.data_hora, p.duracao_min, p.local, p.endereco,
+  p.link_mapa, p.vagas, p.campos, p.aparencia, p.ativo, p.criado_em, p.atualizado_em,
+  coalesce(c.concluidas, 0)::integer as concluidas,
+  coalesce(c.iniciadas, 0)::integer as iniciadas,
+  coalesce(c.desistiram, 0)::integer as desistiram,
+  coalesce(c.presentes, 0)::integer as presentes
+from public.academy_palestras p
+left join lateral (
+  select count(*) filter (where i.status = 'concluida') as concluidas,
+         count(*) filter (where i.status = 'iniciada') as iniciadas,
+         count(*) filter (where i.status = 'iniciada' and i.atualizado_em < now() - interval '30 minutes') as desistiram,
+         count(*) filter (where i.presente_em is not null) as presentes
+  from public.academy_palestra_inscricoes i
+  where i.palestra_id = p.id
+) c on true;
+comment on view public.academy_palestras_painel is 'Agzap Academy: palestras com o total de inscrições concluídas, iniciadas, desistências e presenças (painel).';
+revoke all on public.academy_palestras_painel from anon, authenticated;
+grant select on public.academy_palestras_painel to authenticated;

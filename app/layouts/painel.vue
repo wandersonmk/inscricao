@@ -14,6 +14,7 @@ const links = [
   { para: '/painel/inscricoes', rotulo: 'Inscrições', icone: 'fa-users' },
   { para: '/painel/turmas', rotulo: 'Turmas', icone: 'fa-chalkboard-user' },
   { para: '/painel/cursos', rotulo: 'Cursos', icone: 'fa-book-open' },
+  { para: '/painel/palestras', rotulo: 'Palestras', icone: 'fa-microphone-lines' },
   { para: '/painel/formularios', rotulo: 'Formulários', icone: 'fa-clipboard-list' },
   { para: '/painel/leads', rotulo: 'Leads', icone: 'fa-address-book' },
   { para: '/painel/assistente', rotulo: 'Assistente', icone: 'fa-comments' }
@@ -33,7 +34,9 @@ const secao = computed(() => {
   if (!link) return null
   const sub = rota.path.startsWith('/painel/inscricao/')
     ? 'Ficha da inscrição'
-    : /^\/painel\/formularios\/.+/.test(rota.path) ? 'Formulário' : null
+    : /^\/painel\/formularios\/.+/.test(rota.path)
+      ? 'Formulário'
+      : /^\/painel\/palestras\/.+/.test(rota.path) ? 'Palestra' : null
   return { ...link, sub }
 })
 

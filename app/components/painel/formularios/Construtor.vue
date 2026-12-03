@@ -3,9 +3,17 @@
 // adicionar por tipo, reordenar (arrastando pela alça, com ↑ ↓ ou com as setas
 // do teclado na alça), editar rótulo, ajuda, obrigatório, opções e faixa da
 // escala, trocar o tipo e remover (com confirmação na linha).
+// Opcional: `tipos` limita os tipos que dá para adicionar (as palestras não
+// usam nome e WhatsApp, que já são fixos) e `textoVazio` troca o aviso da
+// lista vazia; `maximo` muda o limite de campos.
 const campos = defineModel<CampoFormulario[]>({ required: true })
+const props = withDefaults(defineProps<{
+  tipos?: TipoCampo[]
+  textoVazio?: string
+  maximo?: number
+}>(), { tipos: () => LISTA_TIPOS_CAMPO, textoVazio: 'Nenhuma pergunta ainda. Use "Adicionar campo" abaixo.', maximo: 40 })
 
-const MAXIMO = 40
+const MAXIMO = computed(() => props.maximo)
 const TIPOS_TEXTO: TipoCampo[] = ['nome', 'whatsapp', 'email', 'cidade', 'texto', 'texto_longo', 'numero', 'data', 'lista']
 const ROTULO_INICIAL: Partial<Record<TipoCampo, string>> = {
   nome: 'Seu nome',
@@ -21,14 +29,14 @@ const removendo = ref<string | null>(null)
 const menuTipos = ref(false)
 const idLista = useId()
 
-const opcoesTipo = LISTA_TIPOS_CAMPO.map(t => ({ valor: t, rotulo: TIPOS_CAMPO[t].rotulo }))
+const opcoesTipo = computed(() => props.tipos.map(t => ({ valor: t, rotulo: TIPOS_CAMPO[t].rotulo })))
 const opcoesMin = Array.from({ length: 10 }, (_, n) => ({ valor: String(n), rotulo: String(n) }))
 function opcoesMax(min: number) {
   return Array.from({ length: 10 - min }, (_, i) => ({ valor: String(min + 1 + i), rotulo: String(min + 1 + i) }))
 }
 
-const semWhatsapp = computed(() => !campos.value.some(c => c.tipo === 'whatsapp'))
-const semNome = computed(() => !campos.value.some(c => c.tipo === 'nome'))
+const semWhatsapp = computed(() => props.tipos.includes('whatsapp') && !campos.value.some(c => c.tipo === 'whatsapp'))
+const semNome = computed(() => props.tipos.includes('nome') && !campos.value.some(c => c.tipo === 'nome'))
 
 function focar(seletor: string) {
   nextTick(() => document.querySelector<HTMLElement>(seletor)?.focus())
@@ -43,7 +51,7 @@ function atualizar(i: number, mudancas: Partial<CampoFormulario>) {
 }
 
 function adicionar(tipo: TipoCampo) {
-  if (campos.value.length >= MAXIMO) return
+  if (campos.value.length >= MAXIMO.value) return
   const rotulo = ROTULO_INICIAL[tipo] ?? 'Nova pergunta'
   const campo: CampoFormulario = {
     id: idDoCampo(rotulo, campos.value.map(c => c.id)),
@@ -267,7 +275,7 @@ function resumoCampo(c: CampoFormulario) {
     </p>
 
     <p v-if="!campos.length" class="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-      Nenhuma pergunta ainda. Use "Adicionar campo" abaixo.
+      {{ textoVazio }}
     </p>
 
     <p class="sr-only" aria-live="polite">{{ anuncio }}</p>
@@ -541,7 +549,7 @@ function resumoCampo(c: CampoFormulario) {
 
       <div v-if="menuTipos" class="mt-3 grid gap-2 sm:grid-cols-2 2xl:grid-cols-3" role="group" aria-label="Escolha o tipo do campo">
         <button
-          v-for="tipo in LISTA_TIPOS_CAMPO"
+          v-for="tipo in tipos"
           :key="tipo"
           type="button"
           class="flex items-start gap-3 rounded-xl border border-border p-3 text-left transition-colors hover:border-violet-500/40 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"

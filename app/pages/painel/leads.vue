@@ -2,13 +2,38 @@
 import type { ConversaAssistente, LeadAssistente } from '#shared/types/assistente'
 import AssistenteMensagens from '~/components/painel/assistente/Mensagens.vue'
 
-// Leads do assistente do site: quem deixou nome e WhatsApp no "Tire suas
-// dúvidas". Números no topo, busca (sem acento), período, CSV, ver as
-// conversas da pessoa e apagar (apaga também as conversas dela).
+// Leads em duas abas. "Assistente do site": quem deixou nome e WhatsApp no
+// "Tire suas dúvidas" (números no topo, busca sem acento, período, CSV, ver
+// as conversas da pessoa e apagar, que apaga também as conversas dela).
+// "Palestras": as inscrições nas palestras (<PainelLeadsPalestras>).
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
 useHead({ title: 'Leads' })
 
 const supabase = useSupabase()
+const rota = useRoute()
+const router = useRouter()
+
+// ---- Abas (a aba aberta fica no endereço: ?aba=palestras) ------------------------
+type Aba = 'assistente' | 'palestras'
+const ABAS: { valor: Aba, titulo: string, icone: string }[] = [
+  { valor: 'assistente', titulo: 'Assistente do site', icone: 'fa-comments' },
+  { valor: 'palestras', titulo: 'Palestras', icone: 'fa-microphone-lines' }
+]
+
+function abaDaUrl(): Aba {
+  return rota.query.aba === 'palestras' ? 'palestras' : 'assistente'
+}
+
+const aba = ref<Aba>(abaDaUrl())
+/** Abas já abertas ficam montadas (escondidas): não recarregam ao voltar. */
+const abertas = ref(new Set<Aba>([aba.value]))
+
+watch(aba, (nova) => {
+  abertas.value.add(nova)
+  if (nova === 'assistente') abrirAssistente()
+  if (abaDaUrl() !== nova) void router.replace({ query: { ...rota.query, aba: nova === 'assistente' ? undefined : nova } })
+})
+watch(() => rota.query.aba, () => { aba.value = abaDaUrl() })
 const POR_PAGINA = 50
 const TABELA = 'academy_assistente_leads'
 /** View com o total de conversas e mensagens de cada lead (RLS da equipe). */
@@ -183,7 +208,17 @@ function atualizar() {
   void carregarNumeros()
 }
 
-onMounted(atualizar)
+/** O assistente só carrega quando a aba dele abre (uma vez). */
+let assistenteCarregado = false
+function abrirAssistente() {
+  if (assistenteCarregado) return
+  assistenteCarregado = true
+  atualizar()
+}
+
+onMounted(() => {
+  if (aba.value === 'assistente') abrirAssistente()
+})
 
 // ---- Textos --------------------------------------------------------------------------
 const PAGINAS: Record<string, string> = {
@@ -340,9 +375,13 @@ async function baixarCsv() {
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 class="text-xl font-semibold">Leads</h1>
-        <p class="mt-1 text-sm text-muted-foreground">Quem deixou nome e WhatsApp no “Tire suas dúvidas” do site antes de conversar com o assistente.</p>
+        <p class="mt-1 text-sm text-muted-foreground">
+          {{ aba === 'palestras'
+            ? 'Quem se inscreveu nas palestras: quem concluiu (com ingresso) e quem começou e parou no meio.'
+            : 'Quem deixou nome e WhatsApp no “Tire suas dúvidas” do site antes de conversar com o assistente.' }}
+        </p>
       </div>
-      <div class="flex items-center gap-2">
+      <div v-show="aba === 'assistente'" class="flex items-center gap-2">
         <AppButton variant="outline" size="sm" class="bg-card/80" :loading="exportando" :disabled="carregando || !total" @click="baixarCsv">
           <i v-if="!exportando" class="fa-solid fa-file-csv text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" />
           Baixar CSV
@@ -353,227 +392,253 @@ async function baixarCsv() {
       </div>
     </div>
 
-    <!-- Números -->
-    <div class="grid gap-3 sm:grid-cols-3">
-      <PainelKpi
-        rotulo="Total de leads"
-        icone="fa-address-book"
-        tom="violeta"
-        :valor="String(numeros?.total ?? 0)"
-        detalhe="desde o começo"
-        :carregando="carregandoNumeros"
-        :erro="erroNumeros"
-        @tentar-de-novo="carregarNumeros"
-      />
-      <PainelKpi
-        rotulo="Hoje"
-        icone="fa-sun"
-        tom="ambar"
-        :valor="String(numeros?.hoje ?? 0)"
-        detalhe="contatos novos hoje"
-        :carregando="carregandoNumeros"
-        :erro="erroNumeros"
-        @tentar-de-novo="carregarNumeros"
-      />
-      <PainelKpi
-        rotulo="Últimos 7 dias"
-        icone="fa-calendar-week"
-        tom="esmeralda"
-        :valor="String(numeros?.semana ?? 0)"
-        detalhe="contando hoje"
-        :carregando="carregandoNumeros"
-        :erro="erroNumeros"
-        @tentar-de-novo="carregarNumeros"
-      />
+    <div class="flex gap-1 overflow-x-auto border-b border-border" role="tablist" aria-label="Tipos de lead">
+      <button
+        v-for="a in ABAS"
+        :id="`aba-${a.valor}`"
+        :key="a.valor"
+        type="button"
+        role="tab"
+        :aria-selected="aba === a.valor"
+        :aria-controls="`painel-${a.valor}`"
+        class="-mb-px inline-flex h-10 shrink-0 items-center gap-2 border-b-2 px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+        :class="aba === a.valor ? 'border-violet-600 text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'"
+        @click="aba = a.valor"
+      >
+        <i class="fa-solid text-[12px]" :class="a.icone" aria-hidden="true" />
+        {{ a.titulo }}
+      </button>
     </div>
 
-    <!-- Busca e período -->
-    <div class="cartao-painel space-y-3 p-3">
-      <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem] lg:grid-cols-[minmax(0,1fr)_16rem_auto]">
-        <div class="relative">
-          <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" />
-          <input
-            v-model="busca"
-            type="search"
-            placeholder="Buscar por nome ou WhatsApp"
-            aria-label="Buscar por nome ou WhatsApp"
-            class="h-11 w-full rounded-lg border border-border bg-secondary pl-9 pr-3 text-sm placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-          >
-        </div>
-        <AppSelect v-model="periodo" :opcoes="OPCOES_PERIODO" placeholder="Todo o período" permitir-vazio aria-label="Período" />
-        <AppButton v-if="temFiltro" variant="ghost" class="h-11 sm:col-span-2 lg:col-span-1" @click="limparFiltros">
-          <i class="fa-solid fa-xmark text-xs" aria-hidden="true" /> Limpar
-        </AppButton>
+    <!-- Palestras -->
+    <div v-if="abertas.has('palestras')" v-show="aba === 'palestras'" id="painel-palestras" role="tabpanel" aria-labelledby="aba-palestras">
+      <PainelLeadsPalestras />
+    </div>
+
+    <!-- Assistente do site -->
+    <div v-show="aba === 'assistente'" id="painel-assistente" role="tabpanel" aria-labelledby="aba-assistente" class="space-y-5">
+      <!-- Números -->
+      <div class="grid gap-3 sm:grid-cols-3">
+        <PainelKpi
+          rotulo="Total de leads"
+          icone="fa-address-book"
+          tom="violeta"
+          :valor="String(numeros?.total ?? 0)"
+          detalhe="desde o começo"
+          :carregando="carregandoNumeros"
+          :erro="erroNumeros"
+          @tentar-de-novo="carregarNumeros"
+        />
+        <PainelKpi
+          rotulo="Hoje"
+          icone="fa-sun"
+          tom="ambar"
+          :valor="String(numeros?.hoje ?? 0)"
+          detalhe="contatos novos hoje"
+          :carregando="carregandoNumeros"
+          :erro="erroNumeros"
+          @tentar-de-novo="carregarNumeros"
+        />
+        <PainelKpi
+          rotulo="Últimos 7 dias"
+          icone="fa-calendar-week"
+          tom="esmeralda"
+          :valor="String(numeros?.semana ?? 0)"
+          detalhe="contando hoje"
+          :carregando="carregandoNumeros"
+          :erro="erroNumeros"
+          @tentar-de-novo="carregarNumeros"
+        />
       </div>
-      <div v-if="periodo === 'datas'" class="grid gap-3 sm:grid-cols-2 lg:max-w-xl">
-        <PainelDataPicker v-model="de" label="De" :erro="erroDe" />
-        <PainelDataPicker v-model="ate" label="Até" :erro="erroAte" />
-      </div>
-    </div>
 
-    <p v-if="erro" role="alert" class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">
-      {{ erro }}
-      <button type="button" class="ml-2 underline" @click="carregar()">Tentar de novo</button>
-    </p>
-    <p v-if="aviso" role="status" class="rounded-xl bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-800 dark:text-emerald-200">
-      <i class="fa-solid fa-check mr-1 text-xs" aria-hidden="true" /> {{ aviso }}
-    </p>
-
-    <!-- Carregando -->
-    <div v-if="carregando" class="cartao-painel divide-y divide-border overflow-hidden">
-      <div v-for="n in 6" :key="n" class="flex items-center gap-3 px-4 py-3.5">
-        <div class="h-10 w-10 shrink-0 rounded-full bg-muted motion-safe:animate-pulse" />
-        <div class="flex-1 space-y-2">
-          <div class="h-3 w-1/3 rounded bg-muted motion-safe:animate-pulse" />
-          <div class="h-3 w-1/4 rounded bg-muted motion-safe:animate-pulse" />
-        </div>
-      </div>
-    </div>
-
-    <!-- Vazio -->
-    <div v-else-if="!leads.length && !erro" class="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-16 text-center">
-      <span class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500/15 to-fuchsia-500/15 text-violet-600 dark:text-violet-300">
-        <i class="fa-regular fa-address-book text-xl" aria-hidden="true" />
-      </span>
-      <p class="mx-auto mt-4 max-w-md text-sm text-muted-foreground">
-        {{ temFiltro
-          ? 'Nenhum lead com esses filtros.'
-          : 'Nenhum lead ainda. Quando alguém abrir o “Tire suas dúvidas” no site e informar nome e WhatsApp, aparece aqui.' }}
-      </p>
-    </div>
-
-    <template v-else-if="leads.length">
-      <p class="-mb-2 text-sm text-muted-foreground">
-        <span class="tabular-nums text-foreground">{{ total }}</span> {{ total === 1 ? 'lead' : 'leads' }}{{ temFiltro ? ' com esses filtros' : '' }}
-      </p>
-
-      <!-- Tabela (computador grande) -->
-      <div class="cartao-painel hidden overflow-hidden xl:block">
-        <table class="w-full text-left text-sm">
-          <thead class="border-b border-border bg-muted/50 text-[11px] uppercase tracking-wider text-muted-foreground">
-            <tr>
-              <th class="px-4 py-3 font-normal">Nome</th>
-              <th class="px-4 py-3 font-normal">WhatsApp</th>
-              <th class="px-4 py-3 font-normal">Primeiro contato</th>
-              <th class="px-4 py-3 font-normal">Página de origem</th>
-              <th class="px-4 py-3 font-normal">Mensagens</th>
-              <th class="w-px px-4 py-3"><span class="sr-only">Ações</span></th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <tr
-              v-for="lead in leads"
-              :key="lead.id"
-              class="group cursor-pointer transition-colors hover:bg-violet-50/60 dark:hover:bg-violet-500/[0.06]"
-              @click="verConversa(lead)"
+      <!-- Busca e período -->
+      <div class="cartao-painel space-y-3 p-3">
+        <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_14rem] lg:grid-cols-[minmax(0,1fr)_16rem_auto]">
+          <div class="relative">
+            <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" />
+            <input
+              v-model="busca"
+              type="search"
+              placeholder="Buscar por nome ou WhatsApp"
+              aria-label="Buscar por nome ou WhatsApp"
+              class="h-11 w-full rounded-lg border border-border bg-secondary pl-9 pr-3 text-sm placeholder:text-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
             >
-              <td class="px-4 py-3">
-                <div class="flex items-center gap-3">
-                  <PainelAvatar :nome="lead.nome" />
-                  <button
-                    type="button"
-                    class="min-w-0 truncate text-left font-medium transition-colors group-hover:text-violet-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:group-hover:text-violet-300"
-                    :title="`Ver a conversa de ${lead.nome}`"
-                    @click.stop="verConversa(lead)"
-                  >{{ lead.nome }}</button>
-                </div>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3">
+          </div>
+          <AppSelect v-model="periodo" :opcoes="OPCOES_PERIODO" placeholder="Todo o período" permitir-vazio aria-label="Período" />
+          <AppButton v-if="temFiltro" variant="ghost" class="h-11 sm:col-span-2 lg:col-span-1" @click="limparFiltros">
+            <i class="fa-solid fa-xmark text-xs" aria-hidden="true" /> Limpar
+          </AppButton>
+        </div>
+        <div v-if="periodo === 'datas'" class="grid gap-3 sm:grid-cols-2 lg:max-w-xl">
+          <PainelDataPicker v-model="de" label="De" :erro="erroDe" />
+          <PainelDataPicker v-model="ate" label="Até" :erro="erroAte" />
+        </div>
+      </div>
+
+      <p v-if="erro" role="alert" class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">
+        {{ erro }}
+        <button type="button" class="ml-2 underline" @click="carregar()">Tentar de novo</button>
+      </p>
+      <p v-if="aviso" role="status" class="rounded-xl bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-800 dark:text-emerald-200">
+        <i class="fa-solid fa-check mr-1 text-xs" aria-hidden="true" /> {{ aviso }}
+      </p>
+
+      <!-- Carregando -->
+      <div v-if="carregando" class="cartao-painel divide-y divide-border overflow-hidden">
+        <div v-for="n in 6" :key="n" class="flex items-center gap-3 px-4 py-3.5">
+          <div class="h-10 w-10 shrink-0 rounded-full bg-muted motion-safe:animate-pulse" />
+          <div class="flex-1 space-y-2">
+            <div class="h-3 w-1/3 rounded bg-muted motion-safe:animate-pulse" />
+            <div class="h-3 w-1/4 rounded bg-muted motion-safe:animate-pulse" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Vazio -->
+      <div v-else-if="!leads.length && !erro" class="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-16 text-center">
+        <span class="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500/15 to-fuchsia-500/15 text-violet-600 dark:text-violet-300">
+          <i class="fa-regular fa-address-book text-xl" aria-hidden="true" />
+        </span>
+        <p class="mx-auto mt-4 max-w-md text-sm text-muted-foreground">
+          {{ temFiltro
+            ? 'Nenhum lead com esses filtros.'
+            : 'Nenhum lead ainda. Quando alguém abrir o “Tire suas dúvidas” no site e informar nome e WhatsApp, aparece aqui.' }}
+        </p>
+      </div>
+
+      <template v-else-if="leads.length">
+        <p class="-mb-2 text-sm text-muted-foreground">
+          <span class="tabular-nums text-foreground">{{ total }}</span> {{ total === 1 ? 'lead' : 'leads' }}{{ temFiltro ? ' com esses filtros' : '' }}
+        </p>
+
+        <!-- Tabela (computador grande) -->
+        <div class="cartao-painel hidden overflow-hidden xl:block">
+          <table class="w-full text-left text-sm">
+            <thead class="border-b border-border bg-muted/50 text-[11px] uppercase tracking-wider text-muted-foreground">
+              <tr>
+                <th class="px-4 py-3 font-normal">Nome</th>
+                <th class="px-4 py-3 font-normal">WhatsApp</th>
+                <th class="px-4 py-3 font-normal">Primeiro contato</th>
+                <th class="px-4 py-3 font-normal">Página de origem</th>
+                <th class="px-4 py-3 font-normal">Mensagens</th>
+                <th class="w-px px-4 py-3"><span class="sr-only">Ações</span></th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-border">
+              <tr
+                v-for="lead in leads"
+                :key="lead.id"
+                class="group cursor-pointer transition-colors hover:bg-violet-50/60 dark:hover:bg-violet-500/[0.06]"
+                @click="verConversa(lead)"
+              >
+                <td class="px-4 py-3">
+                  <div class="flex items-center gap-3">
+                    <PainelAvatar :nome="lead.nome" />
+                    <button
+                      type="button"
+                      class="min-w-0 truncate text-left font-medium transition-colors group-hover:text-violet-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:group-hover:text-violet-300"
+                      :title="`Ver a conversa de ${lead.nome}`"
+                      @click.stop="verConversa(lead)"
+                    >{{ lead.nome }}</button>
+                  </div>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3">
+                  <a
+                    :href="linkWhatsApp(lead.whatsapp)"
+                    target="_blank"
+                    rel="noopener"
+                    class="inline-flex items-center gap-1.5 text-foreground underline-offset-2 hover:text-green-700 hover:underline dark:hover:text-green-400"
+                    :title="`Chamar ${lead.nome.split(' ')[0]} no WhatsApp`"
+                    @click.stop
+                  >
+                    <i class="fa-brands fa-whatsapp text-[13px] text-green-600 dark:text-green-400" aria-hidden="true" />
+                    {{ formatarTelefone(lead.whatsapp) }}
+                  </a>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3">
+                  <span class="block">{{ quando(lead.criado_em) }}</span>
+                  <span v-if="voltou(lead)" class="block text-xs text-muted-foreground">Última conversa: {{ quando(lead.atualizado_em) }}</span>
+                </td>
+                <td class="max-w-[14rem] px-4 py-3">
+                  <span class="block truncate" :title="lead.pagina ?? undefined">{{ nomeDaPagina(lead.pagina) }}</span>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3">
+                  <span class="block tabular-nums">{{ textoMensagens(lead.mensagens) }}</span>
+                  <span class="block text-xs text-muted-foreground">{{ textoConversas(lead.conversas) }}</span>
+                </td>
+                <td class="px-4 py-2">
+                  <div class="flex items-center justify-end gap-1.5">
+                    <AppButton variant="outline" size="sm" class="bg-card" @click.stop="verConversa(lead)">
+                      <i class="fa-regular fa-comments text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Ver conversa
+                    </AppButton>
+                    <button
+                      type="button"
+                      class="botao-lixeira"
+                      :title="`Apagar o lead de ${lead.nome.split(' ')[0]}`"
+                      :aria-label="`Apagar o lead de ${lead.nome}`"
+                      @click.stop="pedirApagar(lead)"
+                    >
+                      <i class="fa-regular fa-trash-can text-[13px]" aria-hidden="true" />
+                    </button>
+                    <PainelBotaoWhatsApp :numero="lead.whatsapp" :nome="lead.nome" />
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Cartões (celular e tablet) -->
+        <div class="grid gap-3 md:grid-cols-2 xl:hidden">
+          <div v-for="lead in leads" :key="lead.id" class="cartao-painel p-4">
+            <div class="flex items-center gap-3">
+              <PainelAvatar :nome="lead.nome" />
+              <div class="min-w-0 flex-1">
+                <p class="truncate font-medium">{{ lead.nome }}</p>
                 <a
                   :href="linkWhatsApp(lead.whatsapp)"
                   target="_blank"
                   rel="noopener"
-                  class="inline-flex items-center gap-1.5 text-foreground underline-offset-2 hover:text-green-700 hover:underline dark:hover:text-green-400"
-                  :title="`Chamar ${lead.nome.split(' ')[0]} no WhatsApp`"
-                  @click.stop
+                  class="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-green-700 dark:hover:text-green-400"
                 >
-                  <i class="fa-brands fa-whatsapp text-[13px] text-green-600 dark:text-green-400" aria-hidden="true" />
+                  <i class="fa-brands fa-whatsapp text-[12px] text-green-600 dark:text-green-400" aria-hidden="true" />
                   {{ formatarTelefone(lead.whatsapp) }}
                 </a>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3">
-                <span class="block">{{ quando(lead.criado_em) }}</span>
-                <span v-if="voltou(lead)" class="block text-xs text-muted-foreground">Última conversa: {{ quando(lead.atualizado_em) }}</span>
-              </td>
-              <td class="max-w-[14rem] px-4 py-3">
-                <span class="block truncate" :title="lead.pagina ?? undefined">{{ nomeDaPagina(lead.pagina) }}</span>
-              </td>
-              <td class="whitespace-nowrap px-4 py-3">
-                <span class="block tabular-nums">{{ textoMensagens(lead.mensagens) }}</span>
-                <span class="block text-xs text-muted-foreground">{{ textoConversas(lead.conversas) }}</span>
-              </td>
-              <td class="px-4 py-2">
-                <div class="flex items-center justify-end gap-1.5">
-                  <AppButton variant="outline" size="sm" class="bg-card" @click.stop="verConversa(lead)">
-                    <i class="fa-regular fa-comments text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Ver conversa
-                  </AppButton>
-                  <button
-                    type="button"
-                    class="botao-lixeira"
-                    :title="`Apagar o lead de ${lead.nome.split(' ')[0]}`"
-                    :aria-label="`Apagar o lead de ${lead.nome}`"
-                    @click.stop="pedirApagar(lead)"
-                  >
-                    <i class="fa-regular fa-trash-can text-[13px]" aria-hidden="true" />
-                  </button>
-                  <PainelBotaoWhatsApp :numero="lead.whatsapp" :nome="lead.nome" />
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Cartões (celular e tablet) -->
-      <div class="grid gap-3 md:grid-cols-2 xl:hidden">
-        <div v-for="lead in leads" :key="lead.id" class="cartao-painel p-4">
-          <div class="flex items-center gap-3">
-            <PainelAvatar :nome="lead.nome" />
-            <div class="min-w-0 flex-1">
-              <p class="truncate font-medium">{{ lead.nome }}</p>
-              <a
-                :href="linkWhatsApp(lead.whatsapp)"
-                target="_blank"
-                rel="noopener"
-                class="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-green-700 dark:hover:text-green-400"
-              >
-                <i class="fa-brands fa-whatsapp text-[12px] text-green-600 dark:text-green-400" aria-hidden="true" />
-                {{ formatarTelefone(lead.whatsapp) }}
-              </a>
+              </div>
             </div>
-          </div>
-          <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl bg-muted/60 px-3 py-2.5 text-xs">
-            <div class="min-w-0">
-              <dt class="text-muted-foreground">Primeiro contato</dt>
-              <dd class="mt-0.5 text-foreground">{{ quando(lead.criado_em) }}</dd>
+            <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl bg-muted/60 px-3 py-2.5 text-xs">
+              <div class="min-w-0">
+                <dt class="text-muted-foreground">Primeiro contato</dt>
+                <dd class="mt-0.5 text-foreground">{{ quando(lead.criado_em) }}</dd>
+              </div>
+              <div class="min-w-0">
+                <dt class="text-muted-foreground">Mensagens</dt>
+                <dd class="mt-0.5 text-foreground">{{ textoMensagens(lead.mensagens) }} · {{ textoConversas(lead.conversas) }}</dd>
+              </div>
+              <div class="col-span-2 min-w-0">
+                <dt class="text-muted-foreground">Página de origem</dt>
+                <dd class="mt-0.5 truncate text-foreground">{{ nomeDaPagina(lead.pagina) }}</dd>
+              </div>
+            </dl>
+            <div class="mt-3 flex items-center gap-1.5">
+              <AppButton variant="outline" size="sm" class="flex-1" @click="verConversa(lead)">
+                <i class="fa-regular fa-comments text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Ver conversa
+              </AppButton>
+              <button type="button" class="botao-lixeira" :aria-label="`Apagar o lead de ${lead.nome}`" @click="pedirApagar(lead)">
+                <i class="fa-regular fa-trash-can text-[13px]" aria-hidden="true" />
+              </button>
+              <PainelBotaoWhatsApp :numero="lead.whatsapp" :nome="lead.nome" />
             </div>
-            <div class="min-w-0">
-              <dt class="text-muted-foreground">Mensagens</dt>
-              <dd class="mt-0.5 text-foreground">{{ textoMensagens(lead.mensagens) }} · {{ textoConversas(lead.conversas) }}</dd>
-            </div>
-            <div class="col-span-2 min-w-0">
-              <dt class="text-muted-foreground">Página de origem</dt>
-              <dd class="mt-0.5 truncate text-foreground">{{ nomeDaPagina(lead.pagina) }}</dd>
-            </div>
-          </dl>
-          <div class="mt-3 flex items-center gap-1.5">
-            <AppButton variant="outline" size="sm" class="flex-1" @click="verConversa(lead)">
-              <i class="fa-regular fa-comments text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Ver conversa
-            </AppButton>
-            <button type="button" class="botao-lixeira" :aria-label="`Apagar o lead de ${lead.nome}`" @click="pedirApagar(lead)">
-              <i class="fa-regular fa-trash-can text-[13px]" aria-hidden="true" />
-            </button>
-            <PainelBotaoWhatsApp :numero="lead.whatsapp" :nome="lead.nome" />
           </div>
         </div>
-      </div>
 
-      <div v-if="leads.length < total" class="flex justify-center">
-        <AppButton variant="outline" class="rounded-xl bg-card/80 shadow-sm" :loading="carregandoMais" @click="carregar(true)">
-          Carregar mais ({{ total - leads.length }})
-        </AppButton>
-      </div>
-    </template>
+        <div v-if="leads.length < total" class="flex justify-center">
+          <AppButton variant="outline" class="rounded-xl bg-card/80 shadow-sm" :loading="carregandoMais" @click="carregar(true)">
+            Carregar mais ({{ total - leads.length }})
+          </AppButton>
+        </div>
+      </template>
+    </div>
 
     <!-- Conversa do lead -->
     <AppModal v-model="conversaAberta" :titulo="leadAberto ? `Conversa com ${leadAberto.nome.split(' ')[0]}` : 'Conversa'" largura="lg">

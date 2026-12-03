@@ -140,6 +140,9 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
         <button type="button" :class="BOTAO_IA" @click="iaAberto = true">
           <i class="fa-regular fa-comment-dots text-[13px] text-violet-600 dark:text-violet-300" aria-hidden="true" /> Criar com IA
         </button>
+        <AppButton variant="outline" class="bg-card/80" to="/painel/palestras?nova=1">
+          <i class="fa-solid fa-microphone-lines text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Nova palestra
+        </AppButton>
         <AppButton @click="novo">
           <i class="fa-solid fa-plus text-xs" aria-hidden="true" /> Novo curso
         </AppButton>
@@ -163,6 +166,9 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
           <i class="fa-regular fa-comment-dots text-[13px] text-violet-600 dark:text-violet-300" aria-hidden="true" /> Criar com IA
         </button>
         <AppButton @click="novo">Cadastrar o primeiro curso</AppButton>
+        <AppButton variant="outline" to="/painel/palestras?nova=1">
+          <i class="fa-solid fa-microphone-lines text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Nova palestra
+        </AppButton>
       </div>
     </div>
 

@@ -17,9 +17,11 @@ const props = withDefaults(defineProps<{
   soBotoes?: boolean
   /** Desligado: o link aparece riscado (não abre para o público). */
   ativo?: boolean
-}>(), { soBotoes: false, ativo: true })
+  /** Início do caminho: "f" (formulários) ou "p" (palestras). */
+  rota?: 'f' | 'p'
+}>(), { soBotoes: false, ativo: true, rota: 'f' })
 
-const link = computed(() => `${origemDosFormularios()}/f/${props.codigo}`)
+const link = computed(() => `${origemDosFormularios()}/${props.rota}/${props.codigo}`)
 const textoLink = computed(() => link.value.replace(/^https?:\/\//, ''))
 
 const { copiar: copiarTexto } = useCopiar()
@@ -45,7 +47,7 @@ const rotuloCopiar = computed(() => ({ parado: 'Copiar link', copiado: 'Link cop
       rel="noopener"
       class="min-w-0 truncate rounded text-sm text-violet-700 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-violet-300"
       :class="{ 'text-muted-foreground line-through decoration-muted-foreground/60 dark:text-muted-foreground': !ativo }"
-      :title="ativo ? `Abrir ${textoLink} (outra aba)` : 'Formulário desligado: o link não abre para o público'"
+      :title="ativo ? `Abrir ${textoLink} (outra aba)` : `${rota === 'p' ? 'Palestra desligada' : 'Formulário desligado'}: o link não abre para o público`"
       @click.stop
     >{{ textoLink }}</a>
     <button

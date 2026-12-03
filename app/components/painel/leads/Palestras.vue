@@ -3,7 +3,10 @@
 // nas palestras, de quem concluiu (tem ingresso) e de quem deixou nome e
 // WhatsApp e parou no meio. Números no topo (seguem a palestra escolhida),
 // busca por nome, WhatsApp ou código do ingresso, filtro por palestra e por
-// situação, respostas, WhatsApp com a mensagem pronta e CSV.
+// situação, respostas, WhatsApp com a mensagem pronta e exportar (PDF,
+// imprimir, Excel e CSV, com os filtros da tela).
+import type { Relatorio, TipoExportacao } from '~/utils/relatorios'
+
 const supabase = useSupabase()
 const POR_PAGINA = 50
 const TABELA = 'academy_palestra_inscricoes'
@@ -213,35 +216,71 @@ const vendoAberto = computed({
   set: (aberto) => { if (!aberto) vendo.value = null }
 })
 
-// ---- CSV -----------------------------------------------------------------------------
-const exportando = ref(false)
-
-async function baixarCsv() {
-  exportando.value = true
-  erro.value = ''
+// ---- Exportar (PDF, imprimir, Excel e CSV) ----------------------------------------------
+/** Todas as inscrições com os filtros da tela (em lotes de 1.000). */
+async function buscarTodas(): Promise<Linha[]> {
   const todas: Linha[] = []
   for (let inicio = 0; ; inicio += 1000) {
     const { data, error } = await comFiltros(supabase.from(TABELA).select(COLUNAS))
       .order('criado_em', { ascending: false })
       .range(inicio, inicio + 999)
-    if (error) {
-      exportando.value = false
-      erro.value = 'Não foi possível baixar a lista. Tente de novo.'
-      return
-    }
+    if (error) throw error
     todas.push(...((data ?? []) as unknown as Linha[]))
     if (!data || data.length < 1000) break
   }
+  return todas
+}
+
+async function relatorioLeadsPalestras(tipo: TipoExportacao): Promise<Relatorio> {
+  const todas = await buscarTodas()
   const referencia = Date.now()
-  baixarCsvPalestras([
-    ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Palestra', 'Data da palestra', 'Situação', 'Ingresso', 'Compareceu em', 'Começou em', 'Concluiu em', 'Origem', 'Respostas'],
-    ...todas.map(l => [
+  const escolhida = palestras.value.find(p => p.id === palestraId.value)
+  const termo = busca.value.trim()
+  const situacao = OPCOES_ESTADO.find(o => o.valor === estadoFiltro.value)?.rotulo
+  const n = numeros.value
+  const base = {
+    arquivo: `leads-palestras-${escolhida ? `${nomeDeArquivo(escolhida.titulo, 30)}-` : ''}${hojeSaoPaulo()}`,
+    titulo: 'Leads das palestras',
+    subtitulo: escolhida ? `${escolhida.titulo} · ${diaCurtoDaPalestra(escolhida.data_hora)}` : 'Todas as palestras',
+    numeros: n
+      ? [
+          { rotulo: 'Concluíram', valor: String(n.concluidas), detalhe: 'com ingresso' },
+          { rotulo: 'Começaram e desistiram', valor: String(n.desistiram), detalhe: `pararam há mais de ${MINUTOS_DESISTENCIA} min` },
+          { rotulo: 'Total de inscrições', valor: String(n.total), detalhe: `${taxa.value} concluíram` }
+        ]
+      : [],
+    nota: [situacao ? `Situação: ${situacao}` : 'Todas as situações', termo ? `Busca: "${termo}"` : ''].filter(Boolean).join(' · '),
+    aba: 'Leads das palestras'
+  }
+  const situacaoDe = (l: Linha) => ESTADO_INSCRICAO_PALESTRA[estadoDaInscricaoPalestra(l, referencia)].rotulo
+  if (tipo === 'pdf' || tipo === 'imprimir') {
+    return {
+      ...base,
+      paisagem: true,
+      colunas: ['Nome', 'WhatsApp', 'Palestra', 'Situação', 'Ingresso', 'Compareceu', 'Quando', 'Respostas'],
+      pesos: [2.8, 2.1, 3.2, 1.6, 1.5, 1.4, 2, 4.6],
+      linhas: todas.map(l => [
+        l.nome,
+        formatarTelefone(l.whatsapp),
+        [l.palestra?.titulo, dataDaPalestra(l)].filter(Boolean).join('\n'),
+        situacaoDe(l),
+        l.ingresso ?? '-',
+        l.presente_em ? 'Sim' : '-',
+        formatarDataHora(l.concluido_em ?? l.atualizado_em),
+        respostasDe(l).filter(r => r.texto).map(r => `${r.rotulo}: ${r.texto}`).join('\n')
+      ])
+    }
+  }
+  return {
+    ...base,
+    colunas: ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Palestra', 'Data da palestra', 'Situação', 'Ingresso', 'Compareceu em', 'Começou em', 'Concluiu em', 'Origem', 'Respostas'],
+    linhas: todas.map(l => [
       l.nome,
       formatarTelefone(l.whatsapp),
       linkWhatsApp(l.whatsapp),
       l.palestra?.titulo ?? '',
       dataDaPalestra(l),
-      ESTADO_INSCRICAO_PALESTRA[estadoDaInscricaoPalestra(l, referencia)].rotulo,
+      situacaoDe(l),
       l.ingresso ?? '',
       l.presente_em ? formatarDataHora(l.presente_em) : '',
       formatarDataHora(l.criado_em),
@@ -249,8 +288,7 @@ async function baixarCsv() {
       l.origem ?? '',
       respostasDe(l).filter(r => r.texto).map(r => `${r.rotulo}: ${r.texto}`).join(' | ')
     ])
-  ], `leads-palestras-${hojeSaoPaulo()}.csv`)
-  exportando.value = false
+  }
 }
 </script>
 
@@ -309,10 +347,7 @@ async function baixarCsv() {
           <AppButton v-if="temFiltro" variant="ghost" class="h-11" @click="limparFiltros">
             <i class="fa-solid fa-xmark text-xs" aria-hidden="true" /> Limpar
           </AppButton>
-          <AppButton variant="outline" class="h-11 bg-card/80" :loading="exportando" :disabled="carregando || !total" @click="baixarCsv">
-            <i v-if="!exportando" class="fa-solid fa-file-csv text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" />
-            Baixar CSV
-          </AppButton>
+          <PainelExportar :montar="relatorioLeadsPalestras" :disabled="carregando || !total" classe-botao="h-11" />
           <AppButton variant="outline" class="h-11 bg-card/80" aria-label="Atualizar" title="Atualizar" :disabled="carregando" @click="atualizar">
             <i class="fa-solid fa-rotate-right text-xs" :class="{ 'motion-safe:animate-spin': carregando }" aria-hidden="true" />
           </AppButton>

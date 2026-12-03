@@ -3,7 +3,10 @@
 // entrada (check-in pelo código do ingresso ou lendo o QR Code com a câmera;
 // o QR lido em Verificar ingresso também marca: "Compareceu")
 // e a lista de inscritos com filtro, busca, respostas, WhatsApp (manda o
-// ingresso para quem concluiu ou chama quem desistiu), presença, apagar e CSV.
+// ingresso para quem concluiu ou chama quem desistiu), presença, apagar e
+// exportar (PDF, imprimir, Excel e CSV; respeita o filtro e a busca).
+import type { Relatorio, TipoExportacao } from '~/utils/relatorios'
+
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
 
 const supabase = useSupabase()
@@ -251,28 +254,74 @@ async function confirmarApagar() {
   apagar.value = null
 }
 
-// ---- CSV ----------------------------------------------------------------------------------------
-function baixarCsv() {
+// ---- Exportar (PDF, imprimir, Excel e CSV) -------------------------------------------------------
+/**
+ * Relatório da lista na tela (filtro e busca valem). O PDF leva os números,
+ * as colunas principais e as respostas juntas; a planilha, tudo separado.
+ */
+function relatorioPalestra(tipo: TipoExportacao): Relatorio | null {
   const p = palestra.value
-  if (!p) return
-  const campos = p.campos
-  const linhas: unknown[][] = [
-    ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Situação', 'Ingresso', 'Compareceu em', 'Começou em', 'Concluiu em', 'Origem', ...campos.map(c => c.rotulo)],
-    ...visiveis.value.map(i => [
+  if (!p) return null
+  const c = contagem.value
+  const jaAconteceu = agora.value >= fimDaPalestra(p).getTime()
+  const termo = busca.value.trim()
+  const rotuloFiltro = FILTROS.value.find(f => f.valor === filtro.value)?.rotulo ?? 'Todos'
+  const base = {
+    arquivo: `palestra-${nomeDeArquivo(p.codigo)}-${hojeSaoPaulo()}`,
+    titulo: 'Relatório da palestra',
+    subtitulo: p.titulo,
+    detalhes: [
+      `${diaDaPalestra(p.data_hora)} · ${horarioDaPalestra(p)}`,
+      [p.local, p.endereco].filter(Boolean).join(' · '),
+      p.palestrante ? `Com ${p.palestrante}` : ''
+    ].filter(Boolean),
+    numeros: [
+      { rotulo: 'Concluíram', valor: String(c.concluida), detalhe: p.vagas ? `de ${p.vagas} vagas` : 'com ingresso' },
+      { rotulo: 'Começaram e desistiram', valor: String(c.desistiu), detalhe: 'deixaram nome e WhatsApp' },
+      { rotulo: 'Taxa de conclusão', valor: taxaConclusao.value === null ? '-' : `${taxaConclusao.value}%`, detalhe: 'de quem começou' },
+      { rotulo: 'Compareceram', valor: String(c.presentes), detalhe: c.concluida ? `${taxaComparecimento.value}% dos inscritos` : 'QR Code lido na entrada' }
+    ],
+    nota: [filtro.value === 'todos' ? 'Todos os inscritos' : `Filtro: ${rotuloFiltro}`, termo ? `Busca: "${termo}"` : ''].filter(Boolean).join(' · '),
+    aba: 'Inscritos'
+  }
+  /** Compareceu: "Sim, 19:42"; depois da palestra, quem concluiu e não veio: "Não". */
+  const compareceu = (i: InscricaoPalestra) => (i.presente_em ? `Sim, ${horaCurta(i.presente_em)}` : i.status === 'concluida' && jaAconteceu ? 'Não' : '-')
+
+  if (tipo === 'pdf' || tipo === 'imprimir') {
+    const comRespostas = p.campos.length > 0
+    return {
+      ...base,
+      paisagem: comRespostas,
+      colunas: ['Nome', 'WhatsApp', 'Situação', 'Ingresso', 'Compareceu', 'Concluiu em', ...(comRespostas ? ['Respostas'] : [])],
+      pesos: comRespostas ? [3, 2.2, 1.6, 1.5, 1.5, 2, 5.6] : [3.4, 2.4, 1.8, 1.6, 1.6, 2.2],
+      linhas: visiveis.value.map(i => [
+        i.nome,
+        formatarTelefone(i.whatsapp),
+        ESTADO_INSCRICAO_PALESTRA[estado(i)].rotulo,
+        i.ingresso ?? '-',
+        compareceu(i),
+        i.concluido_em ? formatarDataHora(i.concluido_em) : '-',
+        ...(comRespostas ? [respostasDe(i).filter(r => r.texto).map(r => `${r.rotulo}: ${r.texto}`).join('\n')] : [])
+      ])
+    }
+  }
+  return {
+    ...base,
+    colunas: ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Situação', 'Ingresso', 'Compareceu', 'Compareceu em', 'Começou em', 'Concluiu em', 'Origem', ...p.campos.map(campo => campo.rotulo)],
+    linhas: visiveis.value.map(i => [
       i.nome,
       formatarTelefone(i.whatsapp),
       linkWhatsApp(i.whatsapp),
       ESTADO_INSCRICAO_PALESTRA[estado(i)].rotulo,
       i.ingresso ?? '',
+      compareceu(i) === '-' ? '' : compareceu(i).startsWith('Sim') ? 'Sim' : 'Não',
       i.presente_em ? formatarDataHora(i.presente_em) : '',
       formatarDataHora(i.criado_em),
       i.concluido_em ? formatarDataHora(i.concluido_em) : '',
       i.origem ?? '',
-      ...campos.map(c => respostaEmTexto(c, i.respostas[c.id]))
+      ...p.campos.map(campo => respostaEmTexto(campo, i.respostas[campo.id]))
     ])
-  ]
-  const nome = p.codigo.replace(/[^a-z0-9-]/g, '')
-  baixarCsvPalestras(linhas, `palestra-${nome}-${hojeSaoPaulo()}.csv`)
+  }
 }
 
 // ---- Editar e ligar/desligar ---------------------------------------------------------------------
@@ -454,9 +503,7 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
         <header class="space-y-3 border-b border-border px-4 py-3 sm:px-5">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 id="titulo-inscritos" class="text-[15px] font-medium">Inscritos</h2>
-            <AppButton variant="outline" size="sm" class="bg-card/80" :disabled="!visiveis.length" @click="baixarCsv">
-              <i class="fa-solid fa-file-csv text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Baixar CSV
-            </AppButton>
+            <PainelExportar :montar="relatorioPalestra" :disabled="!visiveis.length" />
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <div role="tablist" aria-label="Filtrar inscritos" class="flex flex-wrap gap-1">

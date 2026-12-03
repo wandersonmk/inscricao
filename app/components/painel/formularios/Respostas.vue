@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { LISTA_STATUS_LEAD, NIVEIS_INTERESSE, STATUS_LEAD } from './Selo.vue'
+import type { Ficha, Relatorio, TipoExportacao } from '~/utils/relatorios'
 
 // Aba "Respostas" do formulário: leads com WhatsApp, região, status e o
 // interesse que a IA deu; ver todas as respostas de um lead, analisar com IA
-// (em lotes, com progresso), exportar CSV e apagar.
+// (em lotes, com progresso), exportar (PDF, imprimir, Excel e CSV, com os
+// filtros da tela), a ficha de cada resposta em PDF e apagar.
 const props = defineProps<{ formulario: Formulario }>()
 
 type Linha = RespostaFormulario
@@ -240,31 +242,70 @@ async function confirmarApagar() {
   avisar(true, 'Resposta apagada.')
 }
 
-// ---- CSV ----------------------------------------------------------------------
-const exportando = ref(false)
-
-function celula(valor: unknown): string {
-  let t = valor === null || valor === undefined ? '' : String(valor)
-  // Planilha não executa fórmula vinda de quem respondeu.
-  if (/^[=+@\t\r]/.test(t) || /^-[^\d]/.test(t)) t = `'${t}`
-  return /[";\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
+// ---- Exportar (PDF, imprimir, Excel e CSV) ----------------------------------------
+/** Todas as respostas com os filtros e a ordem da tela (em lotes de 1.000). */
+async function buscarTodas(): Promise<Linha[]> {
+  const todas: Linha[] = []
+  for (let inicio = 0; ; inicio += 1000) {
+    const { data, error } = await ordenar(comFiltros(
+      supabase.from('academy_formulario_respostas').select('*')
+    )).range(inicio, inicio + 999)
+    if (error) throw error
+    todas.push(...(data as Linha[]))
+    if ((data as Linha[]).length < 1000) break
+  }
+  return todas
 }
 
-async function exportarCsv() {
-  exportando.value = true
-  try {
-    const todas: Linha[] = []
-    for (let inicio = 0; ; inicio += 1000) {
-      const { data, error } = await ordenar(comFiltros(
-        supabase.from('academy_formulario_respostas').select('*')
-      )).range(inicio, inicio + 999)
-      if (error) throw error
-      todas.push(...(data as Linha[]))
-      if ((data as Linha[]).length < 1000) break
+/** Perguntas do formulário que não são nome, WhatsApp e e-mail (já têm coluna própria). */
+const perguntas = computed(() => props.formulario.campos.filter(c => !['nome', 'whatsapp', 'email'].includes(c.tipo)))
+
+function interesseDe(l: Linha): string {
+  return l.analise ? NIVEIS_INTERESSE[l.analise.interesse]?.curto ?? l.analise.interesse : ''
+}
+
+async function relatorioRespostas(tipo: TipoExportacao): Promise<Relatorio> {
+  const todas = await buscarTodas()
+  const contar = (nivel: string) => todas.filter(l => (nivel === 'sem_analise' ? !l.analise : l.analise?.interesse === nivel)).length
+  const filtros = [
+    filtroInteresse.value ? `Interesse: ${NIVEIS_INTERESSE[filtroInteresse.value as keyof typeof NIVEIS_INTERESSE]?.rotulo ?? filtroInteresse.value}` : '',
+    filtroStatus.value ? `Status: ${STATUS_LEAD[filtroStatus.value as StatusLead]?.rotulo ?? filtroStatus.value}` : '',
+    busca.value.trim() ? `Busca: "${busca.value.trim()}"` : ''
+  ].filter(Boolean)
+  const base = {
+    arquivo: `respostas-${nomeDeArquivo(props.formulario.codigo)}-${hojeSaoPaulo()}`,
+    titulo: 'Respostas do formulário',
+    subtitulo: props.formulario.titulo,
+    numeros: [
+      { rotulo: 'Respostas', valor: String(todas.length) },
+      { rotulo: 'Interesse alto', valor: String(contar('alto')), detalhe: 'pela análise da IA' },
+      { rotulo: 'Interesse médio', valor: String(contar('medio')) },
+      { rotulo: 'Sem análise', valor: String(contar('sem_analise')) }
+    ],
+    nota: [filtros.length ? filtros.join(' · ') : 'Todas as respostas', ordem.value === 'interesse' ? 'maior interesse primeiro' : 'mais recentes primeiro'].join(' · '),
+    aba: 'Respostas'
+  }
+  if (tipo === 'pdf' || tipo === 'imprimir') {
+    return {
+      ...base,
+      paisagem: true,
+      colunas: ['Data', 'Nome', 'Contato', 'Região', 'Status', 'Interesse (IA)', 'Respostas'],
+      pesos: [1.7, 2.5, 2.6, 1.9, 1.6, 1.6, 6],
+      linhas: todas.map(l => [
+        formatarDataHora(l.criado_em),
+        l.nome || 'Sem nome',
+        [l.whatsapp ? formatarTelefone(l.whatsapp) : '', l.email].filter(Boolean).join('\n') || '-',
+        regiao(l) || '-',
+        STATUS_LEAD[l.status]?.rotulo ?? l.status,
+        [interesseDe(l), l.analise?.pontuacao !== undefined && l.analise?.pontuacao !== null ? `nota ${l.analise.pontuacao}` : ''].filter(Boolean).join(', ') || '-',
+        perguntas.value.map(c => ({ rotulo: c.rotulo, texto: respostaEmTexto(c, l.respostas[c.id]) })).filter(r => r.texto).map(r => `${r.rotulo}: ${r.texto}`).join('\n')
+      ])
     }
-    const perguntas = props.formulario.campos.filter(c => !['nome', 'whatsapp', 'email'].includes(c.tipo))
-    const cabecalho = ['Data', 'Nome', 'WhatsApp', 'E-mail', 'Cidade', 'UF', 'Origem', 'Dispositivo', 'Status', 'Interesse (IA)', 'Nota (IA)', 'Temas (IA)', 'Resumo (IA)', 'Próximo passo (IA)', ...perguntas.map(c => c.rotulo)]
-    const corpo = todas.map(l => [
+  }
+  return {
+    ...base,
+    colunas: ['Data', 'Nome', 'WhatsApp', 'E-mail', 'Cidade', 'UF', 'Origem', 'Dispositivo', 'Status', 'Interesse (IA)', 'Nota (IA)', 'Temas (IA)', 'Resumo (IA)', 'Próximo passo (IA)', ...perguntas.value.map(c => c.rotulo)],
+    linhas: todas.map(l => [
       formatarDataHora(l.criado_em),
       l.nome,
       l.whatsapp ? formatarTelefone(l.whatsapp) : '',
@@ -274,28 +315,72 @@ async function exportarCsv() {
       l.origem,
       l.dispositivo ? DISPOSITIVO[l.dispositivo] ?? l.dispositivo : '',
       STATUS_LEAD[l.status]?.rotulo ?? l.status,
-      l.analise ? NIVEIS_INTERESSE[l.analise.interesse]?.curto ?? l.analise.interesse : '',
+      interesseDe(l),
       l.analise?.pontuacao ?? '',
       l.analise?.temas.join(', ') ?? '',
       l.analise?.resumo ?? '',
       l.analise?.proximo_passo ?? '',
-      ...perguntas.map(c => respostaEmTexto(c, l.respostas[c.id]))
+      ...perguntas.value.map(c => respostaEmTexto(c, l.respostas[c.id]))
     ])
-    const texto = [cabecalho, ...corpo].map(linha => linha.map(celula).join(';')).join('\r\n')
-    const arquivo = new Blob([`\uFEFF${texto}`], { type: 'text/csv;charset=utf-8' })
-    const url = URL.createObjectURL(arquivo)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `respostas-${props.formulario.codigo}-${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())}.csv`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-    avisar(true, `Planilha com ${todas.length} ${todas.length === 1 ? 'resposta' : 'respostas'} baixada.`)
+  }
+}
+
+function aoExportar(tipo: TipoExportacao, total: number) {
+  if (tipo === 'excel' || tipo === 'csv') avisar(true, `Planilha com ${total} ${total === 1 ? 'resposta' : 'respostas'} baixada.`)
+}
+
+// ---- Ficha de uma resposta em PDF ------------------------------------------------------
+const gerandoFicha = ref(false)
+
+function fichaDe(l: Linha): Ficha {
+  const r = respostasDoLead.value
+  const analise = l.analise
+  return {
+    arquivo: `resposta-${nomeDeArquivo(l.nome || 'sem-nome', 30)}-${nomeDeArquivo(props.formulario.codigo, 30)}`,
+    titulo: l.nome || 'Lead sem nome',
+    subtitulo: `Formulário: ${props.formulario.titulo}`,
+    detalhes: [
+      [l.whatsapp ? `WhatsApp ${formatarTelefone(l.whatsapp)}` : '', l.email ?? ''].filter(Boolean).join(' · '),
+      `Respondeu em ${formatarDataHora(l.criado_em)} · Status: ${STATUS_LEAD[l.status]?.rotulo ?? l.status}`
+    ].filter(Boolean),
+    secoes: [
+      { titulo: 'Respostas', itens: r.doFormulario.map(x => ({ rotulo: x.rotulo, valor: x.valor || '-' })) },
+      { titulo: 'Perguntas que já saíram do formulário', itens: r.outras.map(x => ({ rotulo: x.rotulo, valor: x.valor })) },
+      {
+        titulo: 'Análise da IA',
+        itens: analise
+          ? [
+              { rotulo: 'Interesse', valor: `${NIVEIS_INTERESSE[analise.interesse]?.rotulo ?? analise.interesse}${analise.pontuacao !== null && analise.pontuacao !== undefined ? ` (nota ${analise.pontuacao})` : ''}` },
+              ...(analise.temas.length ? [{ rotulo: 'Temas', valor: analise.temas.join(', ') }] : []),
+              ...(analise.resumo ? [{ rotulo: 'Resumo', valor: analise.resumo }] : []),
+              ...(analise.proximo_passo ? [{ rotulo: 'Próximo passo', valor: analise.proximo_passo }] : [])
+            ]
+          : [{ valor: 'Ainda não analisada pela IA.' }]
+      },
+      {
+        titulo: 'De onde veio',
+        itens: [
+          { rotulo: 'Região', valor: regiao(l) || '-' },
+          { rotulo: 'Origem', valor: l.origem || 'direto' },
+          { rotulo: 'Dispositivo', valor: l.dispositivo ? DISPOSITIVO[l.dispositivo] ?? l.dispositivo : '-' }
+        ]
+      }
+    ]
+  }
+}
+
+async function baixarFicha(imprimir: boolean) {
+  const l = detalhe.value
+  if (!l || gerandoFicha.value) return
+  const janela = imprimir ? abrirJanelaDeImpressao() : null
+  gerandoFicha.value = true
+  try {
+    await exportarFicha(fichaDe(l), imprimir, janela)
   } catch {
-    avisar(false, 'Não foi possível exportar agora. Tente de novo.')
+    janela?.close()
+    avisar(false, 'Não foi possível gerar o PDF agora. Tente de novo.')
   } finally {
-    exportando.value = false
+    gerandoFicha.value = false
   }
 }
 
@@ -312,10 +397,7 @@ defineExpose({ recarregar: () => Promise.all([carregar(), contarPendentes()]) })
         <span v-if="pendentes" class="text-xs">· {{ pendentes }} sem análise</span>
       </p>
       <div class="flex flex-wrap items-center gap-2">
-        <AppButton variant="outline" size="sm" :loading="exportando" :disabled="!total" @click="exportarCsv">
-          <i v-if="!exportando" class="fa-solid fa-file-csv text-xs" aria-hidden="true" />
-          Exportar CSV
-        </AppButton>
+        <PainelExportar :montar="relatorioRespostas" :disabled="!total" @feito="aoExportar" />
         <AppButton
           size="sm"
           class="bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110"
@@ -623,6 +705,12 @@ defineExpose({ recarregar: () => Promise.all([carregar(), contarPendentes()]) })
       <template #rodape>
         <AppButton v-if="detalhe" variant="ghost" class="mr-auto !text-red-600 hover:!bg-red-500/10 dark:!text-red-400" :disabled="reanalisando" @click="pedirApagar(detalhe)">
           <i class="fa-regular fa-trash-can text-xs" aria-hidden="true" /> Apagar resposta
+        </AppButton>
+        <AppButton variant="outline" :disabled="reanalisando" :loading="gerandoFicha" @click="baixarFicha(false)">
+          <i v-if="!gerandoFicha" class="fa-regular fa-file-pdf text-xs text-rose-600 dark:text-rose-400" aria-hidden="true" /> Baixar PDF
+        </AppButton>
+        <AppButton variant="outline" :disabled="reanalisando || gerandoFicha" aria-label="Imprimir esta resposta" title="Imprimir" @click="baixarFicha(true)">
+          <i class="fa-solid fa-print text-xs" aria-hidden="true" />
         </AppButton>
         <AppButton variant="outline" :disabled="reanalisando" @click="detalhe = null">Fechar</AppButton>
       </template>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { ConversaAssistente, LeadAssistente } from '#shared/types/assistente'
 import AssistenteMensagens from '~/components/painel/assistente/Mensagens.vue'
+import type { Relatorio, TipoExportacao } from '~/utils/relatorios'
 
 // Leads em duas abas. "Assistente do site": quem deixou nome e WhatsApp no
-// "Tire suas dúvidas" (números no topo, busca sem acento, período, CSV, ver
+// "Tire suas dúvidas" (números no topo, busca sem acento, período, exportar
+// em PDF, imprimir, Excel e CSV, ver
 // as conversas da pessoa e apagar, que apaga também as conversas dela).
 // "Palestras": as inscrições nas palestras (<PainelLeadsPalestras>).
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
@@ -320,35 +322,66 @@ async function confirmarApagar() {
   void carregarNumeros()
 }
 
-// ---- CSV -----------------------------------------------------------------------------
-const exportando = ref(false)
-
-/** Texto seguro para o Excel: nome que começa com = + - @ não vira fórmula. */
-function celula(valor: unknown): string {
-  const texto = String(valor ?? '')
-  const seguro = /^[=+\-@\t\r]/.test(texto) ? `'${texto}` : texto
-  return `"${seguro.replace(/"/g, '""')}"`
+// ---- Exportar (PDF, imprimir, Excel e CSV) --------------------------------------------
+/** Período escolhido, em texto (para o relatório). */
+function textoPeriodo(): string {
+  if (periodo.value === 'datas') {
+    const inicio = diaDigitado(de.value)
+    const fim = diaDigitado(ate.value)
+    const br = (dia: string) => dia.split('-').reverse().join('/')
+    if (inicio && fim) return `De ${br(inicio)} a ${br(fim)}`
+    if (inicio) return `Desde ${br(inicio)}`
+    if (fim) return `Até ${br(fim)}`
+    return 'Todo o período'
+  }
+  return OPCOES_PERIODO.find(o => o.valor === periodo.value)?.rotulo ?? 'Todo o período'
 }
 
-async function baixarCsv() {
-  exportando.value = true
-  erro.value = ''
+async function relatorioLeads(tipo: TipoExportacao): Promise<Relatorio> {
   const todos: LeadAssistente[] = []
   for (let inicio = 0; ; inicio += 1000) {
     const { data, error } = await comFiltros(supabase.from(LISTA).select(COLUNAS))
       .order('atualizado_em', { ascending: false })
       .range(inicio, inicio + 999)
-    if (error) {
-      exportando.value = false
-      erro.value = 'Não foi possível baixar a lista. Tente de novo.'
-      return
-    }
+    if (error) throw error
     todos.push(...((data ?? []) as LeadAssistente[]))
     if (!data || data.length < 1000) break
   }
-  const linhas = [
-    ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Primeiro contato', 'Última conversa', 'Página de origem', 'Conversas', 'Mensagens'],
-    ...todos.map(l => [
+  const termo = busca.value.trim()
+  const n = numeros.value
+  const base = {
+    arquivo: `leads-assistente-${hojeSaoPaulo()}`,
+    titulo: 'Leads do assistente do site',
+    subtitulo: 'Quem deixou nome e WhatsApp no “Tire suas dúvidas”',
+    numeros: n
+      ? [
+          { rotulo: 'Total de leads', valor: String(n.total) },
+          { rotulo: 'Chegaram hoje', valor: String(n.hoje) },
+          { rotulo: 'Últimos 7 dias', valor: String(n.semana) }
+        ]
+      : [],
+    nota: [textoPeriodo(), termo ? `Busca: "${termo}"` : ''].filter(Boolean).join(' · '),
+    aba: 'Leads do assistente'
+  }
+  if (tipo === 'pdf' || tipo === 'imprimir') {
+    return {
+      ...base,
+      colunas: ['Nome', 'WhatsApp', 'Primeiro contato', 'Última conversa', 'Página de origem', 'Mensagens'],
+      pesos: [3, 2.3, 2.2, 2.2, 2.8, 1.5],
+      linhas: todos.map(l => [
+        l.nome,
+        formatarTelefone(l.whatsapp),
+        formatarDataHora(l.criado_em),
+        formatarDataHora(l.atualizado_em),
+        nomeDaPagina(l.pagina),
+        `${textoMensagens(l.mensagens)}\n${textoConversas(l.conversas)}`
+      ])
+    }
+  }
+  return {
+    ...base,
+    colunas: ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Primeiro contato', 'Última conversa', 'Página de origem', 'Conversas', 'Mensagens'],
+    linhas: todos.map(l => [
       l.nome,
       formatarTelefone(l.whatsapp),
       linkWhatsApp(l.whatsapp),
@@ -358,15 +391,7 @@ async function baixarCsv() {
       l.conversas,
       l.mensagens
     ])
-  ]
-  const csv = linhas.map(l => l.map(celula).join(';')).join('\r\n')
-  const arquivo = new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(arquivo)
-  link.download = `leads-assistente-${hojeSaoPaulo()}.csv`
-  link.click()
-  URL.revokeObjectURL(link.href)
-  exportando.value = false
+  }
 }
 </script>
 
@@ -382,10 +407,7 @@ async function baixarCsv() {
         </p>
       </div>
       <div v-show="aba === 'assistente'" class="flex items-center gap-2">
-        <AppButton variant="outline" size="sm" class="bg-card/80" :loading="exportando" :disabled="carregando || !total" @click="baixarCsv">
-          <i v-if="!exportando" class="fa-solid fa-file-csv text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" />
-          Baixar CSV
-        </AppButton>
+        <PainelExportar :montar="relatorioLeads" :disabled="carregando || !total" />
         <AppButton variant="outline" size="sm" class="bg-card/80" aria-label="Atualizar" title="Atualizar" :disabled="carregando" @click="atualizar">
           <i class="fa-solid fa-rotate-right text-xs" :class="{ 'motion-safe:animate-spin': carregando }" aria-hidden="true" />
         </AppButton>
@@ -568,7 +590,7 @@ async function baixarCsv() {
                 </td>
                 <td class="px-4 py-2">
                   <div class="flex items-center justify-end gap-1.5">
-                    <AppButton variant="outline" size="sm" class="bg-card" @click.stop="verConversa(lead)">
+                    <AppButton variant="outline" size="sm" class="min-w-[8.5rem] shrink-0 whitespace-nowrap bg-card px-3.5" @click.stop="verConversa(lead)">
                       <i class="fa-regular fa-comments text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Ver conversa
                     </AppButton>
                     <button
@@ -621,7 +643,7 @@ async function baixarCsv() {
               </div>
             </dl>
             <div class="mt-3 flex items-center gap-1.5">
-              <AppButton variant="outline" size="sm" class="flex-1" @click="verConversa(lead)">
+              <AppButton variant="outline" size="sm" class="flex-1 whitespace-nowrap" @click="verConversa(lead)">
                 <i class="fa-regular fa-comments text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Ver conversa
               </AppButton>
               <button type="button" class="botao-lixeira" :aria-label="`Apagar o lead de ${lead.nome}`" @click="pedirApagar(lead)">

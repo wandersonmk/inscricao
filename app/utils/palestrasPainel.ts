@@ -1,5 +1,5 @@
 // Palestras no painel: textos e cores da situação da palestra e de cada
-// inscrição, mensagem do WhatsApp e planilha (CSV). Usado na página
+// inscrição e mensagem do WhatsApp (exportar: utils/relatorios). Usado na página
 // Palestras, no detalhe da palestra e na aba Palestras de Leads.
 import { origemDosFormularios } from '~/components/painel/formularios/LinkCurto.vue'
 
@@ -50,24 +50,6 @@ export function mensagemInscricaoPalestra(
     return `${oi} Sua inscrição na palestra "${p.titulo}" (${quando}) está confirmada. Seu ingresso com o QR Code: ${linkDoIngressoNoPainel(p.codigo, i.ingresso)}${grupo}`
   }
   return `${oi} Vi que você começou a inscrição na palestra "${p.titulo}" (${quando}). Ainda dá tempo de garantir sua vaga: ${linkDaPalestra(p.codigo)}`
-}
-
-/** Texto seguro para o Excel: o que começa com = + - @ não vira fórmula. */
-function celula(valor: unknown): string {
-  const texto = String(valor ?? '')
-  const seguro = /^[=+\-@\t\r]/.test(texto) ? `'${texto}` : texto
-  return `"${seguro.replace(/"/g, '""')}"`
-}
-
-/** Baixa uma planilha CSV (separada por ponto e vírgula, abre certo no Excel). */
-export function baixarCsvPalestras(linhas: unknown[][], arquivo: string) {
-  const csv = linhas.map(l => l.map(celula).join(';')).join('\r\n')
-  const blob = new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = arquivo
-  link.click()
-  URL.revokeObjectURL(link.href)
 }
 
 /** "AB12CD34" de um código digitado ou do link do QR Code (…?ingresso=AB12CD34). */

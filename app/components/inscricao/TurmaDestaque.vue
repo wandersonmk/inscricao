@@ -27,8 +27,8 @@ const detalhes = computed(() => {
 
 <template>
   <!-- Sem h-full: na fileira (flex-wrap) os cartões esticam juntos e ficam da mesma altura.
-       Formato baixo e largo: ícone ao lado do nome, selos sob o nome e os
-       detalhes em etiquetas lado a lado. -->
+       Formato baixo e largo: ícone ao lado do nome, selos na linha do nome e
+       os detalhes em etiquetas lado a lado. -->
   <article
     class="turma cartao-site relative flex flex-col overflow-hidden"
     :class="lotada ? 'esgotada' : 'cartao-elevar'"
@@ -38,8 +38,9 @@ const detalhes = computed(() => {
     <span class="veu pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-br" :class="props.tom.faixa" aria-hidden="true" />
 
     <div class="relative flex flex-1 flex-col px-5 pb-4 pt-[18px]">
-      <!-- Ícone + nome + selos (nível e situação) -->
-      <div class="flex items-start gap-3">
+      <!-- Ícone + nome com os selos (situação e nível) na mesma linha: cartão
+           mais baixo. Só quebra para baixo do nome se não couber. -->
+      <div class="flex items-center gap-3">
         <span
           class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white"
           :class="[props.tom.faixa, lotada ? 'opacity-50' : props.tom.sombra]"
@@ -47,14 +48,12 @@ const detalhes = computed(() => {
         >
           <i class="fa-solid fa-graduation-cap text-[14px]" />
         </span>
-        <div class="min-w-0 flex-1">
-          <h3 class="text-[17px] font-medium leading-tight tracking-[-0.015em] text-slate-950">{{ props.curso.nome }}</h3>
-          <div class="mt-1 flex flex-wrap items-center gap-1.5">
-            <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
-            <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
-            <AppSelo v-else tom="sucesso" ponto pulsar>Aberta</AppSelo>
-            <AppSelo v-if="props.curso.nivel" tom="marca" icone="fa-solid fa-signal">{{ props.curso.nivel }}</AppSelo>
-          </div>
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <h3 class="min-w-0 text-[17px] font-medium leading-tight tracking-[-0.015em] text-slate-950">{{ props.curso.nome }}</h3>
+          <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
+          <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
+          <AppSelo v-else tom="sucesso" ponto pulsar>Aberta</AppSelo>
+          <AppSelo v-if="props.curso.nivel" tom="marca" icone="fa-solid fa-signal">{{ props.curso.nivel }}</AppSelo>
         </div>
       </div>
 

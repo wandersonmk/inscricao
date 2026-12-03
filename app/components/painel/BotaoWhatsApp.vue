@@ -10,6 +10,9 @@ const props = defineProps<{
   nome?: string
   rotulo?: string
   texto?: string
+  /** Mensagem pronta oferecida como atalho (a janela abre em branco). */
+  sugestao?: string
+  rotuloSugestao?: string
   direto?: boolean
   /** Contato da Prospecção: o envio entra no histórico dele. */
   prospeccao?: { contatoId: string, atendenteId?: string | null }
@@ -66,6 +69,8 @@ const CLASSE = 'inline-flex shrink-0 items-center justify-center gap-2 rounded-l
     :numero="numero"
     :nome="nome"
     :texto="texto"
+    :sugestao="sugestao"
+    :rotulo-sugestao="rotuloSugestao"
     :prospeccao="prospeccao"
     @enviada="emit('enviada', $event)"
   />

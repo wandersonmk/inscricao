@@ -6,7 +6,7 @@ useHead({ title: 'Inscrições' })
 
 type Linha = Pick<Inscricao, 'id' | 'criada_em' | 'nome' | 'whatsapp' | 'tipo' | 'curso_nome' | 'curso_sugerido' | 'status' | 'valor'>
 
-/** Matrícula aguardando pagamento: a mensagem já vem com o link de pagamento. */
+/** Matrícula aguardando pagamento: mensagem com o link de pagamento, oferecida na janela de envio. */
 function mensagemDaLinha(l: Linha): string | undefined {
   if (l.tipo !== 'matricula' || l.status !== 'aguardando_pagamento') return undefined
   return mensagemLinkPagamento({ nome: l.nome, curso: l.curso_nome, valor: l.valor, link: linkPagarMatricula(l.id) }) || undefined
@@ -30,6 +30,9 @@ const filtroTipo = ref(filtroDaUrl('tipo', Object.keys(TIPOS)))
 // /painel/inscricoes?curso=<id> (vem da página Turmas).
 const filtroCurso = ref(typeof rota.query.curso === 'string' && /^[0-9a-f-]{36}$/i.test(rota.query.curso) ? rota.query.curso : '')
 const filtroStatus = ref(filtroDaUrl('status', Object.keys(STATUS)))
+/** Só as matrículas aguardando pagamento há mais de 1 dia (/painel/inscricoes?atencao=1). */
+const soParados = ref(rota.query.atencao === '1')
+const parados = usePagamentosParados()
 
 const linhas = ref<Linha[]>([])
 const total = ref(0)
@@ -49,7 +52,7 @@ const opcoesCurso = computed(() => [
   { valor: SUGESTOES, rotulo: 'Sugestões ("Outro curso")' }
 ])
 
-const temFiltro = computed(() => !!(busca.value.trim() || filtroTipo.value || filtroCurso.value || filtroStatus.value))
+const temFiltro = computed(() => !!(busca.value.trim() || filtroTipo.value || filtroCurso.value || filtroStatus.value || soParados.value))
 
 // Status que não existe no tipo escolhido sai do filtro.
 watch(filtroTipo, (tipo) => {
@@ -66,6 +69,7 @@ watch(filtroTipo, (tipo) => {
 function comFiltros<Q>(base: Q): Q {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let q = base as any
+  if (soParados.value) q = q.eq('tipo', 'matricula').eq('status', 'aguardando_pagamento').lt('criada_em', limitePagamentoParado())
   if (filtroTipo.value) q = q.eq('tipo', filtroTipo.value)
   if (filtroStatus.value) q = q.eq('status', filtroStatus.value)
   if (filtroCurso.value === SUGESTOES) q = q.not('curso_sugerido', 'is', null)
@@ -105,6 +109,8 @@ async function carregar(maisLinhas = false) {
   }
   linhas.value = maisLinhas ? [...linhas.value, ...(data as Linha[])] : (data as Linha[])
   total.value = count ?? linhas.value.length
+  // A lista mudou (pagou, apagou...): o selo do menu e o aviso contam de novo.
+  void parados.atualizar()
 }
 
 let espera: ReturnType<typeof setTimeout> | undefined
@@ -112,13 +118,23 @@ watch(busca, () => {
   clearTimeout(espera)
   espera = setTimeout(() => carregar(), 300)
 })
-watch([filtroTipo, filtroCurso, filtroStatus], () => carregar())
+watch([filtroTipo, filtroCurso, filtroStatus, soParados], () => carregar())
 
 function limparFiltros() {
   busca.value = ''
   filtroTipo.value = ''
   filtroCurso.value = ''
   filtroStatus.value = ''
+  soParados.value = false
+}
+
+/** Mostra só quem parou no pagamento (os outros filtros saem). */
+function verParados() {
+  busca.value = ''
+  filtroTipo.value = ''
+  filtroCurso.value = ''
+  filtroStatus.value = ''
+  soParados.value = true
 }
 
 function cursoDaLinha(linha: Linha) {
@@ -241,6 +257,24 @@ onMounted(async () => {
           </template>
         </p>
       </div>
+    </div>
+
+    <!-- Atenção: chegaram ao pagamento e não pagaram há mais de 1 dia -->
+    <div
+      v-if="parados.total.value > 0"
+      role="status"
+      class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-4 py-3 text-sm"
+    >
+      <span class="inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-full bg-red-600 px-2 text-xs font-medium tabular-nums text-white">{{ parados.total.value }}</span>
+      <p class="min-w-0 flex-1 text-red-800 dark:text-red-200">
+        {{ parados.total.value === 1 ? 'matrícula está' : 'matrículas estão' }} aguardando pagamento há mais de 1 dia. Vale chamar no WhatsApp.
+      </p>
+      <AppButton v-if="!soParados" variant="outline" size="sm" class="bg-card" @click="verParados">
+        <i class="fa-solid fa-filter text-xs text-red-600 dark:text-red-300" aria-hidden="true" /> Ver só essas
+      </AppButton>
+      <AppButton v-else variant="ghost" size="sm" @click="soParados = false">
+        <i class="fa-solid fa-xmark text-xs" aria-hidden="true" /> Ver todas
+      </AppButton>
     </div>
 
     <!-- Busca e filtros -->
@@ -378,7 +412,12 @@ onMounted(async () => {
               <td class="max-w-xs px-4 py-3">
                 <span class="line-clamp-2" :class="{ 'italic text-muted-foreground': !linha.curso_nome }">{{ cursoDaLinha(linha) }}</span>
               </td>
-              <td class="px-4 py-3"><InscricaoStatusEtiqueta :status="linha.status" /></td>
+              <td class="px-4 py-3">
+                <InscricaoStatusEtiqueta :status="linha.status" />
+                <p v-if="pagamentoParado(linha)" class="mt-1 flex items-center gap-1.5 whitespace-nowrap text-xs text-red-600 dark:text-red-300">
+                  <i class="fa-solid fa-triangle-exclamation text-[10px]" aria-hidden="true" /> Sem pagar {{ tempoSemPagar(linha.criada_em) }}
+                </p>
+              </td>
               <td class="px-4 py-2">
                 <div class="flex items-center justify-end gap-1.5">
                   <button
@@ -390,7 +429,7 @@ onMounted(async () => {
                   >
                     <i class="fa-regular fa-trash-can text-[13px]" aria-hidden="true" />
                   </button>
-                  <PainelBotaoWhatsApp :numero="linha.whatsapp" :nome="linha.nome" :texto="mensagemDaLinha(linha)" />
+                  <PainelBotaoWhatsApp :numero="linha.whatsapp" :nome="linha.nome" :sugestao="mensagemDaLinha(linha)" rotulo-sugestao="Usar a mensagem com o link de pagamento" />
                 </div>
               </td>
             </tr>
@@ -426,7 +465,12 @@ onMounted(async () => {
               <span class="line-clamp-2" :class="{ 'italic text-muted-foreground': !linha.curso_nome }">{{ cursoDaLinha(linha) }}</span>
             </p>
             <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <InscricaoStatusEtiqueta :status="linha.status" />
+              <span class="flex flex-wrap items-center gap-2">
+                <InscricaoStatusEtiqueta :status="linha.status" />
+                <span v-if="pagamentoParado(linha)" class="inline-flex items-center gap-1.5 text-xs text-red-600 dark:text-red-300">
+                  <i class="fa-solid fa-triangle-exclamation text-[10px]" aria-hidden="true" /> Sem pagar {{ tempoSemPagar(linha.criada_em) }}
+                </span>
+              </span>
               <span class="text-xs text-muted-foreground">{{ formatarDataHora(linha.criada_em) }}</span>
             </div>
           </NuxtLink>
@@ -439,7 +483,7 @@ onMounted(async () => {
             >
               <i class="fa-regular fa-trash-can text-[13px]" aria-hidden="true" />
             </button>
-            <PainelBotaoWhatsApp :numero="linha.whatsapp" :nome="linha.nome" :texto="mensagemDaLinha(linha)" />
+            <PainelBotaoWhatsApp :numero="linha.whatsapp" :nome="linha.nome" :sugestao="mensagemDaLinha(linha)" rotulo-sugestao="Usar a mensagem com o link de pagamento" />
           </div>
         </div>
       </div>

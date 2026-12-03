@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // Mensagem de WhatsApp para uma pessoa (<PainelEnviarWhatsApp v-model :numero
-// :nome :texto />): a equipe confere ou escreve o texto e envia pelo Agzap
-// (POST /api/whatsapp/enviar). "Conversar no WhatsApp" abre a conversa no
-// WhatsApp de quem está usando, para quando o envio der problema.
+// :nome :texto />). Sem texto pronto, primeiro pergunta: "Enviar mensagem
+// direta" (a equipe escreve e ela sai pelo Agzap, POST /api/whatsapp/enviar)
+// ou "Abrir o WhatsApp e chamar" (a conversa no WhatsApp de quem está usando).
+// Com `texto`, já abre na mensagem pronta para conferir e enviar.
 // Com `prospeccao`, envia pela rota da Prospecção (grava no histórico do contato).
 const aberto = defineModel<boolean>({ default: false })
 const props = defineProps<{
@@ -10,12 +11,21 @@ const props = defineProps<{
   nome?: string
   /** Mensagem pronta (a pessoa pode ajustar antes de enviar). */
   texto?: string
+  /** Mensagem pronta oferecida como atalho na hora de escrever (ex.: link de pagamento). */
+  sugestao?: string
+  rotuloSugestao?: string
   prospeccao?: { contatoId: string, atendenteId?: string | null }
 }>()
 const emit = defineEmits<{ enviada: [texto: string] }>()
 
 const { enviar } = useApiPainel()
 const mensagem = ref('')
+/** escolha = pergunta como quer falar; escrever = a mensagem direta. */
+const etapa = ref<'escolha' | 'escrever'>('escolha')
+function escrever() {
+  etapa.value = 'escrever'
+  void nextTick(() => campo.value?.focus())
+}
 const enviando = ref(false)
 const erro = ref('')
 /** Texto que já foi enviado (evita mandar a mesma mensagem duas vezes sem querer). */
@@ -32,7 +42,7 @@ watch(aberto, (agora) => {
   mensagem.value = props.texto ?? ''
   erro.value = ''
   enviado.value = null
-  if (!props.texto) void nextTick(() => campo.value?.focus())
+  etapa.value = props.texto ? 'escrever' : 'escolha'
 }, { immediate: true })
 
 // Esc fecha só esta janela (ela pode estar por cima de outro modal).
@@ -67,11 +77,36 @@ async function enviarMensagem() {
 
 <template>
   <AppModal v-model="aberto" :titulo="titulo" largura="lg" :travado="enviando">
-    <div class="space-y-3">
+    <!-- Pergunta: enviar direto pelo Agzap ou abrir a conversa -->
+    <div v-if="etapa === 'escolha'" class="space-y-3">
+      <p class="text-sm text-muted-foreground">Como você quer falar com <span class="tabular-nums text-foreground">{{ formatarTelefone(props.numero) }}</span>?</p>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <button type="button" class="opcao" @click="escrever">
+          <span class="icone bg-violet-500/10 text-violet-700 dark:text-violet-300"><i class="fa-solid fa-paper-plane" aria-hidden="true" /></span>
+          <span class="block text-sm text-foreground">Enviar mensagem direta</span>
+          <span class="mt-1 block text-xs text-muted-foreground">Você escreve aqui e ela sai pelo WhatsApp do Agzap.</span>
+        </button>
+        <a :href="linkWhatsApp(props.numero)" target="_blank" rel="noopener" class="opcao" @click="aberto = false">
+          <span class="icone bg-green-500/10 text-green-700 dark:text-green-300"><i class="fa-brands fa-whatsapp text-base" aria-hidden="true" /></span>
+          <span class="block text-sm text-foreground">Abrir o WhatsApp e chamar</span>
+          <span class="mt-1 block text-xs text-muted-foreground">Abre a conversa no seu WhatsApp, em outra aba.</span>
+        </a>
+      </div>
+    </div>
+
+    <div v-else class="space-y-3">
       <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
         <i class="fa-brands fa-whatsapp text-green-600" aria-hidden="true" />
         <span>Vai para <span class="tabular-nums text-foreground">{{ formatarTelefone(props.numero) }}</span>, pelo WhatsApp do Agzap.</span>
       </p>
+      <button
+        v-if="props.sugestao && mensagem.trim() !== props.sugestao.trim()"
+        type="button"
+        class="inline-flex min-h-[2rem] items-center gap-2 rounded-lg border border-violet-500/30 bg-violet-500/[0.06] px-3 text-xs text-violet-800 transition-colors hover:bg-violet-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-violet-200"
+        @click="mensagem = props.sugestao ?? ''"
+      >
+        <i class="fa-solid fa-link text-[11px]" aria-hidden="true" /> {{ props.rotuloSugestao || 'Usar a mensagem pronta' }}
+      </button>
       <div>
         <label :for="idCampo" class="sr-only">Mensagem</label>
         <textarea
@@ -96,7 +131,7 @@ async function enviarMensagem() {
       </p>
     </div>
 
-    <template #rodape>
+    <template v-if="etapa === 'escrever'" #rodape>
       <a
         :href="linkWhatsApp(props.numero, mensagem.trim() || undefined)"
         target="_blank"
@@ -112,3 +147,12 @@ async function enviarMensagem() {
     </template>
   </AppModal>
 </template>
+
+<style scoped>
+.opcao {
+  @apply block rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-violet-500/40 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500;
+}
+.icone {
+  @apply mb-3 flex h-10 w-10 items-center justify-center rounded-xl;
+}
+</style>

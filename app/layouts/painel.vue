@@ -26,6 +26,9 @@ const links = [
 // no selo do menu. Atualiza a cada 5 minutos enquanto o painel está aberto.
 const followUp = useFollowUp()
 followUp.acompanhar()
+// Inscrições: matrículas aguardando pagamento há mais de 1 dia (selo vermelho).
+const parados = usePagamentosParados()
+parados.acompanhar()
 /** Fica separado, no fim do menu. */
 const linkConfiguracoes = { para: '/painel/configuracoes', rotulo: 'Configurações', icone: 'fa-gear' }
 
@@ -122,6 +125,14 @@ async function aoSair() {
               aria-hidden="true"
             >{{ contadorCurto(followUp.total.value) }}</span>
             <span class="sr-only">({{ textoContatosParaLigar(followUp.total.value) }})</span>
+          </template>
+          <!-- Inscrições: quem chegou ao pagamento e não pagou há mais de 1 dia. -->
+          <template v-if="link.para === '/painel/inscricoes' && parados.total.value > 0">
+            <span
+              class="ml-auto inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-medium leading-none text-white tabular-nums"
+              aria-hidden="true"
+            >{{ contadorCurto(parados.total.value) }}</span>
+            <span class="sr-only">({{ parados.total.value }} aguardando pagamento há mais de 1 dia)</span>
           </template>
         </NuxtLink>
 

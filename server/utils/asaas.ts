@@ -168,7 +168,15 @@ export async function listarCobrancas(inscricaoId: string): Promise<CobrancaAsaa
   return r.data.filter(c => c.externalReference === inscricaoId && !c.deleted)
 }
 
-/** Pix pendente da matrícula (reaproveita o que já existe) com QR Code e copia e cola. */
+/** "2026-12-05 23:59:59" (horário de Brasília) já passou ou passa em 5 minutos? Sem data: não venceu. */
+function qrPixVencido(expira: string | undefined): boolean {
+  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})/.exec(expira ?? '')
+  if (!m) return false
+  const fim = new Date(`${m[1]}T${m[2]}-03:00`).getTime()
+  return Number.isFinite(fim) && fim < Date.now() + 5 * 60_000
+}
+
+/** Pix pendente da matrícula (reaproveita o que já existe e ainda vale) com QR Code e copia e cola. */
 export async function obterPix(d: {
   inscricaoId: string
   cliente: string
@@ -193,7 +201,26 @@ export async function obterPix(d: {
       }
     })
   }
-  const qr = await chamarAsaas<{ encodedImage?: string, payload: string, expirationDate?: string }>(`/payments/${cobranca.id}/pixQrCode`)
+  const reaproveitada = d.cobrancas.some(c => c.id === cobranca!.id)
+  type QrPix = { encodedImage?: string, payload: string, expirationDate?: string }
+  let qr = await chamarAsaas<QrPix>(`/payments/${cobranca.id}/pixQrCode`)
+  // Pix reaproveitado (a pessoa voltou pelo link dias depois): se o QR Code já
+  // venceu ou vence nos próximos minutos, remove a cobrança antiga e gera uma nova.
+  if (reaproveitada && qrPixVencido(qr.expirationDate)) {
+    await removerPendente(cobranca)
+    cobranca = await chamarAsaas<CobrancaAsaas>('/payments', {
+      method: 'POST',
+      body: {
+        customer: d.cliente,
+        billingType: 'PIX',
+        value: d.valor,
+        dueDate: dataSaoPaulo(2),
+        description: d.descricao ?? descricao(d.curso),
+        externalReference: d.inscricaoId
+      }
+    })
+    qr = await chamarAsaas<QrPix>(`/payments/${cobranca.id}/pixQrCode`)
+  }
   return {
     brCode: qr.payload,
     qrCode: qr.encodedImage ? `data:image/png;base64,${qr.encodedImage}` : null,

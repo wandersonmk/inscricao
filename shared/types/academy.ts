@@ -34,6 +34,8 @@ export interface CursoPublico {
   vagas: number | null
   /** Quantas vagas restam: cada pagamento confirmado ocupa uma. Vazio = sem limite. */
   vagasRestantes: number | null
+  /** Link público do PDF da grade do curso (botão de baixar na matrícula). Vazio = sem grade. */
+  gradeUrl: string | null
 }
 
 /** O que a pessoa preenche. `cursoId` é o id do curso, "outro" ou vazio. */
@@ -185,6 +187,8 @@ export interface Curso {
   pix_titular: string | null
   /** DDD + número, só dígitos. */
   whatsapp_comprovante: string | null
+  /** Link público do PDF da grade do curso (bucket academy-grades). */
+  grade_url: string | null
   criado_em: string
   atualizado_em: string
 }

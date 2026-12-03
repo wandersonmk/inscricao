@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // Cadastro e edição de curso (<PainelCursoModal />), em abas:
-// Curso (nome, frase e onde aparece) · Pagamento (valor, parcelas, juros, Pix
-// direto e link reserva) · Turma. Matrícula aberta exige só o valor: o site
-// cobra pelo Asaas. Ao salvar com erro, abre a aba onde está o problema.
+// Curso (nome, frase, grade em PDF e onde aparece) · Pagamento (valor,
+// parcelas, juros, Pix direto e link reserva) · Turma. Matrícula aberta exige
+// só o valor: o site cobra pelo Asaas. Ao salvar com erro, abre a aba onde
+// está o problema.
 import { VALOR_MINIMO_ASAAS } from '#shared/utils/cartao'
 
 const aberto = defineModel<boolean>({ default: false })
@@ -68,6 +69,12 @@ const campoJuros = ref<ModoJuros>('escola')
 const campoChavePix = ref('')
 const campoPixTitular = ref('')
 const campoWhatsappComprovante = ref('')
+/** Link do PDF da grade (sobe na hora; vai para o curso ao salvar). */
+const campoGrade = ref<string | null>(null)
+const enviandoGrade = ref(false)
+/** Curso novo: o id já nasce aqui, para o PDF da grade ir para a pasta dele. */
+const idNovo = ref('')
+const grade = ref<{ confirmar: () => void } | null>(null)
 const erros = ref<Partial<Record<CampoErro, string>>>({})
 const erroGeral = ref('')
 const salvando = ref(false)
@@ -141,6 +148,9 @@ watch(aberto, (agora) => {
   campoChavePix.value = c?.chave_pix ?? ''
   campoPixTitular.value = c?.pix_titular ?? ''
   campoWhatsappComprovante.value = formatarTelefone(c?.whatsapp_comprovante)
+  campoGrade.value = c?.grade_url ?? null
+  enviandoGrade.value = false
+  idNovo.value = c ? '' : crypto.randomUUID()
   erros.value = {}
   erroGeral.value = ''
   versaoFrase++
@@ -294,7 +304,8 @@ function validar() {
       parcelas_max: parcelasMax,
       chave_pix: chavePix ?? null,
       pix_titular: pixTitular ?? null,
-      whatsapp_comprovante: whatsappComprovante || null
+      whatsapp_comprovante: whatsappComprovante || null,
+      grade_url: campoGrade.value
     }
   }
 }
@@ -348,6 +359,10 @@ const previa = computed(() => {
 })
 
 async function salvar() {
+  if (enviandoGrade.value) {
+    erroGeral.value = 'Espere o PDF da grade terminar de enviar para salvar.'
+    return
+  }
   const { ok, dados } = validar()
   if (!ok) {
     // Leva para a aba do problema (a atual, se o erro estiver nela).
@@ -365,13 +380,15 @@ async function salvar() {
   }
   const consulta = props.curso
     ? supabase.from('academy_cursos').update(linha).eq('id', props.curso.id)
-    : supabase.from('academy_cursos').insert(linha)
+    : supabase.from('academy_cursos').insert({ ...linha, id: idNovo.value })
   const { data, error } = await consulta.select('*').single()
   salvando.value = false
   if (error) {
     erroGeral.value = 'Não foi possível salvar o curso. Tente de novo.'
     return
   }
+  // Salvo: o PDF antigo da grade (trocado ou removido) sai do armazenamento.
+  grade.value?.confirmar()
   emit('salvo', data as Curso)
   aberto.value = false
 }
@@ -414,7 +431,7 @@ async function salvar() {
         class="grid gap-6 lg:grid-cols-2 lg:gap-8"
       >
         <section class="space-y-3.5">
-          <PainelSecaoTitulo icone="fa-book-open" titulo="Curso" texto="Nome e frase que aparecem no site." />
+          <PainelSecaoTitulo icone="fa-book-open" titulo="Curso" texto="Nome, frase e grade que aparecem no site." />
           <AppInput v-model="campoNome" label="Nome do curso" :erro="erros.nome" />
           <div class="relative">
             <AppInput v-model="campoSubtitulo" label="Frase abaixo do nome (opcional)" placeholder="Aplicativos profissionais com Inteligência Artificial" :erro="erros.subtitulo" />
@@ -435,6 +452,15 @@ async function salvar() {
             {{ erroFrase }}
             <NuxtLink v-if="fraseSemClaude" to="/painel/configuracoes" class="ml-1 underline underline-offset-2">Abrir Configurações</NuxtLink>
           </p>
+          <!-- Grade do curso: o site mostra o botão de baixar na matrícula. -->
+          <PainelCursosGrade
+            ref="grade"
+            v-model="campoGrade"
+            v-model:enviando="enviandoGrade"
+            :curso-id="props.curso?.id ?? idNovo"
+            :nome-curso="campoNome"
+            :original="props.curso?.grade_url ?? null"
+          />
         </section>
 
         <section class="space-y-3.5 border-t border-border pt-6 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
@@ -618,7 +644,7 @@ async function salvar() {
 
     <template #rodape>
       <AppButton variant="ghost" :disabled="salvando" @click="aberto = false">Cancelar</AppButton>
-      <AppButton type="submit" form="form-curso" :loading="salvando">Salvar curso</AppButton>
+      <AppButton type="submit" form="form-curso" :loading="salvando" :disabled="enviandoGrade" :title="enviandoGrade ? 'Espere o PDF da grade terminar de enviar' : undefined">Salvar curso</AppButton>
     </template>
   </AppModal>
 </template>

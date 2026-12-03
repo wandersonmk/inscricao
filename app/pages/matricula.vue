@@ -3,6 +3,8 @@
 // visível sem rolar. Computador: formulário à esquerda e um resumo menor do
 // curso ao lado. Celular: uma linha com curso e valor em cima (abre os
 // detalhes ao tocar), o formulário e, por último, "o que acontece depois".
+// Curso com grade em PDF: bloco "Grade do curso" com o botão de baixar (no
+// celular, logo abaixo da linha do curso; no computador, abaixo do resumo).
 useHead({ title: 'Matrícula' })
 
 const rota = useRoute()
@@ -59,6 +61,7 @@ const cursoAtual = ref<CursoPublico | null>(
           <div class="min-w-0">
             <!-- Celular: curso e valor numa linha só -->
             <InscricaoResumo modo="linha" :curso="cursoAtual" class="mb-3 lg:hidden" />
+            <InscricaoGradeCurso modo="linha" :curso="cursoAtual" class="mb-3 lg:hidden" />
             <InscricaoAssistente
               tipo="matricula"
               :cursos="abertos"
@@ -71,6 +74,7 @@ const cursoAtual = ref<CursoPublico | null>(
 
           <aside class="space-y-3 lg:sticky lg:top-24" aria-label="Resumo da matrícula">
             <InscricaoResumo :curso="cursoAtual" class="hidden lg:block" />
+            <InscricaoGradeCurso :curso="cursoAtual" class="hidden lg:block" />
             <InscricaoProximosPassos class="cartao-site cartao-tinta p-4" />
             <p v-if="temPre" class="px-1 text-center text-sm leading-snug text-slate-700 lg:text-left">
               Não encontrou o curso que procura?

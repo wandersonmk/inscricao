@@ -2714,3 +2714,51 @@ begin
   return jsonb_build_object('ingresso', v_ingresso, 'ja_concluida', false, 'link_grupo', v_p.link_grupo);
 end;
 $function$;
+
+
+-- 28 · Grade do curso em PDF (migrações academy_62 a academy_64) ------------------
+-- A equipe sobe o PDF no cadastro do curso (painel); o site mostra o botão
+-- "Baixar a grade do curso (PDF)" na matrícula.
+
+-- academy_62_grades_bucket: bucket público só de PDF, até 10 MB. A leitura
+-- pública vem do bucket ser público (link direto do arquivo); listar, enviar,
+-- trocar e apagar só a equipe.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('academy-grades', 'academy-grades', true, 10485760, array['application/pdf'])
+on conflict (id) do nothing;
+
+-- SELECT só da equipe: o remove() do Storage lê o arquivo antes de apagar.
+create policy "academy: equipe vê grades" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'academy-grades' and (select public.academy_eh_equipe()));
+create policy "academy: equipe envia grades" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'academy-grades' and (select public.academy_eh_equipe()));
+create policy "academy: equipe troca grades" on storage.objects
+  for update to authenticated
+  using (bucket_id = 'academy-grades' and (select public.academy_eh_equipe()))
+  with check (bucket_id = 'academy-grades' and (select public.academy_eh_equipe()));
+create policy "academy: equipe apaga grades" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'academy-grades' and (select public.academy_eh_equipe()));
+
+-- academy_63_curso_grade_url: link público do PDF. Vazio = sem grade.
+alter table public.academy_cursos add column if not exists grade_url text;
+alter table public.academy_cursos add constraint academy_cursos_grade_url_check
+  check (grade_url is null or (char_length(grade_url) <= 500 and grade_url ~* '^https://[^[:space:]]+$'));
+comment on column public.academy_cursos.grade_url is 'Link público (https) do PDF da grade do curso. O site mostra o botão de baixar na matrícula.';
+
+-- academy_64_cursos_grades: público, o link da grade de cada curso que aparece
+-- no site. Função ao lado da academy_cursos_site (que devolve um tipo fixo),
+-- como a academy_cursos_cartao e a academy_cursos_vagas.
+create or replace function public.academy_cursos_grades()
+returns table (id uuid, grade_url text)
+language sql stable security definer set search_path = ''
+as $$
+  select c.id, c.grade_url
+    from public.academy_cursos c
+   where c.grade_url is not null
+     and (c.mostrar_na_pre_matricula or (c.matricula_aberta and c.valor is not null));
+$$;
+revoke all on function public.academy_cursos_grades() from public;
+grant execute on function public.academy_cursos_grades() to anon, authenticated;

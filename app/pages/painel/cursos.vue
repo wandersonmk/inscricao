@@ -85,6 +85,8 @@ function abrirCriado(curso: Curso) {
   nextTick(() => editar(atual))
 }
 
+const { apagar: apagarGrade } = useGradeCurso()
+
 async function excluir() {
   if (!removendo.value) return
   excluindo.value = true
@@ -95,6 +97,8 @@ async function excluir() {
     erroExclusao.value = 'Não foi possível excluir. Tente de novo.'
     return
   }
+  // O PDF da grade do curso excluído sai do armazenamento.
+  void apagarGrade(removendo.value.grade_url)
   cursos.value = cursos.value.filter(c => c.id !== removendo.value?.id)
   removendo.value = null
 }
@@ -260,6 +264,15 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
             <span v-else class="px-2 text-xs text-muted-foreground">Fora do site</span>
           </div>
           <div class="flex items-center gap-2.5 text-xs">
+            <span
+              class="inline-flex items-center gap-1"
+              :class="curso.grade_url ? 'text-rose-600 dark:text-rose-300' : 'text-muted-foreground/70'"
+              :title="curso.grade_url ? 'Grade do curso (PDF) enviada' : 'Sem grade do curso (PDF)'"
+            >
+              <i class="fa-regular fa-file-pdf text-[11px]" aria-hidden="true" />
+              <i :class="curso.grade_url ? 'fa-solid fa-check text-green-600 dark:text-green-400' : 'fa-solid fa-minus'" class="text-[10px]" aria-hidden="true" />
+              <span class="sr-only">{{ curso.grade_url ? 'Grade do curso enviada' : 'Sem grade do curso' }}</span>
+            </span>
             <span
               class="inline-flex items-center gap-1"
               :class="curso.link_pagamento ? 'text-muted-foreground' : 'text-muted-foreground/70'"

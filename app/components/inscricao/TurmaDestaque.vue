@@ -14,14 +14,20 @@ const vagas = computed(() => situacaoVagas(props.curso))
 const lotada = computed(() => vagas.value?.tipo === 'lotada')
 
 // Só o essencial; dias e professor ficam na seção "Turmas abertas".
+// Grade em PDF: só o aviso de que ela está na matrícula (o botão de baixar fica lá).
 const detalhes = computed(() => {
   const c = props.curso
   const carga = [c.cargaHoras && `${c.cargaHoras} horas`, c.encontros && `${c.encontros} encontros`].filter(Boolean).join(' · ')
   return [
     c.inicio && { icone: 'fa-regular fa-calendar', texto: `Início ${formatarDiaMes(c.inicio)}` },
     c.horario && { icone: 'fa-regular fa-clock', texto: c.horario },
-    carga && { icone: 'fa-solid fa-hourglass-half', texto: carga }
-  ].filter(Boolean) as { icone: string, texto: string }[]
+    carga && { icone: 'fa-solid fa-hourglass-half', texto: carga },
+    c.gradeUrl && c.aceitaMatricula && {
+      icone: 'fa-regular fa-file-pdf',
+      texto: 'Grade do curso na matrícula',
+      dica: 'Para ver a grade do curso, clique em Matricular-se'
+    }
+  ].filter(Boolean) as { icone: string, texto: string, dica?: string }[]
 })
 </script>
 
@@ -66,6 +72,7 @@ const detalhes = computed(() => {
           v-for="d in detalhes"
           :key="d.icone"
           class="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-[3px] ring-1 ring-inset ring-slate-900/[0.08]"
+          :title="d.dica"
         >
           <i class="text-[11px]" :class="[d.icone, props.tom.texto]" aria-hidden="true" />
           {{ d.texto }}

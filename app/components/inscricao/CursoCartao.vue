@@ -17,6 +17,8 @@ const props = withDefaults(defineProps<{
 const tom = computed(() => props.tom ?? TONS_TURMA[0]!)
 const vagas = computed(() => situacaoVagas(props.curso))
 const lotada = computed(() => vagas.value?.tipo === 'lotada')
+/** Grade em PDF: só o aviso de que ela está na matrícula (o botão de baixar fica lá). */
+const gradeNaMatricula = computed(() => !!props.curso.gradeUrl && props.curso.aceitaMatricula)
 </script>
 
 <template>
@@ -35,8 +37,10 @@ const lotada = computed(() => vagas.value?.tipo === 'lotada')
     </div>
 
     <div class="flex flex-1 flex-col px-6 pb-6 pt-5">
-      <div v-if="props.curso.nivel" class="mb-3">
-        <AppSelo tom="marca" icone="fa-solid fa-signal">Nível {{ props.curso.nivel.toLowerCase() }}</AppSelo>
+      <!-- Nível e o aviso da grade na mesma linha (cartão sem linha a mais). -->
+      <div v-if="props.curso.nivel || gradeNaMatricula" class="mb-3 flex flex-wrap gap-1.5">
+        <AppSelo v-if="props.curso.nivel" tom="marca" icone="fa-solid fa-signal">Nível {{ props.curso.nivel.toLowerCase() }}</AppSelo>
+        <AppSelo v-if="gradeNaMatricula" icone="fa-regular fa-file-pdf" title="Para ver a grade do curso, clique em Quero me matricular">Grade do curso na matrícula</AppSelo>
       </div>
       <component :is="props.tituloTag" class="text-xl font-medium leading-snug tracking-tight text-slate-950">{{ props.curso.nome }}</component>
       <p v-if="props.curso.subtitulo" class="mt-1 text-sm text-slate-600">{{ props.curso.subtitulo }}</p>

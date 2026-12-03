@@ -68,6 +68,25 @@ const parcelamento = computed(() => (props.curso ? textoParcelas({ parcelas: pro
             </div>
           </dl>
           <p v-else class="mt-3 text-xs text-muted-foreground">Sem detalhes da turma.</p>
+          <!-- Grade do curso (PDF): o site mostra o botão de baixar na matrícula. -->
+          <div class="mt-3 flex items-start gap-2.5 border-t border-border pt-3">
+            <i class="fa-regular fa-file-pdf mt-0.5 w-4 text-center text-[13px] text-muted-foreground" aria-hidden="true" />
+            <div class="min-w-0">
+              <p class="text-[11px] text-muted-foreground">Grade do curso (PDF)</p>
+              <a
+                v-if="props.curso.grade_url"
+                :href="props.curso.grade_url"
+                target="_blank"
+                rel="noopener"
+                class="inline-flex items-center gap-1.5 text-violet-700 underline-offset-2 hover:underline dark:text-violet-300"
+              >
+                Abrir a grade
+                <i class="fa-solid fa-arrow-up-right-from-square text-[10px]" aria-hidden="true" />
+                <span class="sr-only">(abre em outra aba)</span>
+              </a>
+              <p v-else class="text-muted-foreground">Não enviada</p>
+            </div>
+          </div>
         </section>
 
         <!-- Pagamento -->

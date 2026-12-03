@@ -203,8 +203,16 @@ const endereco = computed(() => {
 const mensagemPagamento = computed(() => {
   const i = inscricao.value
   if (!i || !linkDoSite.value) return ''
-  return `Olá, ${primeiroNome.value}! Aqui está o link para pagar sua matrícula no curso ${i.curso_nome} (${formatarMoeda(i.valor)}), por Pix ou cartão de crédito: ${linkDoSite.value}\n\nAssim que o pagamento cair, a matrícula é confirmada na hora.`
+  return mensagemLinkPagamento({ nome: i.nome, curso: i.curso_nome, valor: i.valor, link: linkDoSite.value })
 })
+
+/** Janela de mensagem (envia pelo Agzap): com o link de pagamento ou em branco. */
+const enviarZap = ref(false)
+const textoZap = ref('')
+function abrirZap(texto = '') {
+  textoZap.value = texto
+  enviarZap.value = true
+}
 
 /**
  * Linha do pagamento confirmado: "Confirmado em {data} · {forma} (quem)".
@@ -429,22 +437,25 @@ async function mudarStatus(novo: StatusInscricao) {
               <p class="-mt-1 text-center text-xs text-muted-foreground">Pagou na secretaria ou por fora? Aprove aqui.</p>
             </template>
 
-            <AppButton :to="linkWhatsApp(inscricao.whatsapp)" target="_blank" rel="noopener" block class="!bg-green-600 !text-white hover:!bg-green-700">
-              <i class="fa-brands fa-whatsapp" aria-hidden="true" /> Conversar no WhatsApp
+            <!-- Aguardando pagamento: o link de pagamento vem primeiro (envia pelo Agzap). -->
+            <AppButton
+              v-if="inscricao.tipo === 'matricula' && inscricao.status === 'aguardando_pagamento' && mensagemPagamento"
+              block
+              class="!bg-green-600 !text-white hover:!bg-green-700"
+              @click="abrirZap(mensagemPagamento)"
+            >
+              <i class="fa-solid fa-paper-plane" aria-hidden="true" /> Enviar link de pagamento
             </AppButton>
+            <AppButton variant="outline" block @click="abrirZap()">
+              <i class="fa-regular fa-comment-dots text-violet-600 dark:text-violet-300" aria-hidden="true" /> Enviar mensagem
+            </AppButton>
+            <AppButton :to="linkWhatsApp(inscricao.whatsapp)" target="_blank" rel="noopener" variant="outline" block>
+              <i class="fa-brands fa-whatsapp text-green-600" aria-hidden="true" /> Conversar no WhatsApp
+            </AppButton>
+            <PainelEnviarWhatsApp v-model="enviarZap" :numero="inscricao.whatsapp" :nome="inscricao.nome" :texto="textoZap" />
 
             <template v-if="inscricao.tipo === 'matricula'">
               <template v-if="inscricao.status === 'aguardando_pagamento'">
-                <AppButton
-                  v-if="mensagemPagamento"
-                  :to="linkWhatsApp(inscricao.whatsapp, mensagemPagamento)"
-                  target="_blank"
-                  rel="noopener"
-                  variant="outline"
-                  block
-                >
-                  <i class="fa-solid fa-paper-plane text-violet-600 dark:text-violet-300" aria-hidden="true" /> Enviar link de pagamento
-                </AppButton>
                 <AppButton variant="outline" block :loading="conferindo" @click="conferirAgora">
                   <i v-if="!conferindo" class="fa-solid fa-rotate text-violet-600 dark:text-violet-300" aria-hidden="true" /> Conferir pagamento no Asaas
                 </AppButton>

@@ -4,7 +4,13 @@ import { STATUS, STATUS_DO_TIPO, TIPOS } from '~/constants/app'
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
 useHead({ title: 'Inscrições' })
 
-type Linha = Pick<Inscricao, 'id' | 'criada_em' | 'nome' | 'whatsapp' | 'tipo' | 'curso_nome' | 'curso_sugerido' | 'status'>
+type Linha = Pick<Inscricao, 'id' | 'criada_em' | 'nome' | 'whatsapp' | 'tipo' | 'curso_nome' | 'curso_sugerido' | 'status' | 'valor'>
+
+/** Matrícula aguardando pagamento: a mensagem já vem com o link de pagamento. */
+function mensagemDaLinha(l: Linha): string | undefined {
+  if (l.tipo !== 'matricula' || l.status !== 'aguardando_pagamento') return undefined
+  return mensagemLinkPagamento({ nome: l.nome, curso: l.curso_nome, valor: l.valor, link: linkPagarMatricula(l.id) }) || undefined
+}
 
 const POR_PAGINA = 50
 /** Filtro de curso para as sugestões feitas em "Outro curso". */
@@ -84,7 +90,7 @@ async function carregar(maisLinhas = false) {
   const inicio = maisLinhas ? linhas.value.length : 0
   const consulta = comFiltros(supabase
     .from('academy_inscricoes')
-    .select('id, criada_em, nome, whatsapp, tipo, curso_nome, curso_sugerido, status', { count: 'exact' }))
+    .select('id, criada_em, nome, whatsapp, tipo, curso_nome, curso_sugerido, status, valor', { count: 'exact' }))
     .order('criada_em', { ascending: false })
     .range(inicio, inicio + POR_PAGINA - 1)
 
@@ -384,7 +390,7 @@ onMounted(async () => {
                   >
                     <i class="fa-regular fa-trash-can text-[13px]" aria-hidden="true" />
                   </button>
-                  <PainelBotaoWhatsApp :numero="linha.whatsapp" :nome="linha.nome" />
+                  <PainelBotaoWhatsApp :numero="linha.whatsapp" :nome="linha.nome" :texto="mensagemDaLinha(linha)" />
                 </div>
               </td>
             </tr>
@@ -433,7 +439,7 @@ onMounted(async () => {
             >
               <i class="fa-regular fa-trash-can text-[13px]" aria-hidden="true" />
             </button>
-            <PainelBotaoWhatsApp :numero="linha.whatsapp" :nome="linha.nome" />
+            <PainelBotaoWhatsApp :numero="linha.whatsapp" :nome="linha.nome" :texto="mensagemDaLinha(linha)" />
           </div>
         </div>
       </div>

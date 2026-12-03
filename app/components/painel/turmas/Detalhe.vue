@@ -74,7 +74,8 @@ function linhaDoAluno(a: AlunoTurma) {
 /** Mensagem pronta para quem ainda não pagou. */
 function textoCobranca(a: AlunoTurma) {
   const curso = props.turma?.curso.nome ?? 'o curso'
-  return `Olá, ${a.nome.split(' ')[0]}! Tudo bem? Vi que você fez a matrícula em ${curso}, mas o pagamento ainda não caiu. Posso te ajudar a finalizar?`
+  return mensagemLinkPagamento({ nome: a.nome, curso: props.turma?.curso.nome, valor: a.valor, link: linkPagarMatricula(a.id) })
+    || `Olá, ${a.nome.split(' ')[0]}! Tudo bem? Vi que você fez a matrícula em ${curso}, mas o pagamento ainda não caiu. Posso te ajudar a finalizar?`
 }
 
 function baixar() {

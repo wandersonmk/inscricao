@@ -659,7 +659,7 @@ const SELECT_MARCAR = 'h-9 w-full cursor-pointer appearance-none rounded-lg bord
                     <AppButton variant="outline" size="sm" class="bg-card" @click="abrirContato(c)">
                       <i class="fa-regular fa-folder-open text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Abrir
                     </AppButton>
-                    <PainelBotaoWhatsApp :numero="c.whatsapp" :nome="nomeDoContato(c)" :texto="c.mensagem || undefined" />
+                    <PainelBotaoWhatsApp :numero="c.whatsapp" :nome="nomeDoContato(c)" :texto="c.mensagem || undefined" :prospeccao="{ contatoId: c.id, atendenteId: atendenteAtual || null }" />
                   </div>
                 </td>
               </tr>
@@ -730,7 +730,7 @@ const SELECT_MARCAR = 'h-9 w-full cursor-pointer appearance-none rounded-lg bord
               <AppButton variant="outline" class="h-11" :aria-label="`Abrir ${nomeDoContato(c)}`" @click="abrirContato(c)">
                 <i class="fa-regular fa-folder-open text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Abrir
               </AppButton>
-              <PainelBotaoWhatsApp :numero="c.whatsapp" :nome="nomeDoContato(c)" :texto="c.mensagem || undefined" class="h-11 w-11" />
+              <PainelBotaoWhatsApp :numero="c.whatsapp" :nome="nomeDoContato(c)" :texto="c.mensagem || undefined" :prospeccao="{ contatoId: c.id, atendenteId: atendenteAtual || null }" class="h-11 w-11" />
             </div>
           </div>
         </div>

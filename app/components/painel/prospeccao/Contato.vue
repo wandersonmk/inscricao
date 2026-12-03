@@ -468,7 +468,7 @@ const ESCOLHA = 'inline-flex min-h-[2.75rem] items-center gap-2 rounded-lg borde
           >
             <i class="fa-solid fa-phone text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" /> Ligar
           </a>
-          <PainelBotaoWhatsApp :numero="c.whatsapp" :nome="nome" rotulo="WhatsApp" class="h-11 flex-1 sm:h-9 sm:flex-none" />
+          <PainelBotaoWhatsApp direto :numero="c.whatsapp" :nome="nome" rotulo="WhatsApp" class="h-11 flex-1 sm:h-9 sm:flex-none" />
         </div>
       </div>
 
@@ -627,6 +627,7 @@ const ESCOLHA = 'inline-flex min-h-[2.75rem] items-center gap-2 rounded-lg borde
           </button>
           <PainelBotaoWhatsApp
             v-if="mensagem.trim()"
+            direto
             :numero="c.whatsapp"
             :nome="nome"
             :texto="mensagem.trim()"

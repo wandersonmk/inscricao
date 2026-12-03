@@ -355,7 +355,7 @@ onMounted(() => {
                 </span>
               </span>
             </NuxtLink>
-            <PainelBotaoWhatsApp :numero="p.whatsapp" :nome="p.nome" />
+            <PainelBotaoWhatsApp :numero="p.whatsapp" :nome="p.nome" :texto="mensagemLinkPagamento({ nome: p.nome, curso: p.curso_nome, valor: p.valor, link: linkPagarMatricula(p.id) }) || undefined" />
           </li>
         </ul>
       </PainelCartao>

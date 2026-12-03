@@ -35,6 +35,10 @@ export default defineNuxtConfig({
     // (NUXT_AGZAP_TOKEN). Sem ele, o botão "Enviar mensagem" avisa que falta configurar.
     agzapToken: '',
     agzapApiUrl: 'https://app.agzap.com.br',
+    // E-mail marketing pela Brevo: chave da API (NUXT_BREVO_API_KEY), só no
+    // servidor. Sem ela, a página do painel mostra o que falta configurar.
+    brevoApiKey: '',
+    brevoApiUrl: 'https://api.brevo.com/v3',
     public: {
       // Supabase do Agzap (tabelas academy_*). A chave publicável é pública
       // por natureza (vai para o navegador); o acesso é travado por RLS.

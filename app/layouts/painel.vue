@@ -19,6 +19,7 @@ const links = [
   { para: '/painel/formularios', rotulo: 'Formulários', icone: 'fa-clipboard-list' },
   { para: '/painel/leads', rotulo: 'Leads', icone: 'fa-address-book' },
   { para: '/painel/prospeccao', rotulo: 'Prospecção', icone: 'fa-bullseye' },
+  { para: '/painel/email-marketing', rotulo: 'E-mail marketing', icone: 'fa-envelope-open-text' },
   { para: '/painel/assistente', rotulo: 'Assistente', icone: 'fa-comments' }
 ]
 

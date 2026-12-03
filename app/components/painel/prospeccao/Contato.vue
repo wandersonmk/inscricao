@@ -2,8 +2,9 @@
 // Contato aberto na Prospecção (<PainelProspeccaoContato v-model :contato />):
 // registrar a ligação (resultado, interesse, curso, data de retorno, quem
 // ligou e observação), a mensagem de WhatsApp com "Melhorar com IA", os dados
-// e anotações do contato e o histórico. Registrar vai para o histórico e o
-// banco copia para o contato; dá para desfazer o último registro.
+// e anotações do contato e o histórico, cada parte numa aba. O botão de salvar
+// da aba aberta fica no rodapé (sempre à vista). Registrar vai para o histórico
+// e o banco copia para o contato; dá para desfazer o último registro.
 import type { NivelInteresse } from '#shared/types/formularios'
 import type { AtendenteProspeccao, ContatoProspeccao, RegistroProspeccao, ResultadoProspeccao } from '#shared/types/prospeccao'
 import { NIVEIS_INTERESSE, STATUS_LEAD } from '~/components/painel/formularios/Selo.vue'
@@ -40,17 +41,43 @@ const nomeDoCurso = (id: string | null) => props.cursos.find(x => x.id === id)?.
 const nomeDoAtendente = (id: string | null) => props.atendentes.find(a => a.id === id)?.nome ?? null
 const atendentesAtivos = computed(() => props.atendentes.filter(a => a.ativo))
 
+// ---- Abas -------------------------------------------------------------------------------------
+type Aba = 'registrar' | 'mensagem' | 'dados' | 'historico'
+const ABAS: { valor: Aba, titulo: string, icone: string }[] = [
+  { valor: 'registrar', titulo: 'Registrar contato', icone: 'fa-phone-volume' },
+  { valor: 'mensagem', titulo: 'Mensagem', icone: 'fa-message' },
+  { valor: 'dados', titulo: 'Dados e anotações', icone: 'fa-id-card' },
+  { valor: 'historico', titulo: 'Histórico', icone: 'fa-clock-rotate-left' }
+]
+const aba = ref<Aba>('registrar')
+const idAbas = useId()
+
+/** Setas, Home e End trocam de aba (o foco acompanha). */
+function teclarAba(e: KeyboardEvent) {
+  const i = ABAS.findIndex(a => a.valor === aba.value)
+  const para = e.key === 'ArrowRight' ? (i + 1) % ABAS.length
+    : e.key === 'ArrowLeft' ? (i - 1 + ABAS.length) % ABAS.length
+      : e.key === 'Home' ? 0
+        : e.key === 'End' ? ABAS.length - 1 : -1
+  if (para < 0) return
+  e.preventDefault()
+  aba.value = ABAS[para]!.valor
+  void nextTick(() => document.getElementById(`${idAbas}-aba-${aba.value}`)?.focus())
+}
+
 // ---- Abrir ------------------------------------------------------------------------------------
 // Só ao abrir ou trocar de contato (o mesmo contato atualizado pela página não zera a tela).
 watch(() => (aberto.value ? props.contato?.id ?? null : null), (id) => {
   if (!id || !props.contato) return
   c.value = { ...props.contato }
+  aba.value = 'registrar'
   preencherFormulario(props.resultadoInicial)
   preencherDados()
   mensagem.value = c.value.mensagem ?? ''
   sugestao.value = ''
   erroIA.value = ''
   avisoRegistro.value = ''
+  avisoMensagem.value = ''
   ultimoRegistro.value = null
   void carregarHistorico()
 }, { immediate: true })
@@ -338,7 +365,32 @@ const ESCOLHA = 'inline-flex min-h-[2.75rem] items-center gap-2 rounded-lg borde
 
 <template>
   <AppModal v-model="aberto" :titulo="c ? nome : 'Contato'" largura="xl" :travado="registrando || excluindo || confirmarExclusao">
-    <div v-if="c" class="space-y-5">
+    <template v-if="c" #abas>
+      <div role="tablist" aria-label="Partes do contato" class="-mb-px flex gap-1 overflow-x-auto overflow-y-hidden" @keydown="teclarAba">
+        <button
+          v-for="a in ABAS"
+          :id="`${idAbas}-aba-${a.valor}`"
+          :key="a.valor"
+          type="button"
+          role="tab"
+          :aria-selected="aba === a.valor"
+          :aria-controls="`${idAbas}-painel-${a.valor}`"
+          :tabindex="aba === a.valor ? 0 : -1"
+          class="relative inline-flex h-11 shrink-0 items-center gap-2 border-b-2 px-3.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-violet-500"
+          :class="aba === a.valor
+            ? 'border-violet-500 text-foreground'
+            : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'"
+          @click="aba = a.valor"
+        >
+          <i class="fa-solid text-[13px]" :class="[a.icone, aba === a.valor ? 'text-violet-600 dark:text-violet-300' : '']" aria-hidden="true" />
+          {{ a.titulo }}
+          <span v-if="a.valor === 'historico' && historico.length" class="rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{{ historico.length }}</span>
+        </button>
+      </div>
+    </template>
+
+    <!-- Altura mínima: o modal não pula de tamanho ao trocar de aba. -->
+    <div v-if="c" class="space-y-5 lg:min-h-[27rem]">
       <!-- Cabeçalho do contato -->
       <div class="flex flex-wrap items-start gap-3 rounded-xl bg-muted/60 px-3 py-3">
         <PainelAvatar :nome="nome" />
@@ -381,262 +433,256 @@ const ESCOLHA = 'inline-flex min-h-[2.75rem] items-center gap-2 rounded-lg borde
         </div>
       </div>
 
-      <div class="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      <!-- Registrar contato: o que aconteceu à esquerda; retorno e observação à direita -->
+      <div v-show="aba === 'registrar'" :id="`${idAbas}-painel-registrar`" role="tabpanel" :aria-labelledby="`${idAbas}-aba-registrar`" class="grid gap-x-8 gap-y-5 lg:grid-cols-2">
         <div class="space-y-5">
-          <!-- Registrar contato -->
-          <section class="cartao-painel space-y-4 p-4" aria-labelledby="titulo-registrar">
-            <PainelSecaoTitulo id="titulo-registrar" icone="fa-phone-volume" titulo="Registrar contato" texto="Resultado da ligação ou mensagem, com o que mudou." />
-
-            <fieldset>
-              <legend class="mb-2 text-sm text-muted-foreground">Resultado</legend>
-              <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <button
-                  v-for="r in LISTA_RESULTADOS"
-                  :key="r"
-                  type="button"
-                  role="radio"
-                  :aria-checked="resultado === r"
-                  :class="[ESCOLHA, resultado === r ? RESULTADOS_PROSPECCAO[r].classe : 'border-border bg-card text-foreground hover:bg-muted']"
-                  @click="resultado = r"
-                >
-                  <i class="fa-solid w-3.5 text-center text-[12px]" :class="RESULTADOS_PROSPECCAO[r].icone" aria-hidden="true" />
-                  <span class="text-left leading-tight">{{ RESULTADOS_PROSPECCAO[r].rotulo }}</span>
-                </button>
-              </div>
-            </fieldset>
-
-            <fieldset>
-              <legend class="mb-2 text-sm text-muted-foreground">Interesse</legend>
-              <div class="flex flex-wrap gap-2">
-                <button
-                  v-for="n in NIVEIS"
-                  :key="n"
-                  type="button"
-                  role="radio"
-                  :aria-checked="interesse === n"
-                  :class="[ESCOLHA, interesse === n ? NIVEIS_INTERESSE[n].classe : 'border-border bg-card text-foreground hover:bg-muted']"
-                  @click="interesse = n"
-                >
-                  <i class="fa-solid text-[12px]" :class="NIVEIS_INTERESSE[n].icone" aria-hidden="true" />
-                  {{ n === 'alto' ? 'Altamente interessado' : NIVEIS_INTERESSE[n].rotulo }}
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  :aria-checked="!interesse"
-                  :class="[ESCOLHA, !interesse ? 'border-violet-500/40 bg-violet-500/10 text-violet-800 dark:text-violet-200' : 'border-border bg-card text-muted-foreground hover:bg-muted']"
-                  @click="interesse = ''"
-                >
-                  Não sei
-                </button>
-              </div>
-            </fieldset>
-
-            <div class="grid gap-3 sm:grid-cols-2">
-              <AppSelect v-model="curso" label="Curso de interesse" :opcoes="opcoesCurso" placeholder="Sem curso definido" permitir-vazio />
-              <AppSelect
-                v-model="atendente"
-                label="Quem fez o contato"
-                :opcoes="opcoesAtendente"
-                :placeholder="opcoesAtendente.length ? 'Escolha quem ligou' : 'Cadastre quem liga'"
-              />
-            </div>
-
-            <!-- Retorno / quando quer participar -->
-            <fieldset class="space-y-2">
-              <legend class="text-sm text-muted-foreground">Retornar em / quando quer entrar na turma</legend>
-              <div class="flex flex-wrap items-center gap-2">
-                <div role="radiogroup" aria-label="Tipo de data" class="inline-flex rounded-lg border border-border bg-card p-0.5">
-                  <button
-                    v-for="t in TIPOS_RETORNO"
-                    :key="t.v"
-                    type="button"
-                    role="radio"
-                    :aria-checked="tipoRetorno === t.v"
-                    class="h-9 rounded-md px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-                    :class="tipoRetorno === t.v ? 'bg-violet-500/10 text-violet-800 dark:text-violet-100' : 'text-muted-foreground hover:text-foreground'"
-                    @click="tipoRetorno = t.v"
-                  >{{ t.r }}</button>
-                </div>
-                <template v-if="tipoRetorno === 'dia'">
-                  <button v-for="a in ATALHOS_RETORNO" :key="a.d" type="button" class="h-9 rounded-lg px-2.5 text-xs text-violet-700 transition-colors hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-violet-300 dark:hover:bg-violet-500/10" @click="atalhoRetorno(a.d)">
-                    {{ a.r }}
-                  </button>
-                </template>
-                <button
-                  v-if="diaRetorno || mesRetorno || anoRetorno"
-                  type="button"
-                  class="h-9 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-                  @click="limparRetorno"
-                >
-                  <i class="fa-solid fa-xmark mr-1 text-[10px]" aria-hidden="true" /> Sem data
-                </button>
-              </div>
-              <div v-if="tipoRetorno === 'dia'" class="max-w-xs">
-                <PainelDataPicker v-model="diaRetorno" label="Data" :erro="erroDia" />
-              </div>
-              <div v-else class="grid max-w-sm grid-cols-2 gap-2">
-                <AppSelect v-model="mesRetorno" label="Mês" :opcoes="OPCOES_MES" placeholder="Mês" permitir-vazio />
-                <AppSelect v-model="anoRetorno" label="Ano" :opcoes="OPCOES_ANO" placeholder="Ano" permitir-vazio />
-              </div>
-              <p class="text-xs text-muted-foreground">Ex.: “só quer em janeiro” = Só mês › janeiro. Aparece no follow-up e no sininho quando estiver perto.</p>
-            </fieldset>
-
-            <div>
-              <label for="obs-registro" class="mb-1.5 block text-sm text-muted-foreground">Observação deste contato</label>
-              <textarea
-                id="obs-registro"
-                v-model="observacao"
-                rows="3"
-                maxlength="4000"
-                placeholder="O que foi falado, o que a pessoa pediu..."
-                :class="[CAMPO, 'py-2.5']"
-              />
-            </div>
-
-            <p v-if="erroRegistro" role="alert" class="text-sm text-red-600 dark:text-red-300">{{ erroRegistro }}</p>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <p v-if="avisoRegistro" role="status" class="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300">
-                <i class="fa-solid fa-check text-xs" aria-hidden="true" /> {{ avisoRegistro }}
-                <button v-if="ultimoRegistro" type="button" class="rounded px-1 text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60" :disabled="desfazendo" @click="desfazerUltimo">
-                  Desfazer
-                </button>
-              </p>
-              <span v-else />
-              <AppButton :loading="registrando" @click="registrarContato">
-                <i v-if="!registrando" class="fa-solid fa-check text-xs" aria-hidden="true" /> Registrar contato
-              </AppButton>
-            </div>
-          </section>
-
-          <!-- Mensagem de WhatsApp -->
-          <section class="cartao-painel space-y-3 p-4" aria-labelledby="titulo-mensagem">
-            <PainelSecaoTitulo id="titulo-mensagem" icone="fa-message" titulo="Mensagem de WhatsApp" texto="Escreva, peça para a IA melhorar e abra o WhatsApp com o texto." />
-            <div>
-              <label for="mensagem-contato" class="sr-only">Mensagem para {{ primeiroNome }}</label>
-              <textarea
-                id="mensagem-contato"
-                v-model="mensagem"
-                rows="5"
-                maxlength="1500"
-                :placeholder="`Oi, ${primeiroNome === 'Sem' ? 'tudo bem' : primeiroNome}! Aqui é da Agzap Academy...`"
-                :class="[CAMPO, 'py-2.5']"
-              />
-              <p class="mt-1 text-right text-[11px] tabular-nums text-muted-foreground">{{ mensagem.length }}/1500</p>
-            </div>
-
-            <PainelProgressoIA
-              v-if="ia.ativo.value"
-              :porcentagem="ia.porcentagem.value"
-              :frases="['Lendo a sua mensagem', 'Deixando mais clara', 'Revisando o tom']"
-            />
-            <p v-if="erroIA" role="alert" class="text-sm text-red-600 dark:text-red-300">{{ erroIA }}</p>
-
-            <div v-if="sugestao" class="space-y-2 rounded-xl border border-violet-500/25 bg-gradient-to-br from-violet-500/[0.06] to-fuchsia-500/[0.04] p-3" role="status">
-              <p class="flex items-center gap-2 text-xs text-violet-800 dark:text-violet-200">
-                <i class="fa-solid fa-wand-magic-sparkles text-[11px]" aria-hidden="true" /> Sugestão da IA
-              </p>
-              <p class="whitespace-pre-line text-sm">{{ sugestao }}</p>
-              <div class="flex flex-wrap justify-end gap-2 pt-1">
-                <AppButton variant="ghost" size="sm" @click="sugestao = ''">Manter a minha</AppButton>
-                <AppButton size="sm" @click="usarSugestao">
-                  <i class="fa-solid fa-check text-xs" aria-hidden="true" /> Usar esta
-                </AppButton>
-              </div>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2">
-              <button type="button" :class="BOTAO_IA" :disabled="mensagem.trim().length < 3 || ia.ativo.value" @click="melhorarComIA">
-                <i class="fa-solid fa-wand-magic-sparkles text-[13px] text-violet-600 dark:text-violet-300" aria-hidden="true" /> Melhorar com IA
+          <fieldset>
+            <legend class="mb-2 text-sm text-muted-foreground">Resultado</legend>
+            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <button
+                v-for="r in LISTA_RESULTADOS"
+                :key="r"
+                type="button"
+                role="radio"
+                :aria-checked="resultado === r"
+                :class="[ESCOLHA, resultado === r ? RESULTADOS_PROSPECCAO[r].classe : 'border-border bg-card text-foreground hover:bg-muted']"
+                @click="resultado = r"
+              >
+                <i class="fa-solid w-3.5 text-center text-[12px]" :class="RESULTADOS_PROSPECCAO[r].icone" aria-hidden="true" />
+                <span class="text-left leading-tight">{{ RESULTADOS_PROSPECCAO[r].rotulo }}</span>
               </button>
-              <AppButton variant="outline" :loading="salvandoMensagem" :disabled="!mensagemMudou" @click="salvarMensagem">Salvar mensagem</AppButton>
-              <PainelBotaoWhatsApp
-                v-if="mensagem.trim()"
-                :numero="c.whatsapp"
-                :nome="nome"
-                :texto="mensagem.trim()"
-                rotulo="Abrir no WhatsApp"
-                class="h-10"
-              />
-              <span v-if="avisoMensagem" role="status" class="text-xs text-muted-foreground">{{ avisoMensagem }}</span>
             </div>
-          </section>
-        </div>
+          </fieldset>
 
+          <fieldset>
+            <legend class="mb-2 text-sm text-muted-foreground">Interesse</legend>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="n in NIVEIS"
+                :key="n"
+                type="button"
+                role="radio"
+                :aria-checked="interesse === n"
+                :class="[ESCOLHA, interesse === n ? NIVEIS_INTERESSE[n].classe : 'border-border bg-card text-foreground hover:bg-muted']"
+                @click="interesse = n"
+              >
+                <i class="fa-solid text-[12px]" :class="NIVEIS_INTERESSE[n].icone" aria-hidden="true" />
+                {{ n === 'alto' ? 'Altamente interessado' : NIVEIS_INTERESSE[n].rotulo }}
+              </button>
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="!interesse"
+                :class="[ESCOLHA, !interesse ? 'border-violet-500/40 bg-violet-500/10 text-violet-800 dark:text-violet-200' : 'border-border bg-card text-muted-foreground hover:bg-muted']"
+                @click="interesse = ''"
+              >
+                Não sei
+              </button>
+            </div>
+          </fieldset>
+
+          <div class="grid gap-3 sm:grid-cols-2">
+            <AppSelect v-model="curso" label="Curso de interesse" :opcoes="opcoesCurso" placeholder="Sem curso definido" permitir-vazio />
+            <AppSelect
+              v-model="atendente"
+              label="Quem fez o contato"
+              :opcoes="opcoesAtendente"
+              :placeholder="opcoesAtendente.length ? 'Escolha quem ligou' : 'Cadastre quem liga'"
+            />
+          </div>
+        </div>
         <div class="space-y-5">
-          <!-- Dados e anotações -->
-          <section class="cartao-painel space-y-3 p-4" aria-labelledby="titulo-dados">
-            <PainelSecaoTitulo id="titulo-dados" icone="fa-id-card" titulo="Dados e anotações" />
-            <div class="grid gap-3 sm:grid-cols-2">
-              <div class="sm:col-span-2">
-                <label for="dado-nome" class="mb-1.5 block text-sm text-muted-foreground">Nome</label>
-                <input id="dado-nome" v-model="dadoNome" type="text" maxlength="120" :class="[CAMPO, 'h-11']">
+          <!-- Retorno / quando quer participar -->
+          <fieldset class="space-y-2">
+            <legend class="text-sm text-muted-foreground">Retornar em / quando quer entrar na turma</legend>
+            <div class="flex flex-wrap items-center gap-2">
+              <div role="radiogroup" aria-label="Tipo de data" class="inline-flex rounded-lg border border-border bg-card p-0.5">
+                <button
+                  v-for="t in TIPOS_RETORNO"
+                  :key="t.v"
+                  type="button"
+                  role="radio"
+                  :aria-checked="tipoRetorno === t.v"
+                  class="h-9 rounded-md px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                  :class="tipoRetorno === t.v ? 'bg-violet-500/10 text-violet-800 dark:text-violet-100' : 'text-muted-foreground hover:text-foreground'"
+                  @click="tipoRetorno = t.v"
+                >{{ t.r }}</button>
               </div>
-              <div>
-                <label for="dado-email" class="mb-1.5 block text-sm text-muted-foreground">E-mail</label>
-                <input id="dado-email" v-model="dadoEmail" type="email" maxlength="200" :aria-invalid="erroEmail ? true : undefined" :class="[CAMPO, 'h-11']">
-                <p v-if="erroEmail" class="mt-1 text-xs text-red-600 dark:text-red-400">{{ erroEmail }}</p>
-              </div>
-              <div>
-                <label for="dado-cidade" class="mb-1.5 block text-sm text-muted-foreground">Cidade</label>
-                <input id="dado-cidade" v-model="dadoCidade" type="text" maxlength="120" :class="[CAMPO, 'h-11']">
-              </div>
-              <div class="sm:col-span-2">
-                <label for="dado-anotacoes" class="mb-1.5 block text-sm text-muted-foreground">Observação (anotações livres)</label>
-                <textarea id="dado-anotacoes" v-model="anotacoes" rows="3" maxlength="4000" :class="[CAMPO, 'py-2.5']" />
-              </div>
+              <template v-if="tipoRetorno === 'dia'">
+                <button v-for="a in ATALHOS_RETORNO" :key="a.d" type="button" class="h-9 rounded-lg px-2.5 text-xs text-violet-700 transition-colors hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-violet-300 dark:hover:bg-violet-500/10" @click="atalhoRetorno(a.d)">
+                  {{ a.r }}
+                </button>
+              </template>
+              <button
+                v-if="diaRetorno || mesRetorno || anoRetorno"
+                type="button"
+                class="h-9 rounded-lg px-2.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                @click="limparRetorno"
+              >
+                <i class="fa-solid fa-xmark mr-1 text-[10px]" aria-hidden="true" /> Sem data
+              </button>
             </div>
-            <p v-if="c.observacao_origem" class="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-              <span class="text-foreground">Da planilha:</span> {{ c.observacao_origem }}
-            </p>
-            <div class="flex items-center justify-end gap-2">
-              <span v-if="avisoDados" role="status" class="text-xs text-muted-foreground">{{ avisoDados }}</span>
-              <AppButton variant="outline" :loading="salvandoDados" :disabled="!!erroEmail" @click="salvarDados">Salvar dados</AppButton>
+            <div v-if="tipoRetorno === 'dia'" class="max-w-xs">
+              <PainelDataPicker v-model="diaRetorno" label="Data" :erro="erroDia" />
             </div>
-          </section>
+            <div v-else class="grid max-w-sm grid-cols-2 gap-2">
+              <AppSelect v-model="mesRetorno" label="Mês" :opcoes="OPCOES_MES" placeholder="Mês" permitir-vazio />
+              <AppSelect v-model="anoRetorno" label="Ano" :opcoes="OPCOES_ANO" placeholder="Ano" permitir-vazio />
+            </div>
+            <p class="text-xs text-muted-foreground">Ex.: “só quer em janeiro” = Só mês › janeiro. Aparece no follow-up e no sininho quando estiver perto.</p>
+          </fieldset>
 
-          <!-- Histórico -->
-          <section class="cartao-painel p-4" aria-labelledby="titulo-historico">
-            <PainelSecaoTitulo id="titulo-historico" icone="fa-clock-rotate-left" titulo="Histórico" :texto="historico.length ? `${historico.length} ${historico.length === 1 ? 'registro' : 'registros'}` : undefined" />
-            <div class="mt-3">
-              <div v-if="carregandoHistorico && !historico.length" class="space-y-2" aria-hidden="true">
-                <div v-for="n in 2" :key="n" class="h-14 rounded-xl bg-muted motion-safe:animate-pulse" />
-              </div>
-              <p v-else-if="erroHistorico" role="alert" class="text-sm text-muted-foreground">
-                Não carregou. <button type="button" class="underline underline-offset-2" @click="carregarHistorico">Tentar de novo</button>
-              </p>
-              <p v-else-if="!historico.length" class="py-4 text-center text-sm text-muted-foreground">Nenhum contato registrado ainda.</p>
-              <ol v-else class="space-y-3">
-                <li v-for="h in historico" :key="h.id" class="relative border-l-2 border-border pl-3">
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <span class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]" :class="RESULTADOS_PROSPECCAO[h.resultado].classe">
-                      <i class="fa-solid text-[10px]" :class="RESULTADOS_PROSPECCAO[h.resultado].icone" aria-hidden="true" />
-                      {{ RESULTADOS_PROSPECCAO[h.resultado].rotulo }}
-                    </span>
-                    <span v-if="h.interesse" class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]" :class="NIVEIS_INTERESSE[h.interesse].classe">
-                      <i class="fa-solid text-[10px]" :class="NIVEIS_INTERESSE[h.interesse].icone" aria-hidden="true" />
-                      {{ NIVEIS_INTERESSE[h.interesse].curto }}
-                    </span>
-                  </div>
-                  <p class="mt-1 text-xs text-muted-foreground">
-                    {{ formatarDataHora(h.criado_em) }}{{ nomeDoAtendente(h.atendente_id) ? ` · ${nomeDoAtendente(h.atendente_id)}` : '' }}
-                    <template v-if="nomeDoCurso(h.curso_id)"> · {{ nomeDoCurso(h.curso_id) }}</template>
-                    <template v-if="h.retorno_em"> · retorno: {{ textoDoRetorno(h.retorno_em, h.retorno_mes) }}</template>
-                  </p>
-                  <p v-if="h.observacao" class="mt-1 whitespace-pre-line text-sm">{{ h.observacao }}</p>
-                </li>
-              </ol>
-            </div>
-          </section>
+          <div>
+            <label for="obs-registro" class="mb-1.5 block text-sm text-muted-foreground">Observação deste contato</label>
+            <textarea
+              id="obs-registro"
+              v-model="observacao"
+              rows="4"
+              maxlength="4000"
+              placeholder="O que foi falado, o que a pessoa pediu..."
+              :class="[CAMPO, 'py-2.5']"
+            />
+          </div>
         </div>
+      </div>
+
+      <!-- Mensagem de WhatsApp -->
+      <div v-show="aba === 'mensagem'" :id="`${idAbas}-painel-mensagem`" role="tabpanel" :aria-labelledby="`${idAbas}-aba-mensagem`" class="space-y-3">
+        <p class="text-sm text-muted-foreground">Escreva, peça para a IA melhorar e abra o WhatsApp com o texto.</p>
+        <div>
+          <label for="mensagem-contato" class="sr-only">Mensagem para {{ primeiroNome }}</label>
+          <textarea
+            id="mensagem-contato"
+            v-model="mensagem"
+            rows="7"
+            maxlength="1500"
+            :placeholder="`Oi, ${primeiroNome === 'Sem' ? 'tudo bem' : primeiroNome}! Aqui é da Agzap Academy...`"
+            :class="[CAMPO, 'py-2.5']"
+          />
+          <p class="mt-1 text-right text-[11px] tabular-nums text-muted-foreground">{{ mensagem.length }}/1500</p>
+        </div>
+
+        <PainelProgressoIA
+          v-if="ia.ativo.value"
+          :porcentagem="ia.porcentagem.value"
+          :frases="['Lendo a sua mensagem', 'Deixando mais clara', 'Revisando o tom']"
+        />
+        <p v-if="erroIA" role="alert" class="text-sm text-red-600 dark:text-red-300">{{ erroIA }}</p>
+
+        <div v-if="sugestao" class="space-y-2 rounded-xl border border-violet-500/25 bg-gradient-to-br from-violet-500/[0.06] to-fuchsia-500/[0.04] p-3" role="status">
+          <p class="flex items-center gap-2 text-xs text-violet-800 dark:text-violet-200">
+            <i class="fa-solid fa-wand-magic-sparkles text-[11px]" aria-hidden="true" /> Sugestão da IA
+          </p>
+          <p class="whitespace-pre-line text-sm">{{ sugestao }}</p>
+          <div class="flex flex-wrap justify-end gap-2 pt-1">
+            <AppButton variant="ghost" size="sm" @click="sugestao = ''">Manter a minha</AppButton>
+            <AppButton size="sm" @click="usarSugestao">
+              <i class="fa-solid fa-check text-xs" aria-hidden="true" /> Usar esta
+            </AppButton>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" :class="BOTAO_IA" :disabled="mensagem.trim().length < 3 || ia.ativo.value" @click="melhorarComIA">
+            <i class="fa-solid fa-wand-magic-sparkles text-[13px] text-violet-600 dark:text-violet-300" aria-hidden="true" /> Melhorar com IA
+          </button>
+          <PainelBotaoWhatsApp
+            v-if="mensagem.trim()"
+            :numero="c.whatsapp"
+            :nome="nome"
+            :texto="mensagem.trim()"
+            rotulo="Abrir no WhatsApp"
+            class="h-10"
+          />
+        </div>
+      </div>
+
+      <!-- Dados e anotações -->
+      <div v-show="aba === 'dados'" :id="`${idAbas}-painel-dados`" role="tabpanel" :aria-labelledby="`${idAbas}-aba-dados`" class="space-y-3">
+        <div class="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label for="dado-nome" class="mb-1.5 block text-sm text-muted-foreground">Nome</label>
+            <input id="dado-nome" v-model="dadoNome" type="text" maxlength="120" :class="[CAMPO, 'h-11']">
+          </div>
+          <div>
+            <label for="dado-email" class="mb-1.5 block text-sm text-muted-foreground">E-mail</label>
+            <input id="dado-email" v-model="dadoEmail" type="email" maxlength="200" :aria-invalid="erroEmail ? true : undefined" :class="[CAMPO, 'h-11']">
+            <p v-if="erroEmail" class="mt-1 text-xs text-red-600 dark:text-red-400">{{ erroEmail }}</p>
+          </div>
+          <div>
+            <label for="dado-cidade" class="mb-1.5 block text-sm text-muted-foreground">Cidade</label>
+            <input id="dado-cidade" v-model="dadoCidade" type="text" maxlength="120" :class="[CAMPO, 'h-11']">
+          </div>
+          <div class="sm:col-span-3">
+            <label for="dado-anotacoes" class="mb-1.5 block text-sm text-muted-foreground">Observação (anotações livres)</label>
+            <textarea id="dado-anotacoes" v-model="anotacoes" rows="6" maxlength="4000" :class="[CAMPO, 'py-2.5']" />
+          </div>
+        </div>
+        <p v-if="c.observacao_origem" class="rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+          <span class="text-foreground">Da planilha:</span> {{ c.observacao_origem }}
+        </p>
+      </div>
+
+      <!-- Histórico -->
+      <div v-show="aba === 'historico'" :id="`${idAbas}-painel-historico`" role="tabpanel" :aria-labelledby="`${idAbas}-aba-historico`">
+        <div v-if="carregandoHistorico && !historico.length" class="space-y-2" aria-hidden="true">
+          <div v-for="n in 2" :key="n" class="h-14 rounded-xl bg-muted motion-safe:animate-pulse" />
+        </div>
+        <p v-else-if="erroHistorico" role="alert" class="text-sm text-muted-foreground">
+          Não carregou. <button type="button" class="underline underline-offset-2" @click="carregarHistorico">Tentar de novo</button>
+        </p>
+        <p v-else-if="!historico.length" class="py-4 text-center text-sm text-muted-foreground">Nenhum contato registrado ainda.</p>
+        <ol v-else class="space-y-3">
+          <li v-for="h in historico" :key="h.id" class="relative border-l-2 border-border pl-3">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]" :class="RESULTADOS_PROSPECCAO[h.resultado].classe">
+                <i class="fa-solid text-[10px]" :class="RESULTADOS_PROSPECCAO[h.resultado].icone" aria-hidden="true" />
+                {{ RESULTADOS_PROSPECCAO[h.resultado].rotulo }}
+              </span>
+              <span v-if="h.interesse" class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]" :class="NIVEIS_INTERESSE[h.interesse].classe">
+                <i class="fa-solid text-[10px]" :class="NIVEIS_INTERESSE[h.interesse].icone" aria-hidden="true" />
+                {{ NIVEIS_INTERESSE[h.interesse].curto }}
+              </span>
+            </div>
+            <p class="mt-1 text-xs text-muted-foreground">
+              {{ formatarDataHora(h.criado_em) }}{{ nomeDoAtendente(h.atendente_id) ? ` · ${nomeDoAtendente(h.atendente_id)}` : '' }}
+              <template v-if="nomeDoCurso(h.curso_id)"> · {{ nomeDoCurso(h.curso_id) }}</template>
+              <template v-if="h.retorno_em"> · retorno: {{ textoDoRetorno(h.retorno_em, h.retorno_mes) }}</template>
+            </p>
+            <p v-if="h.observacao" class="mt-1 whitespace-pre-line text-sm">{{ h.observacao }}</p>
+          </li>
+        </ol>
       </div>
     </div>
 
+    <!-- Rodapé: excluir à esquerda; o aviso e o botão de salvar da aba aberta à direita -->
     <template #rodape>
       <AppButton variant="ghost" class="mr-auto text-red-600 hover:bg-red-500/10 dark:text-red-300" @click="erroExclusao = ''; confirmarExclusao = true">
         <i class="fa-regular fa-trash-can text-xs" aria-hidden="true" /> Excluir contato
       </AppButton>
+
+      <template v-if="aba === 'registrar'">
+        <p v-if="erroRegistro" role="alert" class="self-center text-sm text-red-600 dark:text-red-300">{{ erroRegistro }}</p>
+        <p v-else-if="avisoRegistro" role="status" class="flex items-center gap-2 self-center text-sm text-emerald-700 dark:text-emerald-300">
+          <i class="fa-solid fa-check text-xs" aria-hidden="true" /> {{ avisoRegistro }}
+          <button v-if="ultimoRegistro" type="button" class="rounded px-1 text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60" :disabled="desfazendo" @click="desfazerUltimo">
+            Desfazer
+          </button>
+        </p>
+      </template>
+      <span v-else-if="aba === 'mensagem' && avisoMensagem" role="status" class="self-center text-sm text-muted-foreground">{{ avisoMensagem }}</span>
+      <span v-else-if="aba === 'dados' && avisoDados" role="status" class="self-center text-sm text-muted-foreground">{{ avisoDados }}</span>
+
       <AppButton variant="ghost" @click="aberto = false">Fechar</AppButton>
+      <AppButton v-if="aba === 'registrar'" :loading="registrando" @click="registrarContato">
+        <i v-if="!registrando" class="fa-solid fa-check text-xs" aria-hidden="true" /> Registrar contato
+      </AppButton>
+      <AppButton v-else-if="aba === 'mensagem'" :loading="salvandoMensagem" :disabled="!mensagemMudou" @click="salvarMensagem">
+        <i v-if="!salvandoMensagem" class="fa-solid fa-check text-xs" aria-hidden="true" /> Salvar mensagem
+      </AppButton>
+      <AppButton v-else-if="aba === 'dados'" :loading="salvandoDados" :disabled="!!erroEmail" @click="salvarDados">
+        <i v-if="!salvandoDados" class="fa-solid fa-check text-xs" aria-hidden="true" /> Salvar dados
+      </AppButton>
     </template>
   </AppModal>
 

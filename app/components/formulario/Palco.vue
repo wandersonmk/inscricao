@@ -30,7 +30,8 @@ withDefaults(defineProps<{
       <!-- No celular, o cartão fica mais para cima: com o teclado aberto, o
            botão de continuar continua à vista. -->
       <main class="flex flex-1 justify-center" :class="contido ? 'items-center px-3 py-4' : 'items-start px-4 pb-8 pt-4 sm:items-center sm:py-10'">
-        <div class="w-full" :class="contido ? '' : 'max-w-[640px]'">
+        <!-- Celular: a largura da tela; computador: um pouco mais largo. -->
+        <div class="w-full" :class="contido ? '' : 'max-w-[640px] lg:max-w-[760px]'">
           <slot />
         </div>
       </main>

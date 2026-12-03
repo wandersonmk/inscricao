@@ -3,7 +3,8 @@
 // :palestra />): o mesmo formato do cartão de curso (<InscricaoTurmaDestaque>),
 // mas com fundo verde em degradê, ícone de microfone e o selo "Palestra" para
 // diferenciar. Mostra quando e onde, quem vai falar (nome e "quem é"), se é
-// gratuita ou o valor, e o botão que leva ao link da palestra (/p/<codigo>).
+// gratuita ou o valor, "Ver informações" (abre tudo sobre a palestra por cima
+// da página, com o botão de inscrição) e o botão que leva ao link (/p/<codigo>).
 const props = defineProps<{
   palestra: PalestraVitrine
 }>()
@@ -32,6 +33,9 @@ const palestrantes = computed<PalestranteInfo[]>(() => {
 /** Até 3 no cartão; o resto vira "e mais N". */
 const visiveis = computed(() => palestrantes.value.slice(0, 3))
 const restantes = computed(() => palestrantes.value.length - visiveis.value.length)
+
+/** Card com tudo sobre a palestra. */
+const vendo = ref(false)
 
 const iniciais = (nome: string) => nome.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]!.toUpperCase()).join('')
 </script>
@@ -108,19 +112,33 @@ const iniciais = (nome: string) => nome.trim().split(/\s+/).filter(Boolean).slic
             <p class="mt-1 text-xs text-slate-500">{{ gratuita ? 'Inscrição sem custo' : 'Inscrição · Pix ou cartão' }}</p>
           </div>
 
-          <NuxtLink
-            v-if="!lotada"
-            :to="`/p/${props.palestra.codigo}`"
-            class="botao-palestra group h-10 shrink-0 gap-1.5 px-5 text-sm"
-            :aria-label="`Inscrever-se na palestra ${props.palestra.titulo}`"
-          >
-            Inscrever-se
-            <i class="fa-solid fa-arrow-right text-xs transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-          </NuxtLink>
-          <span v-else class="text-xs text-slate-500">As vagas acabaram</span>
+          <div class="ml-auto flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              class="ver-info inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm text-emerald-800 transition-[background-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              aria-haspopup="dialog"
+              :aria-label="`Ver informações da palestra ${props.palestra.titulo}`"
+              @click="vendo = true"
+            >
+              <i class="fa-solid fa-circle-info text-[13px]" aria-hidden="true" />
+              Ver informações
+            </button>
+            <NuxtLink
+              v-if="!lotada"
+              :to="`/p/${props.palestra.codigo}`"
+              class="botao-palestra group h-10 shrink-0 gap-1.5 px-5 text-sm"
+              :aria-label="`Inscrever-se na palestra ${props.palestra.titulo}`"
+            >
+              Inscrever-se
+              <i class="fa-solid fa-arrow-right text-xs transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+            </NuxtLink>
+          </div>
         </div>
+        <p v-if="lotada" class="mt-2 text-xs text-slate-500">As vagas acabaram.</p>
       </div>
     </div>
+
+    <InscricaoPalestraInformacoes v-model="vendo" :palestra="props.palestra" />
   </article>
 </template>
 
@@ -140,6 +158,17 @@ const iniciais = (nome: string) => nome.trim().split(/\s+/).filter(Boolean).slic
     0 2px 4px rgb(15 23 42 / 0.06),
     0 14px 24px -8px rgb(15 23 42 / 0.12),
     0 40px 72px -20px rgb(5 150 105 / 0.4);
+}
+/* "Ver informações": fundo branco leve; acende no computador. */
+.ver-info {
+  background-color: rgb(255 255 255 / 0.6);
+  box-shadow: inset 0 0 0 1px rgb(5 150 105 / 0.2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ver-info:hover {
+    background-color: #fff;
+    box-shadow: inset 0 0 0 1px rgb(5 150 105 / 0.35), 0 0 0 3px rgb(16 185 129 / 0.14), 0 0 18px rgb(16 185 129 / 0.3);
+  }
 }
 .selo-palestra {
   background-color: rgb(255 255 255 / 0.85);

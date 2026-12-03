@@ -214,6 +214,8 @@ export interface PalestraVitrine {
   data_hora: string
   duracao_min: number | null
   local: string | null
+  endereco: string | null
+  link_mapa: string | null
   /** Vazio = gratuita. */
   valor: number | null
   vagas_restantes: number | null

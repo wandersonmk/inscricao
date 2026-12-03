@@ -3936,3 +3936,49 @@ $$;
 create trigger academy_palestras_trava_data
   before update of data_hora, duracao_min on public.academy_palestras
   for each row execute function public.academy_palestra_trava_data();
+
+-- academy_107_palestras_vitrine_endereco
+-- Início do site: o card "Ver informações" também mostra o endereço e o mapa
+-- (academy_palestras_vitrine passa a devolver 'endereco' e 'link_mapa'; o resto
+-- é igual à academy_105).
+create or replace function public.academy_palestras_vitrine(dados jsonb)
+returns jsonb
+language plpgsql
+stable security definer
+set search_path to ''
+as $$
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  return coalesce((
+    select jsonb_agg(x.item order by x.data_hora)
+    from (
+      select p.data_hora, jsonb_build_object(
+        'codigo', p.codigo,
+        'titulo', p.titulo,
+        'descricao', p.descricao,
+        'palestrante', p.palestrante,
+        'palestrantes', public.academy_palestrantes_da_palestra(p.palestrantes),
+        'data_hora', p.data_hora,
+        'duracao_min', p.duracao_min,
+        'local', p.local,
+        'endereco', p.endereco,
+        'link_mapa', p.link_mapa,
+        'valor', p.valor,
+        'vagas_restantes', case when p.vagas is null then null else greatest(p.vagas - c.n, 0) end,
+        'situacao', case when p.vagas is not null and c.n >= p.vagas then 'lotada' else 'aberta' end
+      ) as item
+      from public.academy_palestras p
+      cross join lateral (
+        select count(*)::integer as n from public.academy_palestra_inscricoes i
+        where i.palestra_id = p.id and i.status = 'concluida'
+      ) c
+      where p.ativo
+        and now() < p.data_hora + make_interval(mins => coalesce(p.duracao_min, 120))
+      order by p.data_hora
+      limit 12
+    ) x
+  ), '[]'::jsonb);
+end;
+$$;

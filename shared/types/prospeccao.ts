@@ -50,6 +50,15 @@ export interface ContatoProspeccao {
 }
 
 /** Linha de public.academy_prospeccao_historico. */
+/** Linha de public.academy_prospeccao_mensagens: WhatsApp enviado pela Prospecção (API do Agzap). */
+export interface MensagemProspeccao {
+  id: string
+  contato_id: string
+  texto: string
+  atendente_id: string | null
+  criado_em: string
+}
+
 export interface RegistroProspeccao {
   id: string
   contato_id: string

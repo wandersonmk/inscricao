@@ -6,7 +6,7 @@
 // da aba aberta fica no rodapé (sempre à vista). Registrar vai para o histórico
 // e o banco copia para o contato; dá para desfazer o último registro.
 import type { NivelInteresse } from '#shared/types/formularios'
-import type { AtendenteProspeccao, ContatoProspeccao, RegistroProspeccao, ResultadoProspeccao } from '#shared/types/prospeccao'
+import type { AtendenteProspeccao, ContatoProspeccao, MensagemProspeccao, RegistroProspeccao, ResultadoProspeccao } from '#shared/types/prospeccao'
 import { NIVEIS_INTERESSE, STATUS_LEAD } from '~/components/painel/formularios/Selo.vue'
 import type { Registrado } from '~/composables/useProspeccao'
 
@@ -254,9 +254,10 @@ async function enviarMensagem() {
   erroEnvio.value = ''
   avisoMensagem.value = ''
   try {
-    await enviar('/api/prospeccao/enviar-mensagem', { contatoId: x.id, texto })
+    const r = await enviar<{ registrada: boolean }>('/api/prospeccao/enviar-mensagem', { contatoId: x.id, texto, atendenteId: props.atendenteAtual })
     if (mensagemMudou.value) await salvarMensagem()
-    avisoMensagem.value = `Mensagem enviada para ${formatarTelefone(x.whatsapp)}.`
+    avisoMensagem.value = `Mensagem enviada para ${formatarTelefone(x.whatsapp)}.${r.registrada ? '' : ' (Não entrou no histórico.)'}`
+    void carregarHistorico()
   } catch (e) {
     erroEnvio.value = mensagemDoErro(e, 'Não foi possível enviar. Tente de novo.')
   } finally {
@@ -330,6 +331,14 @@ async function salvarDados() {
 
 // ---- Histórico ------------------------------------------------------------------------------------
 const historico = ref<RegistroProspeccao[]>([])
+/** Mensagens de WhatsApp enviadas daqui (API do Agzap). */
+const enviadas = ref<MensagemProspeccao[]>([])
+type ItemHistorico = { tipo: 'registro', quando: string, r: RegistroProspeccao } | { tipo: 'mensagem', quando: string, m: MensagemProspeccao }
+/** Registros de contato e mensagens enviadas juntos, do mais novo para o mais antigo. */
+const linhaDoTempo = computed<ItemHistorico[]>(() => [
+  ...historico.value.map(r => ({ tipo: 'registro' as const, quando: r.criado_em, r })),
+  ...enviadas.value.map(m => ({ tipo: 'mensagem' as const, quando: m.criado_em, m }))
+].sort((a, b) => b.quando.localeCompare(a.quando)))
 const carregandoHistorico = ref(false)
 const erroHistorico = ref(false)
 
@@ -338,18 +347,26 @@ async function carregarHistorico() {
   if (!id) return
   carregandoHistorico.value = true
   erroHistorico.value = false
-  const { data, error } = await supabase.from('academy_prospeccao_historico')
-    .select(COLUNAS_REGISTRO)
-    .eq('contato_id', id)
-    .order('criado_em', { ascending: false })
-    .limit(100)
+  const [{ data, error }, msgs] = await Promise.all([
+    supabase.from('academy_prospeccao_historico')
+      .select(COLUNAS_REGISTRO)
+      .eq('contato_id', id)
+      .order('criado_em', { ascending: false })
+      .limit(100),
+    supabase.from('academy_prospeccao_mensagens')
+      .select('id, contato_id, texto, atendente_id, criado_em')
+      .eq('contato_id', id)
+      .order('criado_em', { ascending: false })
+      .limit(100)
+  ])
   if (c.value?.id !== id) return
   carregandoHistorico.value = false
-  if (error) {
+  if (error || msgs.error) {
     erroHistorico.value = true
     return
   }
   historico.value = (data ?? []) as RegistroProspeccao[]
+  enviadas.value = (msgs.data ?? []) as MensagemProspeccao[]
 }
 
 // ---- Excluir --------------------------------------------------------------------------------------
@@ -406,7 +423,7 @@ const ESCOLHA = 'inline-flex min-h-[2.75rem] items-center gap-2 rounded-lg borde
         >
           <i class="fa-solid text-[13px]" :class="[a.icone, aba === a.valor ? 'text-violet-600 dark:text-violet-300' : '']" aria-hidden="true" />
           {{ a.titulo }}
-          <span v-if="a.valor === 'historico' && historico.length" class="rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{{ historico.length }}</span>
+          <span v-if="a.valor === 'historico' && linhaDoTempo.length" class="rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{{ linhaDoTempo.length }}</span>
         </button>
       </div>
     </template>
@@ -647,32 +664,41 @@ const ESCOLHA = 'inline-flex min-h-[2.75rem] items-center gap-2 rounded-lg borde
 
       <!-- Histórico -->
       <div v-show="aba === 'historico'" :id="`${idAbas}-painel-historico`" role="tabpanel" :aria-labelledby="`${idAbas}-aba-historico`">
-        <div v-if="carregandoHistorico && !historico.length" class="space-y-2" aria-hidden="true">
+        <div v-if="carregandoHistorico && !linhaDoTempo.length" class="space-y-2" aria-hidden="true">
           <div v-for="n in 2" :key="n" class="h-14 rounded-xl bg-muted motion-safe:animate-pulse" />
         </div>
         <p v-else-if="erroHistorico" role="alert" class="text-sm text-muted-foreground">
           Não carregou. <button type="button" class="underline underline-offset-2" @click="carregarHistorico">Tentar de novo</button>
         </p>
-        <p v-else-if="!historico.length" class="py-4 text-center text-sm text-muted-foreground">Nenhum contato registrado ainda.</p>
+        <p v-else-if="!linhaDoTempo.length" class="py-4 text-center text-sm text-muted-foreground">Nenhum contato registrado nem mensagem enviada ainda.</p>
         <ol v-else class="space-y-3">
-          <li v-for="h in historico" :key="h.id" class="relative border-l-2 border-border pl-3">
+          <template v-for="i in linhaDoTempo" :key="`${i.tipo}-${i.tipo === 'registro' ? i.r.id : i.m.id}`">
+          <li v-if="i.tipo === 'mensagem'" class="relative border-l-2 border-emerald-500/50 pl-3">
+            <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-800 dark:text-emerald-200">
+              <i class="fa-brands fa-whatsapp text-[11px]" aria-hidden="true" /> Mensagem enviada
+            </span>
+            <p class="mt-1 text-xs text-muted-foreground">{{ formatarDataHora(i.m.criado_em) }}{{ nomeDoAtendente(i.m.atendente_id) ? ` · ${nomeDoAtendente(i.m.atendente_id)}` : '' }}</p>
+            <p class="mt-1 whitespace-pre-line break-words text-sm">{{ i.m.texto }}</p>
+          </li>
+          <li v-else class="relative border-l-2 border-border pl-3">
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]" :class="RESULTADOS_PROSPECCAO[h.resultado].classe">
-                <i class="fa-solid text-[10px]" :class="RESULTADOS_PROSPECCAO[h.resultado].icone" aria-hidden="true" />
-                {{ RESULTADOS_PROSPECCAO[h.resultado].rotulo }}
+              <span class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]" :class="RESULTADOS_PROSPECCAO[i.r.resultado].classe">
+                <i class="fa-solid text-[10px]" :class="RESULTADOS_PROSPECCAO[i.r.resultado].icone" aria-hidden="true" />
+                {{ RESULTADOS_PROSPECCAO[i.r.resultado].rotulo }}
               </span>
-              <span v-if="h.interesse" class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]" :class="NIVEIS_INTERESSE[h.interesse].classe">
-                <i class="fa-solid text-[10px]" :class="NIVEIS_INTERESSE[h.interesse].icone" aria-hidden="true" />
-                {{ NIVEIS_INTERESSE[h.interesse].curto }}
+              <span v-if="i.r.interesse" class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]" :class="NIVEIS_INTERESSE[i.r.interesse].classe">
+                <i class="fa-solid text-[10px]" :class="NIVEIS_INTERESSE[i.r.interesse].icone" aria-hidden="true" />
+                {{ NIVEIS_INTERESSE[i.r.interesse].curto }}
               </span>
             </div>
             <p class="mt-1 text-xs text-muted-foreground">
-              {{ formatarDataHora(h.criado_em) }}{{ nomeDoAtendente(h.atendente_id) ? ` · ${nomeDoAtendente(h.atendente_id)}` : '' }}
-              <template v-if="nomeDoCurso(h.curso_id)"> · {{ nomeDoCurso(h.curso_id) }}</template>
-              <template v-if="h.retorno_em"> · retorno: {{ textoDoRetorno(h.retorno_em, h.retorno_mes) }}</template>
+              {{ formatarDataHora(i.r.criado_em) }}{{ nomeDoAtendente(i.r.atendente_id) ? ` · ${nomeDoAtendente(i.r.atendente_id)}` : '' }}
+              <template v-if="nomeDoCurso(i.r.curso_id)"> · {{ nomeDoCurso(i.r.curso_id) }}</template>
+              <template v-if="i.r.retorno_em"> · retorno: {{ textoDoRetorno(i.r.retorno_em, i.r.retorno_mes) }}</template>
             </p>
-            <p v-if="h.observacao" class="mt-1 whitespace-pre-line text-sm">{{ h.observacao }}</p>
+            <p v-if="i.r.observacao" class="mt-1 whitespace-pre-line text-sm">{{ i.r.observacao }}</p>
           </li>
+          </template>
         </ol>
       </div>
     </div>

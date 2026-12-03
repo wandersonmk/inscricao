@@ -4020,3 +4020,27 @@ grant execute on function public.academy_cursos_encerrados() to anon, authentica
 -- academy_cursos_publicos, academy_cursos_cartao e academy_cursos_grades: "and not c.oculto".
 -- academy_enviar_inscricao: "not c.oculto and" nas duas buscas do curso
 --   (matrícula e pré-matrícula): curso oculto devolve curso_indisponivel.
+
+-- 33. Prospecção: mensagens de WhatsApp enviadas pela API do Agzap (academy_109)
+-- O servidor (POST /api/prospeccao/enviar-mensagem) grava aqui, com o login da
+-- pessoa, depois que o Agzap confirma o envio. Aparecem no histórico do contato.
+create table public.academy_prospeccao_mensagens (
+  id uuid primary key default gen_random_uuid(),
+  contato_id uuid not null references public.academy_prospeccao_contatos (id) on delete cascade,
+  texto text not null check (length(texto) between 1 and 1500),
+  atendente_id uuid references public.academy_prospeccao_atendentes (id) on delete set null,
+  criado_por uuid default auth.uid(),
+  criado_em timestamptz not null default now()
+);
+comment on table public.academy_prospeccao_mensagens is 'Agzap Academy: mensagens de WhatsApp enviadas pela Prospecção (API do Agzap). Aparecem no histórico do contato.';
+create index academy_prospeccao_mensagens_contato_idx on public.academy_prospeccao_mensagens (contato_id, criado_em desc);
+create index academy_prospeccao_mensagens_atendente_idx on public.academy_prospeccao_mensagens (atendente_id);
+
+alter table public.academy_prospeccao_mensagens enable row level security;
+revoke all on public.academy_prospeccao_mensagens from anon, authenticated;
+grant select on public.academy_prospeccao_mensagens to authenticated;
+grant insert (contato_id, texto, atendente_id) on public.academy_prospeccao_mensagens to authenticated;
+create policy "academy: equipe lê mensagens da prospecção" on public.academy_prospeccao_mensagens
+  for select to authenticated using ((select public.academy_eh_equipe()));
+create policy "academy: equipe registra mensagem da prospecção" on public.academy_prospeccao_mensagens
+  for insert to authenticated with check ((select public.academy_eh_equipe()));

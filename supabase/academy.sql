@@ -4163,3 +4163,31 @@ create policy "academy: equipe lê inscrições começadas" on public.academy_in
 --       body := '{}'::jsonb,
 --       timeout_milliseconds := 30000)
 --   $$);
+
+-- ============================================================================
+-- 38. Fluxos de boas-vindas e pagamento pendente; e-mail obrigatório
+--     (academy_121 a academy_123)
+-- ============================================================================
+-- academy_121: academy_email_envios ganhou inscricao_id (fk academy_inscricoes,
+--   on delete cascade) e unique (inscricao_id, fluxo, passo); academy_email_fluxos
+--   ganhou as linhas 'boas_vindas' e 'pagamento_pendente' (desligadas).
+-- academy_122: academy_email_inscricoes_reservar(dados) reserva os e-mails
+--   vencidos desses dois fluxos (pede o segredo do servidor):
+--     boas_vindas 1: pagamento confirmado nas últimas 48 horas
+--     boas_vindas 2: de 2 dias antes até o dia da primeira aula (curso.inicio)
+--     pagamento_pendente 1: aguardando pagamento há 1 a 5 dias, curso aberto
+--     pagamento_pendente 2: 3 a 10 dias, e o passo 1 saiu há mais de 40 horas
+--   Pula quem se descadastrou; nunca dois e-mails do mesmo fluxo em 20 horas.
+-- academy_123: academy_enviar_inscricao passou a exigir e-mail (vazio ou com
+--   formato errado -> 'dados_invalidos', detail 'email'). Trocada no lugar:
+do $do$
+declare
+  v_def text := pg_get_functiondef('public.academy_enviar_inscricao(jsonb)'::regprocedure);
+  v_antes text := $a$if v_email is not null and (length(v_email) > 254 or v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]{2,}$') then$a$;
+  v_depois text := $a$if v_email is null or length(v_email) > 254 or v_email !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]{2,}$' then$a$;
+begin
+  if position(v_antes in v_def) > 0 then
+    execute replace(v_def, v_antes, v_depois);
+  end if;
+end;
+$do$;

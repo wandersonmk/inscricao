@@ -1,15 +1,16 @@
-import { emailRecuperacao, PASSOS_RECUPERACAO } from '../../utils/emails'
+import { emailDeExemplo, PASSOS_DO_FLUXO, type FluxoEmail } from '../../utils/emails'
 import { enviarEmailBrevo } from '../../utils/brevo'
 import { linkSairEmails } from '../../utils/emailSair'
 
-// POST /api/email/teste { passo }: manda um e-mail do fluxo, com dados de
-// exemplo, para o e-mail de quem está logado no painel. Nunca para outro
+// POST /api/email/teste { fluxo, passo }: manda um e-mail de fluxo, com dados
+// de exemplo, para o e-mail de quem está logado no painel. Nunca para outro
 // endereço: o destino sai do login, não do pedido.
 export default defineEventHandler(async (event) => {
   const token = await exigirEquipe(event)
-  const corpo = await readBody<{ passo?: unknown } | null>(event)
+  const corpo = await readBody<{ fluxo?: unknown, passo?: unknown } | null>(event)
+  const fluxo = String(corpo?.fluxo ?? 'recuperacao') as FluxoEmail
   const passo = Number(corpo?.passo)
-  if (!PASSOS_RECUPERACAO.some(p => p.passo === passo)) {
+  if (!(fluxo in PASSOS_DO_FLUXO) || !Number.isInteger(passo) || passo < 1 || passo > PASSOS_DO_FLUXO[fluxo]) {
     throw createError({ statusCode: 400, statusMessage: 'E-mail não encontrado.' })
   }
 
@@ -22,20 +23,14 @@ export default defineEventHandler(async (event) => {
   if (!destino) throw createError({ statusCode: 400, statusMessage: 'Não achamos o e-mail do seu login.' })
 
   const site = getRequestURL(event).origin
-  const email = emailRecuperacao(passo, {
-    nome: 'Maria da Silva',
-    curso: 'IA na Prática',
-    link: `${site}/matricula`,
-    // Link de verdade (assinado) para o seu próprio e-mail: dá para testar a página de saída.
-    linkSair: linkSairEmails(site, destino),
-    site
-  })
+  // Link de sair de verdade (assinado) para o seu próprio e-mail: dá para testar a página de saída.
+  const email = emailDeExemplo(fluxo, passo, site, linkSairEmails(site, destino))
   await enviarEmailBrevo({
     para: { email: destino },
     assunto: `[Teste] ${email.assunto}`,
     html: email.html,
     texto: email.texto,
-    etiqueta: `teste-recuperacao-${passo}`
+    etiqueta: `teste-${fluxo}-${passo}`
   })
   return { enviado: true, para: destino }
 })

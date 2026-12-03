@@ -61,7 +61,7 @@ function botao(rotulo: string, link: string): string {
 }
 
 /** Moldura de todos os e-mails: faixa de cor, logo, conteúdo e rodapé com o link de sair. */
-function moldura(opcoes: { previa: string, titulo: string, corpo: string, site: string, linkSair: string }): string {
+function moldura(opcoes: { previa: string, titulo: string, corpo: string, site: string, linkSair: string, motivo?: string }): string {
   const site = opcoes.site.replace(/\/+$/, '')
   return `<!doctype html>
 <html lang="pt-BR">
@@ -86,7 +86,7 @@ function moldura(opcoes: { previa: string, titulo: string, corpo: string, site: 
       </td></tr>
       <tr><td style="padding:16px 32px 28px;border-top:1px solid #e2e8f0;">
         <p style="margin:0 0 6px;font-family:${FONTE};font-size:13px;line-height:1.5;color:#475569;">Agzap Academy · Av. Dom Pedro II, 131 · Centro · Salto/SP</p>
-        <p style="margin:0;font-family:${FONTE};font-size:13px;line-height:1.5;color:#475569;">Você recebeu este e-mail porque começou uma inscrição no nosso site. <a href="${limpo(opcoes.linkSair)}" target="_blank" style="color:#6d28d9;">Não quero mais receber</a>.</p>
+        <p style="margin:0;font-family:${FONTE};font-size:13px;line-height:1.5;color:#475569;">${limpo(opcoes.motivo ?? 'Você recebeu este e-mail porque começou uma inscrição no nosso site.')} <a href="${limpo(opcoes.linkSair)}" target="_blank" style="color:#6d28d9;">Não quero mais receber</a>.</p>
       </td></tr>
     </table>
   </td></tr>
@@ -166,4 +166,194 @@ export function emailRecuperacao(passo: number, d: DadosRecuperacao): EmailPront
     }),
     texto: `${olaTexto} Vimos que você começou a sua inscrição${doCursoTexto} e parou no meio do caminho.\n\nFalta pouco: leva uns 2 minutos para terminar. No final, você escolhe pagar com Pix ou cartão de crédito.\n\nContinuar: ${d.link}\n\nFicou com alguma dúvida? É só responder este e-mail.${rodapeTexto}`
   }
+}
+
+// ---- Boas-vindas e pagamento pendente (inscrições enviadas) -------------------
+
+export interface DadosInscricaoEmail {
+  nome: string
+  curso: string | null
+  /** Valor da matrícula em reais. */
+  valor: number | null
+  /** Primeiro dia de aula (AAAA-MM-DD). */
+  inicio: string | null
+  /** Horário das aulas, como está no cadastro do curso (ex.: "18h às 21h"). */
+  horario: string | null
+  /** Dias das aulas, como está no cadastro do curso. */
+  agenda: string | null
+  /** Link da página de pagamento da matrícula. */
+  linkPagar: string
+  linkSair: string
+  site: string
+}
+
+export type FluxoEmail = 'recuperacao' | 'boas_vindas' | 'pagamento_pendente'
+
+/** Quantos e-mails cada fluxo tem (para a prévia e o teste do painel). */
+export const PASSOS_DO_FLUXO: Record<FluxoEmail, number> = { recuperacao: 3, boas_vindas: 2, pagamento_pendente: 2 }
+
+const LOCAL = 'Av. Dom Pedro II, 131 · Centro · Salto/SP'
+const MOTIVO_INSCRICAO = 'Você recebeu este e-mail porque fez uma matrícula no nosso site.'
+
+/** "2026-01-19" -> "segunda-feira, 19 de janeiro". */
+function diaPorExtenso(dia: string | null): string {
+  if (!dia || !/^\d{4}-\d{2}-\d{2}/.test(dia)) return ''
+  const data = new Date(`${dia.slice(0, 10)}T12:00:00Z`)
+  if (Number.isNaN(data.getTime())) return ''
+  return new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(data)
+}
+
+function reais(valor: number | null): string {
+  return valor === null || !Number.isFinite(valor)
+    ? ''
+    : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(valor)
+}
+
+/** Quadro com "rótulo: valor" (curso, início, horário, local). Linhas sem valor ficam de fora. */
+function quadro(linhas: [string, string][]): string {
+  const cheias = linhas.filter(([, valor]) => valor.trim())
+  if (!cheias.length) return ''
+  const html = cheias.map(([rotulo, valor]) => `<tr>
+    <td style="padding:6px 12px 6px 0;font-family:${FONTE};font-size:14px;line-height:1.5;color:#475569;vertical-align:top;white-space:nowrap;">${limpo(rotulo)}</td>
+    <td style="padding:6px 0;font-family:${FONTE};font-size:15px;line-height:1.5;color:#0f172a;">${limpo(valor)}</td>
+  </tr>`).join('\n')
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;border:1px solid #e2e8f0;border-radius:10px;">
+  <tr><td style="padding:10px 16px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0">${html}</table></td></tr>
+</table>`
+}
+
+function quadroTexto(linhas: [string, string][]): string {
+  return linhas.filter(([, valor]) => valor.trim()).map(([rotulo, valor]) => `${rotulo}: ${valor}`).join('\n')
+}
+
+/** Boas-vindas: 1 = matrícula confirmada; 2 = lembrete antes da primeira aula. */
+export function emailBoasVindas(passo: number, d: DadosInscricaoEmail): EmailPronto {
+  const nome = primeiroNome(d.nome)
+  const curso = d.curso?.trim() || ''
+  const linhas: [string, string][] = [
+    ['Curso', curso],
+    ['Início', diaPorExtenso(d.inicio)],
+    ['Dias', d.agenda?.trim() || ''],
+    ['Horário', d.horario?.trim() || ''],
+    ['Local', LOCAL]
+  ]
+  const rodapeTexto = `\n\nAgzap Academy · ${LOCAL}\nNão quer mais receber? ${d.linkSair}`
+
+  if (passo === 2) {
+    const quando = diaPorExtenso(d.inicio)
+    const titulo = quando ? `Sua aula começa ${quando}` : 'Sua aula está chegando'
+    const previa = 'Confira o dia, o horário e o endereço da sua turma.'
+    return {
+      assunto: nome ? `${nome}, sua aula está chegando` : 'Sua aula está chegando',
+      previa,
+      html: moldura({
+        previa,
+        titulo,
+        site: d.site,
+        linkSair: d.linkSair,
+        motivo: MOTIVO_INSCRICAO,
+        corpo: [
+          paragrafo(`${nome ? `Olá, ${limpo(nome)}!` : 'Olá!'} Passando para lembrar que a sua turma${curso ? ` de <strong style="font-weight:600;color:#0f172a;">${limpo(curso)}</strong>` : ''} está para começar.`),
+          quadro(linhas),
+          paragrafo('As aulas são presenciais. Chegue uns 10 minutos antes no primeiro dia para a gente te receber com calma.'),
+          paragrafo('Se não puder ir ou tiver alguma dúvida, é só responder este e-mail.')
+        ].join('\n')
+      }),
+      texto: `${nome ? `Olá, ${nome}!` : 'Olá!'} Passando para lembrar que a sua turma${curso ? ` de ${curso}` : ''} está para começar.\n\n${quadroTexto(linhas)}\n\nAs aulas são presenciais. Chegue uns 10 minutos antes no primeiro dia.\n\nSe não puder ir ou tiver alguma dúvida, é só responder este e-mail.${rodapeTexto}`
+    }
+  }
+
+  const titulo = 'Sua matrícula está confirmada'
+  const previa = 'Recebemos o seu pagamento. Veja o dia, o horário e o endereço das aulas.'
+  return {
+    assunto: nome ? `${nome}, sua matrícula está confirmada` : 'Sua matrícula está confirmada',
+    previa,
+    html: moldura({
+      previa,
+      titulo,
+      site: d.site,
+      linkSair: d.linkSair,
+      motivo: MOTIVO_INSCRICAO,
+      corpo: [
+        paragrafo(`${nome ? `Olá, ${limpo(nome)}!` : 'Olá!'} Recebemos o seu pagamento e a sua vaga${curso ? ` no curso <strong style="font-weight:600;color:#0f172a;">${limpo(curso)}</strong>` : ''} está garantida. Seja bem-vindo à Agzap Academy.`),
+        quadro(linhas),
+        paragrafo('Guarde este e-mail: ele tem as informações da sua turma. As aulas são presenciais.'),
+        paragrafo('Qualquer dúvida até lá, é só responder este e-mail que a gente te ajuda.')
+      ].join('\n')
+    }),
+    texto: `${nome ? `Olá, ${nome}!` : 'Olá!'} Recebemos o seu pagamento e a sua vaga${curso ? ` no curso ${curso}` : ''} está garantida. Seja bem-vindo à Agzap Academy.\n\n${quadroTexto(linhas)}\n\nGuarde este e-mail: ele tem as informações da sua turma. As aulas são presenciais.\n\nQualquer dúvida, é só responder este e-mail.${rodapeTexto}`
+  }
+}
+
+/** Pagamento pendente: 1 = um dia sem pagar; 2 = três dias sem pagar (última mensagem). */
+export function emailPagamentoPendente(passo: number, d: DadosInscricaoEmail): EmailPronto {
+  const nome = primeiroNome(d.nome)
+  const curso = d.curso?.trim() || ''
+  const linhas: [string, string][] = [['Curso', curso], ['Valor', reais(d.valor)], ['Formas de pagamento', 'Pix ou cartão de crédito']]
+  const rodapeTexto = `\n\nAgzap Academy · ${LOCAL}\nNão quer mais receber? ${d.linkSair}`
+  const ola = nome ? `Olá, ${limpo(nome)}!` : 'Olá!'
+  const olaTexto = nome ? `Olá, ${nome}!` : 'Olá!'
+
+  if (passo === 2) {
+    const titulo = 'Seu link de pagamento continua disponível'
+    const previa = 'Esta é a última mensagem que mandamos sobre o pagamento da sua matrícula.'
+    return {
+      assunto: nome ? `${nome}, seu link de pagamento continua disponível` : 'Seu link de pagamento continua disponível',
+      previa,
+      html: moldura({
+        previa,
+        titulo,
+        site: d.site,
+        linkSair: d.linkSair,
+        motivo: MOTIVO_INSCRICAO,
+        corpo: [
+          paragrafo(`${ola} A sua matrícula${curso ? ` no curso <strong style="font-weight:600;color:#0f172a;">${limpo(curso)}</strong>` : ''} continua aguardando o pagamento.`),
+          quadro(linhas),
+          botao('Pagar minha matrícula', d.linkPagar),
+          paragrafo('Esta é a última mensagem que mandamos sobre isso. Se você já pagou, pode desconsiderar. Se teve algum problema na hora de pagar, responda este e-mail que a gente resolve com você.')
+        ].join('\n')
+      }),
+      texto: `${olaTexto} A sua matrícula${curso ? ` no curso ${curso}` : ''} continua aguardando o pagamento.\n\n${quadroTexto(linhas)}\n\nPagar: ${d.linkPagar}\n\nEsta é a última mensagem que mandamos sobre isso. Se você já pagou, pode desconsiderar. Se teve algum problema, responda este e-mail.${rodapeTexto}`
+    }
+  }
+
+  const titulo = 'Falta só o pagamento da sua matrícula'
+  const previa = 'Seus dados já estão salvos. É só pagar com Pix ou cartão.'
+  return {
+    assunto: nome ? `${nome}, falta só o pagamento da sua matrícula` : 'Falta só o pagamento da sua matrícula',
+    previa,
+    html: moldura({
+      previa,
+      titulo,
+      site: d.site,
+      linkSair: d.linkSair,
+      motivo: MOTIVO_INSCRICAO,
+      corpo: [
+        paragrafo(`${ola} Você preencheu a sua matrícula${curso ? ` no curso <strong style="font-weight:600;color:#0f172a;">${limpo(curso)}</strong>` : ''} e os seus dados já estão salvos. Para confirmar, falta só o pagamento.`),
+        quadro(linhas),
+        botao('Pagar minha matrícula', d.linkPagar),
+        paragrafo('No Pix, a confirmação sai na hora. Se você já pagou, pode desconsiderar este e-mail. Ficou com alguma dúvida? É só responder.')
+      ].join('\n')
+    }),
+    texto: `${olaTexto} Você preencheu a sua matrícula${curso ? ` no curso ${curso}` : ''} e os seus dados já estão salvos. Para confirmar, falta só o pagamento.\n\n${quadroTexto(linhas)}\n\nPagar: ${d.linkPagar}\n\nNo Pix, a confirmação sai na hora. Se você já pagou, pode desconsiderar este e-mail.${rodapeTexto}`
+  }
+}
+
+/** Qualquer e-mail de fluxo com dados de exemplo (prévia e teste do painel). */
+export function emailDeExemplo(fluxo: FluxoEmail, passo: number, site: string, linkSair: string): EmailPronto {
+  if (fluxo === 'recuperacao') {
+    return emailRecuperacao(passo, { nome: 'Maria da Silva', curso: 'IA na Prática', link: `${site}/matricula`, linkSair, site })
+  }
+  const dados: DadosInscricaoEmail = {
+    nome: 'Maria da Silva',
+    curso: 'IA na Prática',
+    valor: 297,
+    inicio: '2026-12-07',
+    horario: '18h às 21h',
+    agenda: 'Segunda, quarta e sexta',
+    linkPagar: `${site}/matricula`,
+    linkSair,
+    site
+  }
+  return fluxo === 'boas_vindas' ? emailBoasVindas(passo, dados) : emailPagamentoPendente(passo, dados)
 }

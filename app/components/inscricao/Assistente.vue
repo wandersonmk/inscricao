@@ -209,7 +209,7 @@ const titulo = computed(() => {
   switch (etapa.value) {
     case 'curso': return matricula ? (props.cursos.length === 1 ? 'Confira o seu curso' : 'Qual curso você quer fazer?') : 'Qual curso você gostaria de fazer?'
     case 'nome': return 'Qual é o seu nome completo?'
-    case 'whatsapp': return primeiroNome.value ? `Prazer, ${primeiroNome.value}! Qual é o seu WhatsApp?` : 'Qual é o seu WhatsApp?'
+    case 'whatsapp': return primeiroNome.value ? `Prazer, ${primeiroNome.value}! Qual é o seu WhatsApp e o seu e-mail?` : 'Qual é o seu WhatsApp e o seu e-mail?'
     case 'cpf': return 'Qual é o seu CPF?'
     case 'endereco': return 'Qual é o seu endereço?'
     default: return 'Confira tudo antes de enviar'
@@ -221,7 +221,7 @@ const ajuda = computed(() => {
       if (!matricula) return 'Escolha um curso ou conte qual você procura.'
       return props.cursos.length === 1 ? 'Se estiver certo, toque em "Continuar".' : 'Toque no curso que você quer fazer.'
     case 'nome': return 'Do jeito que está no seu documento.'
-    case 'whatsapp': return 'É por ele que a equipe fala com você. Não esqueça o DDD.'
+    case 'whatsapp': return 'É por eles que a equipe fala com você. No WhatsApp, não esqueça o DDD.'
     case 'cpf': return 'São 11 números. Usamos para registrar a sua matrícula.'
     case 'endereco': return 'Digite o CEP que a gente completa o resto.'
     default: return 'Se algo estiver errado, toque em "Alterar".'
@@ -248,6 +248,7 @@ const AVISOS: Record<string, string> = {
   'Escolha um curso.': 'Toque no curso que você quer fazer.',
   'Informe nome e sobrenome.': 'Escreva o nome e o sobrenome. Exemplo: Maria da Silva.',
   'Informe o WhatsApp com DDD.': 'Confira o número. Escreva o DDD e o número, como (11) 98765-4321.',
+  'Informe o seu e-mail.': 'Escreva o seu e-mail. Exemplo: maria@gmail.com.',
   'Informe o CPF.': 'Escreva o seu CPF. São 11 números.',
   'CPF inválido. Confira os números.': 'Esse CPF não está certo. Confira os 11 números.',
   'Informe o CEP.': 'Escreva o seu CEP. São 8 números.',
@@ -397,7 +398,6 @@ function aviso(campo: CampoInscricao): string | undefined {
                 <InscricaoCampo
                   v-model="form.whatsapp"
                   label="WhatsApp com DDD"
-                  ocultar-rotulo
                   name="whatsapp"
                   type="tel"
                   inputmode="numeric"
@@ -411,7 +411,7 @@ function aviso(campo: CampoInscricao): string | undefined {
                 <div>
                   <InscricaoCampo
                     v-model="form.email"
-                    label="E-mail (opcional)"
+                    label="E-mail"
                     name="email"
                     type="email"
                     inputmode="email"
@@ -423,7 +423,7 @@ function aviso(campo: CampoInscricao): string | undefined {
                     enterkeyhint="next"
                     :erro="aviso('email')"
                   />
-                  <p class="mt-1.5 text-[13px] leading-snug text-slate-600">Para receber a confirmação e os avisos da sua turma por e-mail.</p>
+                  <p class="mt-1.5 text-[13px] leading-snug text-slate-600">É por ele que você recebe a confirmação e os avisos da sua turma. Não tem e-mail? Pode usar o de alguém da família.</p>
                 </div>
                 </div>
 
@@ -550,7 +550,7 @@ function aviso(campo: CampoInscricao): string | undefined {
                         Alterar<span class="sr-only"> o WhatsApp</span>
                       </button>
                     </div>
-                    <div v-if="form.email.trim()" class="flex items-center gap-3 px-4 py-3">
+                    <div class="flex items-center gap-3 px-4 py-3">
                       <div class="min-w-0 flex-1">
                         <dt class="text-[13px] text-slate-600">E-mail</dt>
                         <dd class="break-all text-[15px] text-slate-950">{{ form.email.trim() }}</dd>

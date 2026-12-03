@@ -34,6 +34,7 @@ export function cpfValido(cpf: string): boolean {
 /**
  * Confere o formulário. Roda na tela (aviso na hora) e no servidor; o banco
  * confere de novo em academy_enviar_inscricao.
+ * Nome, WhatsApp e e-mail: obrigatórios nos dois tipos.
  * Matrícula: CPF e endereço obrigatórios. Pré-matrícula: opcionais, mas se
  * vierem precisam estar certos.
  */
@@ -49,8 +50,9 @@ export function validarInscricao(f: InscricaoFormulario, tipo: TipoInscricao): E
   const whatsapp = somenteDigitos(f.whatsapp)
   if (whatsapp.length < 10 || whatsapp.length > 11) erros.whatsapp = 'Informe o WhatsApp com DDD.'
 
-  // E-mail é opcional; se vier, precisa estar certo.
-  if (f.email.trim() && !emailValido(f.email)) erros.email = 'Confira o e-mail. Exemplo: maria@gmail.com.'
+  // E-mail é obrigatório (matrícula e pré-matrícula) e precisa estar certo.
+  if (!f.email.trim()) erros.email = 'Informe o seu e-mail.'
+  else if (!emailValido(f.email)) erros.email = 'Confira o e-mail. Exemplo: maria@gmail.com.'
 
   const cpf = somenteDigitos(f.cpf)
   if (cpf && !cpfValido(cpf)) erros.cpf = 'CPF inválido. Confira os números.'

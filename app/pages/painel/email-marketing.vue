@@ -105,24 +105,36 @@ function numero(n: number | null): string {
   return n === null ? '—' : n.toLocaleString('pt-BR')
 }
 
-// ---- Ligar e desligar o fluxo de recuperação ------------------------------------
-const recuperacaoLigada = ref(false)
-const enviadosRecuperacao = ref<number | null>(null)
+// ---- Ligar e desligar os fluxos ----------------------------------------------
+type Fluxo = 'recuperacao' | 'boas_vindas' | 'pagamento_pendente'
+const ligados = ref<Record<Fluxo, boolean>>({ recuperacao: false, boas_vindas: false, pagamento_pendente: false })
+const enviadosPorFluxo = ref<Record<Fluxo, number | null>>({ recuperacao: null, boas_vindas: null, pagamento_pendente: null })
 const recuperadas = ref<number | null>(null)
-const confirmarLigar = ref(false)
-const trocandoFluxo = ref(false)
+/** Fluxo esperando a confirmação para ligar (abre a janela). */
+const fluxoParaLigar = ref<Fluxo | null>(null)
+const confirmarLigar = computed({
+  get: () => fluxoParaLigar.value !== null,
+  set: (aberto: boolean) => { if (!aberto) fluxoParaLigar.value = null }
+})
+const trocandoFluxo = ref<Fluxo | null>(null)
 const erroFluxo = ref('')
 
 async function carregarFluxo() {
-  const [{ data: fluxo }, { data: envios, count }] = await Promise.all([
-    supabase.from('academy_email_fluxos').select('ligado').eq('fluxo', 'recuperacao').maybeSingle(),
-    supabase.from('academy_email_envios').select('rascunho_id', { count: 'exact' })
-      .eq('fluxo', 'recuperacao').eq('status', 'enviado').limit(1000)
+  const contarEnviados = (fluxo: Fluxo) => contar('academy_email_envios', q => q.eq('fluxo', fluxo).eq('status', 'enviado'))
+  const [{ data: fluxos }, r, b, pg, { data: envios }] = await Promise.all([
+    supabase.from('academy_email_fluxos').select('fluxo, ligado'),
+    contarEnviados('recuperacao'),
+    contarEnviados('boas_vindas'),
+    contarEnviados('pagamento_pendente'),
+    supabase.from('academy_email_envios').select('rascunho_id')
+      .eq('fluxo', 'recuperacao').eq('status', 'enviado').not('rascunho_id', 'is', null).limit(1000)
   ])
-  recuperacaoLigada.value = fluxo?.ligado === true
-  enviadosRecuperacao.value = count ?? 0
+  const novo = { recuperacao: false, boas_vindas: false, pagamento_pendente: false }
+  for (const f of fluxos ?? []) if (f.fluxo in novo) novo[f.fluxo as Fluxo] = f.ligado === true
+  ligados.value = novo
+  enviadosPorFluxo.value = { recuperacao: r, boas_vindas: b, pagamento_pendente: pg }
   // Recuperadas: receberam pelo menos um e-mail do fluxo e depois concluíram.
-  const ids = [...new Set((envios ?? []).map(e => e.rascunho_id as string | null).filter((id): id is string => !!id))]
+  const ids = [...new Set((envios ?? []).map(e => e.rascunho_id as string))]
   if (!ids.length) {
     recuperadas.value = 0
     return
@@ -132,79 +144,84 @@ async function carregarFluxo() {
   recuperadas.value = error ? null : (concluidas ?? 0)
 }
 
-function pedirTroca() {
+function pedirTroca(fluxo: Fluxo) {
   erroFluxo.value = ''
-  if (recuperacaoLigada.value) void trocarFluxo(false)
-  else confirmarLigar.value = true
+  if (ligados.value[fluxo]) void trocarFluxo(fluxo, false)
+  else fluxoParaLigar.value = fluxo
 }
 
-async function trocarFluxo(ligar: boolean) {
+async function trocarFluxo(fluxo: Fluxo, ligar: boolean) {
   if (trocandoFluxo.value) return
-  trocandoFluxo.value = true
+  trocandoFluxo.value = fluxo
   erroFluxo.value = ''
   const { data, error } = await supabase.from('academy_email_fluxos')
     .update({ ligado: ligar, atualizado_em: new Date().toISOString() })
-    .eq('fluxo', 'recuperacao').select('ligado').maybeSingle()
-  trocandoFluxo.value = false
+    .eq('fluxo', fluxo).select('ligado').maybeSingle()
+  trocandoFluxo.value = null
   if (error || !data) {
     erroFluxo.value = 'Não foi possível alterar o fluxo agora. Tente de novo.'
     return
   }
-  recuperacaoLigada.value = data.ligado === true
-  confirmarLigar.value = false
+  ligados.value = { ...ligados.value, [fluxo]: data.ligado === true }
+  fluxoParaLigar.value = null
 }
 
-const FLUXOS = computed(() => [
+const FLUXOS = computed<{
+  chave: Fluxo, titulo: string, icone: string, texto: string, passos: string[]
+  rotulo: string, total: number | null, detalhe: string, aoLigar: string
+}[]>(() => [
   {
+    chave: 'recuperacao',
     titulo: 'Inscrição não concluída',
     icone: 'fa-rotate-left',
     texto: 'Para quem deixou o e-mail na inscrição e parou no meio. Para sozinho quando a pessoa conclui.',
     passos: ['1 hora depois · "Faltou pouco"', '1 dia depois · "Posso te ajudar?"', '3 dias depois · "Última mensagem"'],
-    // Estes e-mails já estão escritos: dá para ver, mandar um teste e ligar.
-    comPrevia: true,
     rotulo: 'Na fila hoje',
     total: numeros.value.fila,
-    detalhe: 'começaram, deixaram e-mail e pararam há mais de 1 hora'
+    detalhe: 'começaram, deixaram e-mail e pararam há mais de 1 hora',
+    aoLigar: 'Quem começar a inscrição, deixar o e-mail e não terminar recebe até 3 e-mails: 1 hora, 1 dia e 3 dias depois. Quem parou há menos de 2 dias recebe o primeiro em até 10 minutos.'
   },
   {
+    chave: 'boas_vindas',
     titulo: 'Boas-vindas',
     icone: 'fa-hand-sparkles',
-    texto: 'Sai quando o pagamento da matrícula é confirmado, com a data, o horário e o local da turma.',
+    texto: 'Sai quando o pagamento da matrícula é confirmado, com o dia, o horário e o local da turma.',
     passos: ['Na hora · "Bem-vindo à Agzap Academy"', '2 dias antes da aula · "Lembrete da sua turma"'],
-    comPrevia: false,
     rotulo: 'Alunos com e-mail',
     total: numeros.value.confirmadas,
-    detalhe: 'matrículas confirmadas que informaram e-mail'
+    detalhe: 'matrículas confirmadas que informaram e-mail',
+    aoLigar: 'Quem tiver o pagamento confirmado recebe o e-mail de boas-vindas em até 10 minutos, e um lembrete 2 dias antes da primeira aula. Matrículas confirmadas há mais de 2 dias não recebem o de boas-vindas, só o lembrete.'
   },
   {
+    chave: 'pagamento_pendente',
     titulo: 'Pagamento pendente',
     icone: 'fa-hourglass-half',
     texto: 'Para quem chegou ao pagamento e não pagou em 1 dia. Leva o link de pagamento (Pix ou cartão).',
     passos: ['1 dia depois · "Falta só o pagamento"', '3 dias depois · "Seu link de pagamento"'],
-    comPrevia: false,
     rotulo: 'Na fila hoje',
     total: numeros.value.pendentes,
-    detalhe: 'aguardando pagamento há mais de 1 dia, com e-mail'
+    detalhe: 'aguardando pagamento há mais de 1 dia, com e-mail',
+    aoLigar: 'Quem chegar ao pagamento e não pagar recebe o link de pagamento por e-mail 1 dia e 3 dias depois. Para sozinho quando a pessoa paga. Quem está aguardando há mais de 5 dias não entra.'
   }
 ])
 
 // ---- Prévia e teste dos e-mails ------------------------------------------------
 const previaAberta = ref(false)
-const previa = ref<{ passo: number, assunto: string, previa: string, html: string } | null>(null)
+const previa = ref<{ fluxo: Fluxo, passo: number, assunto: string, previa: string, html: string } | null>(null)
 const carregandoPrevia = ref(false)
 const erroPrevia = ref('')
 const enviandoTeste = ref(false)
 const avisoTeste = ref('')
 const { enviar: enviarApi } = useApiPainel()
 
-async function abrirPrevia(passo: number) {
+async function abrirPrevia(fluxo: Fluxo, passo: number) {
   previaAberta.value = true
   previa.value = null
   erroPrevia.value = ''
   avisoTeste.value = ''
   carregandoPrevia.value = true
   try {
-    previa.value = await $fetch('/api/email/previa', { query: { passo }, headers: await cabecalhos() })
+    previa.value = await $fetch('/api/email/previa', { query: { fluxo, passo }, headers: await cabecalhos() })
   } catch (erro) {
     erroPrevia.value = mensagemDoErro(erro, 'Não foi possível abrir o e-mail agora.')
   } finally {
@@ -218,7 +235,7 @@ async function enviarTeste() {
   erroPrevia.value = ''
   avisoTeste.value = ''
   try {
-    const r = await enviarApi<{ enviado: boolean, para: string }>('/api/email/teste', { passo: previa.value.passo })
+    const r = await enviarApi<{ enviado: boolean, para: string }>('/api/email/teste', { fluxo: previa.value.fluxo, passo: previa.value.passo })
     avisoTeste.value = `Teste enviado para ${r.para}. Confira a caixa de entrada (e o spam).`
   } catch (erro) {
     erroPrevia.value = mensagemDoErro(erro, 'Não foi possível enviar o teste agora.')
@@ -436,6 +453,7 @@ onMounted(() => { void atualizar() })
       <!-- Os três fluxos -->
       <section aria-label="Fluxos automáticos" class="space-y-3">
         <h2 class="text-sm text-muted-foreground">Fluxos automáticos</h2>
+        <p v-if="erroFluxo && !confirmarLigar" role="alert" class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">{{ erroFluxo }}</p>
         <div class="grid gap-4 xl:grid-cols-3">
           <article v-for="f in FLUXOS" :key="f.titulo" class="cartao-painel flex flex-col gap-4 p-4 sm:p-5">
             <div class="flex items-start gap-3">
@@ -446,17 +464,15 @@ onMounted(() => { void atualizar() })
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <h3 class="text-[15px]">{{ f.titulo }}</h3>
                   <PainelChaveSituacao
-                    v-if="f.comPrevia"
-                    :ligado="recuperacaoLigada"
+                    :ligado="ligados[f.chave]"
                     rotulo-ligado="Ligado"
                     rotulo-desligado="Desligado"
-                    nome="Fluxo de inscrição não concluída"
-                    :carregando="trocandoFluxo"
-                    :desabilitado="!recuperacaoLigada && !prontoParaEnviar"
-                    :dica="recuperacaoLigada ? 'Desligue para parar os envios' : (prontoParaEnviar ? 'Ligue para começar a enviar' : 'Falta configurar a conta de envio')"
-                    @trocar="pedirTroca"
+                    :nome="`Fluxo ${f.titulo}`"
+                    :carregando="trocandoFluxo === f.chave"
+                    :desabilitado="(!ligados[f.chave] && !prontoParaEnviar) || (trocandoFluxo !== null && trocandoFluxo !== f.chave)"
+                    :dica="ligados[f.chave] ? 'Desligue para parar os envios' : (prontoParaEnviar ? 'Ligue para começar a enviar' : 'Falta configurar a conta de envio')"
+                    @trocar="pedirTroca(f.chave)"
                   />
-                  <span v-else class="inline-flex h-6 items-center rounded-full border border-border bg-muted px-2 text-[11px] text-muted-foreground">Ainda não ligado</span>
                 </div>
                 <p class="mt-1 text-sm leading-snug text-muted-foreground">{{ f.texto }}</p>
               </div>
@@ -465,10 +481,9 @@ onMounted(() => { void atualizar() })
             <ol class="space-y-1.5">
               <li v-for="(passo, i) in f.passos" :key="passo">
                 <button
-                  v-if="f.comPrevia"
                   type="button"
                   class="flex min-h-[44px] w-full items-center gap-2 rounded-lg bg-violet-500/[0.07] px-3 py-2 text-left text-[13px] text-violet-900 transition-colors hover:bg-violet-500/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-violet-100"
-                  @click="abrirPrevia(i + 1)"
+                  @click="abrirPrevia(f.chave, i + 1)"
                 >
                   <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-600/15 text-[11px] tabular-nums">{{ i + 1 }}</span>
                   <span class="min-w-0 flex-1">{{ passo }}</span>
@@ -476,13 +491,6 @@ onMounted(() => { void atualizar() })
                     <i class="fa-regular fa-eye text-[11px]" aria-hidden="true" /> Ver e-mail
                   </span>
                 </button>
-                <div
-                  v-else
-                  class="flex items-center gap-2 rounded-lg bg-violet-500/[0.07] px-3 py-2 text-[13px] text-violet-900 dark:text-violet-100"
-                >
-                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-600/15 text-[11px] tabular-nums">{{ i + 1 }}</span>
-                  {{ passo }}
-                </div>
               </li>
             </ol>
 
@@ -492,17 +500,16 @@ onMounted(() => { void atualizar() })
                 <span class="text-2xl tabular-nums">{{ numero(f.total) }}</span>
                 <span class="text-xs leading-snug text-muted-foreground">{{ f.detalhe }}</span>
               </p>
-              <p v-if="f.comPrevia" class="mt-2 text-xs text-muted-foreground">
-                E-mails enviados: <span class="tabular-nums text-foreground">{{ numero(enviadosRecuperacao) }}</span>
-                · Inscrições recuperadas: <span class="tabular-nums text-foreground">{{ numero(recuperadas) }}</span>
+              <p class="mt-2 text-xs text-muted-foreground">
+                E-mails enviados: <span class="tabular-nums text-foreground">{{ numero(enviadosPorFluxo[f.chave]) }}</span>
+                <template v-if="f.chave === 'recuperacao'"> · Inscrições recuperadas: <span class="tabular-nums text-foreground">{{ numero(recuperadas) }}</span></template>
               </p>
-              <p v-if="f.comPrevia && erroFluxo" role="alert" class="mt-2 text-xs text-red-600 dark:text-red-300">{{ erroFluxo }}</p>
             </div>
           </article>
         </div>
         <p class="text-xs leading-relaxed text-muted-foreground">
-          Os números mostram quantas pessoas cada fluxo alcança hoje. O de inscrição não concluída já pode ser ligado:
-          os envios saem sozinhos a cada 10 minutos e param quando a pessoa conclui ou pede para não receber. Os outros dois ainda não enviam.
+          Os números mostram quantas pessoas cada fluxo alcança hoje. Com o fluxo ligado, os envios saem sozinhos a cada 10 minutos
+          e param quando a pessoa conclui, paga ou pede para não receber. Toque em um passo para ver o e-mail e mandar um teste.
         </p>
       </section>
     </div>
@@ -615,20 +622,24 @@ onMounted(() => { void atualizar() })
     </div>
 
     <!-- Confirmar antes de ligar: passa a enviar e-mails de verdade -->
-    <AppModal v-model="confirmarLigar" titulo="Ligar o fluxo de inscrição não concluída?" :travado="trocandoFluxo">
-      <p class="text-sm leading-relaxed">
-        A partir de agora, quem começar a inscrição, deixar o e-mail e não terminar recebe até 3 e-mails:
-        1 hora, 1 dia e 3 dias depois.
-      </p>
-      <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
-        <template v-if="numeros.fila">Hoje há <span class="tabular-nums text-foreground">{{ numeros.fila }}</span> {{ numeros.fila === 1 ? 'pessoa' : 'pessoas' }} na fila; quem parou há menos de 2 dias recebe o primeiro e-mail em até 10 minutos.</template>
-        <template v-else>Hoje não há ninguém na fila, então nada sai agora.</template>
-        Os envios param sozinhos quando a pessoa conclui a inscrição ou pede para não receber.
-      </p>
+    <AppModal
+      v-model="confirmarLigar"
+      :titulo="`Ligar o fluxo ${FLUXOS.find(f => f.chave === fluxoParaLigar)?.titulo ?? ''}?`"
+      :travado="trocandoFluxo !== null"
+    >
+      <template v-for="f in FLUXOS" :key="f.chave">
+        <div v-if="f.chave === fluxoParaLigar">
+          <p class="text-sm leading-relaxed">{{ f.aoLigar }}</p>
+          <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
+            {{ f.rotulo }}: <span class="tabular-nums text-foreground">{{ numero(f.total) }}</span> ({{ f.detalhe }}).
+            Ninguém recebe dois e-mails do mesmo fluxo em menos de 20 horas, e quem pediu para não receber fica de fora.
+          </p>
+        </div>
+      </template>
       <p v-if="erroFluxo" role="alert" class="mt-3 text-sm text-red-600 dark:text-red-300">{{ erroFluxo }}</p>
       <template #rodape>
-        <AppButton variant="ghost" :disabled="trocandoFluxo" @click="confirmarLigar = false">Agora não</AppButton>
-        <AppButton :loading="trocandoFluxo" @click="trocarFluxo(true)">Ligar e começar a enviar</AppButton>
+        <AppButton variant="ghost" :disabled="trocandoFluxo !== null" @click="confirmarLigar = false">Agora não</AppButton>
+        <AppButton :loading="trocandoFluxo !== null" @click="fluxoParaLigar && trocarFluxo(fluxoParaLigar, true)">Ligar e começar a enviar</AppButton>
       </template>
     </AppModal>
 

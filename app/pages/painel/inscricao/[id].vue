@@ -334,6 +334,10 @@ async function mudarStatus(novo: StatusInscricao) {
                 <dd>{{ formatarTelefone(inscricao.whatsapp) }}</dd>
               </div>
               <div class="dado">
+                <dt><i class="fa-regular fa-envelope" aria-hidden="true" /> E-mail</dt>
+                <dd class="break-all" :class="{ 'text-muted-foreground': !inscricao.email }">{{ inscricao.email || 'Não informado' }}</dd>
+              </div>
+              <div class="dado">
                 <dt><i class="fa-solid fa-address-card" aria-hidden="true" /> CPF</dt>
                 <dd :class="{ 'text-muted-foreground': !inscricao.cpf }">{{ inscricao.cpf ? formatarCpf(inscricao.cpf) : 'Não informado' }}</dd>
               </div>

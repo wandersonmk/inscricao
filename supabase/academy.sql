@@ -4094,3 +4094,44 @@ create trigger academy_palestras_avisa_vitrine
 create policy academy_vitrine_receber on realtime.messages
   for select to anon, authenticated
   using (extension = 'broadcast' and (select realtime.topic()) = 'academy-vitrine');
+
+-- ============================================================================
+-- 36. E-mail na inscrição e inscrições começadas (academy_114 a academy_117)
+-- ============================================================================
+alter table public.academy_inscricoes
+  add column email text,
+  add constraint academy_inscricoes_email_ok
+    check (email is null or (length(email) <= 254 and email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]{2,}$'));
+
+-- Quem começou a inscrição e ainda não enviou. Só contato e curso (sem CPF e
+-- sem endereço). O id nasce no navegador da pessoa.
+create table public.academy_inscricoes_iniciadas (
+  id uuid primary key,
+  tipo text not null check (tipo in ('pre_matricula', 'matricula')),
+  nome text not null check (length(nome) between 1 and 120),
+  whatsapp text not null check (whatsapp ~ '^[0-9]{10,11}$'),
+  email text check (email is null or (length(email) <= 254 and email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]{2,}$')),
+  curso_id uuid references public.academy_cursos(id) on delete set null,
+  curso_nome text,
+  etapa text,
+  visitante uuid,
+  inscricao_id uuid references public.academy_inscricoes(id) on delete set null,
+  concluida_em timestamptz,
+  criada_em timestamptz not null default now(),
+  atualizada_em timestamptz not null default now()
+);
+create index academy_inscricoes_iniciadas_abertas
+  on public.academy_inscricoes_iniciadas (atualizada_em desc) where concluida_em is null;
+create index academy_inscricoes_iniciadas_curso on public.academy_inscricoes_iniciadas (curso_id);
+create index academy_inscricoes_iniciadas_inscricao on public.academy_inscricoes_iniciadas (inscricao_id);
+alter table public.academy_inscricoes_iniciadas enable row level security;
+revoke all on public.academy_inscricoes_iniciadas from anon, authenticated;
+grant select on public.academy_inscricoes_iniciadas to authenticated;
+create policy "academy: equipe lê inscrições começadas" on public.academy_inscricoes_iniciadas
+  for select to authenticated using ((select public.academy_eh_equipe()));
+
+-- academy_salvar_inscricao_iniciada(dados): pede o segredo do servidor; cria
+-- ou atualiza a linha pelo id enquanto não foi concluída (ver academy_116).
+-- academy_enviar_inscricao(dados): passou a aceitar `email` (opcional, valida
+-- o formato, detail 'email') e `rascunho_id` (dá baixa na inscrição começada:
+-- concluida_em e inscricao_id). Alterada no lugar em academy_117.

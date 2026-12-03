@@ -33,7 +33,7 @@ const ETAPAS: Etapa[] = matricula
 const CAMPOS: Record<Etapa, CampoInscricao[]> = {
   curso: ['cursoId', 'cursoSugerido'],
   nome: ['nome'],
-  whatsapp: ['whatsapp'],
+  whatsapp: ['whatsapp', 'email'],
   cpf: ['cpf'],
   endereco: ['cep', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'uf'],
   revisao: []
@@ -43,7 +43,7 @@ const CAMPOS: Record<Etapa, CampoInscricao[]> = {
 const doLink = props.cursoInicial && props.cursos.some(c => c.id === props.cursoInicial) ? props.cursoInicial : ''
 const unico = matricula && props.cursos.length === 1 ? props.cursos[0]!.id : ''
 
-const { form, erros, erroGeral, enviando, resultado, enviar } = useInscricao(props.tipo, {
+const { form, erros, erroGeral, enviando, resultado, enviar, guardarInicio } = useInscricao(props.tipo, {
   aoCursoIndisponivel: () => emit('cursoIndisponivel'),
   cursoInicial: doLink || unico
 })
@@ -110,6 +110,9 @@ async function avancar() {
     focarCampo()
     return
   }
+
+  // Com nome e WhatsApp certos, guarda o contato de quem começou.
+  guardarInicio(etapa.value)
 
   if (voltarParaRevisao.value) {
     voltarParaRevisao.value = false
@@ -229,7 +232,7 @@ const ICONES: Record<Etapa, string> = {
 }
 /** Nome do passo, como aparece em "Passo 2 de 6 — Seu nome". */
 const NOMES: Record<Etapa, string> = {
-  curso: 'O curso', nome: 'Seu nome', whatsapp: 'Seu WhatsApp', cpf: 'Seu CPF', endereco: 'Seu endereço', revisao: 'Conferir e enviar'
+  curso: 'O curso', nome: 'Seu nome', whatsapp: 'Seu contato', cpf: 'Seu CPF', endereco: 'Seu endereço', revisao: 'Conferir e enviar'
 }
 const botao = computed(() => {
   if (etapa.value !== 'revisao') return voltarParaRevisao.value ? 'Salvar e conferir' : 'Continuar'
@@ -389,9 +392,9 @@ function aviso(campo: CampoInscricao): string | undefined {
                   :erro="aviso('nome')"
                 />
 
-                <!-- 3. WhatsApp -->
+                <!-- 3. WhatsApp e e-mail -->
+                <div v-else-if="etapa === 'whatsapp'" class="space-y-4">
                 <InscricaoCampo
-                  v-else-if="etapa === 'whatsapp'"
                   v-model="form.whatsapp"
                   label="WhatsApp com DDD"
                   ocultar-rotulo
@@ -405,6 +408,24 @@ function aviso(campo: CampoInscricao): string | undefined {
                   :formatar="formatarTelefone"
                   :erro="aviso('whatsapp')"
                 />
+                <div>
+                  <InscricaoCampo
+                    v-model="form.email"
+                    label="E-mail (opcional)"
+                    name="email"
+                    type="email"
+                    inputmode="email"
+                    placeholder="maria@gmail.com"
+                    autocomplete="email"
+                    autocapitalize="off"
+                    :maxlength="254"
+                    tamanho="grande"
+                    enterkeyhint="next"
+                    :erro="aviso('email')"
+                  />
+                  <p class="mt-1.5 text-[13px] leading-snug text-slate-600">Para receber a confirmação e os avisos da sua turma por e-mail.</p>
+                </div>
+                </div>
 
                 <!-- 4. CPF -->
                 <InscricaoCampo
@@ -527,6 +548,15 @@ function aviso(campo: CampoInscricao): string | undefined {
                       </div>
                       <button type="button" class="botao-alterar" @click="alterar('whatsapp')">
                         Alterar<span class="sr-only"> o WhatsApp</span>
+                      </button>
+                    </div>
+                    <div v-if="form.email.trim()" class="flex items-center gap-3 px-4 py-3">
+                      <div class="min-w-0 flex-1">
+                        <dt class="text-[13px] text-slate-600">E-mail</dt>
+                        <dd class="break-all text-[15px] text-slate-950">{{ form.email.trim() }}</dd>
+                      </div>
+                      <button type="button" class="botao-alterar" @click="alterar('whatsapp')">
+                        Alterar<span class="sr-only"> o e-mail</span>
                       </button>
                     </div>
                     <template v-if="matricula">

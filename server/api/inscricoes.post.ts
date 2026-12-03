@@ -5,13 +5,13 @@ import { carregarCursosPublicos } from '../utils/cursos'
 import { cobraPeloAsaas, prepararPagamentoOnline } from '../utils/pagamento'
 
 const CAMPOS: CampoInscricao[] = [
-  'nome', 'whatsapp', 'cpf', 'cep', 'rua', 'numero', 'complemento',
+  'nome', 'whatsapp', 'email', 'cpf', 'cep', 'rua', 'numero', 'complemento',
   'bairro', 'cidade', 'uf', 'cursoId', 'cursoSugerido'
 ]
 
 // Campo que o banco recusou (detail do erro) -> campo do formulário.
 const CAMPO_DO_BANCO: Record<string, CampoInscricao> = {
-  nome: 'nome', whatsapp: 'whatsapp', cpf: 'cpf', cep: 'cep', rua: 'rua', numero: 'numero',
+  nome: 'nome', whatsapp: 'whatsapp', email: 'email', cpf: 'cpf', cep: 'cep', rua: 'rua', numero: 'numero',
   bairro: 'bairro', cidade: 'cidade', uf: 'uf', curso: 'cursoId', identificador: 'cursoId'
 }
 
@@ -79,6 +79,8 @@ export default defineEventHandler(async (event): Promise<ResultadoEnvio> => {
         tipo,
         nome: form.nome,
         whatsapp: form.whatsapp,
+        email: form.email.trim(),
+        rascunho_id: UUID.test(String(corpo?.rascunhoId ?? '')) ? String(corpo?.rascunhoId) : '',
         cpf: form.cpf,
         cep: form.cep,
         rua: form.rua,

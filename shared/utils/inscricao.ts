@@ -12,6 +12,12 @@ export function somenteDigitos(valor: string | null | undefined): string {
   return (valor ?? '').replace(/\D/g, '')
 }
 
+/** E-mail com cara de e-mail (nome@dominio.com). Mesma regra do banco. */
+export function emailValido(email: string): boolean {
+  const e = email.trim()
+  return e.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(e)
+}
+
 /** CPF com os dois dígitos verificadores certos. Mesma regra de academy_cpf_valido no banco. */
 export function cpfValido(cpf: string): boolean {
   const d = somenteDigitos(cpf)
@@ -42,6 +48,9 @@ export function validarInscricao(f: InscricaoFormulario, tipo: TipoInscricao): E
 
   const whatsapp = somenteDigitos(f.whatsapp)
   if (whatsapp.length < 10 || whatsapp.length > 11) erros.whatsapp = 'Informe o WhatsApp com DDD.'
+
+  // E-mail é opcional; se vier, precisa estar certo.
+  if (f.email.trim() && !emailValido(f.email)) erros.email = 'Confira o e-mail. Exemplo: maria@gmail.com.'
 
   const cpf = somenteDigitos(f.cpf)
   if (cpf && !cpfValido(cpf)) erros.cpf = 'CPF inválido. Confira os números.'

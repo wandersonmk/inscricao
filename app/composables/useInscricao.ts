@@ -1,6 +1,8 @@
+import { emailValido } from '#shared/utils/inscricao'
+
 function formularioVazio(): InscricaoFormulario {
   return {
-    nome: '', whatsapp: '', cpf: '', cep: '', rua: '', numero: '', complemento: '',
+    nome: '', whatsapp: '', email: '', cpf: '', cep: '', rua: '', numero: '', complemento: '',
     bairro: '', cidade: '', uf: '', cursoId: '', cursoSugerido: ''
   }
 }
@@ -40,6 +42,31 @@ export function useInscricao(
   const enviando = ref(false)
   const resultado = ref<ResultadoEnvio | null>(null)
   let chaveEnvio = ''
+  // Código desta tentativa em "inscrições começadas" (nasce na primeira vez que guarda).
+  let rascunhoId = ''
+  let ultimoGuardado = ''
+
+  /**
+   * Guarda quem começou (nome, WhatsApp, e-mail e curso) para a equipe chamar
+   * de volta se a pessoa não terminar. Só depois de nome e WhatsApp certos.
+   * Não trava nada: se falhar, o formulário segue.
+   */
+  function guardarInicio(etapa: string) {
+    if (resultado.value) return
+    const nome = form.nome.trim()
+    const whatsapp = somenteDigitos(form.whatsapp)
+    if (nome.split(/\s+/).length < 2 || whatsapp.length < 10 || whatsapp.length > 11) return
+    const email = emailValido(form.email) ? form.email.trim() : ''
+    const cursoId = form.cursoId === OUTRO_CURSO ? '' : form.cursoId
+    const marca = [nome, whatsapp, email, cursoId, etapa].join('|')
+    if (marca === ultimoGuardado) return
+    ultimoGuardado = marca
+    rascunhoId ||= novaChaveEnvio()
+    void $fetch('/api/inscricoes/iniciada', {
+      method: 'POST',
+      body: { id: rascunhoId, tipo, nome, whatsapp, email, cursoId, etapa, visitanteId: visitanteId() }
+    }).catch(() => { ultimoGuardado = '' })
+  }
 
   // Some o erro de um campo assim que a pessoa mexe nele.
   for (const campo of Object.keys(form) as CampoInscricao[]) {
@@ -70,7 +97,7 @@ export function useInscricao(
     chaveEnvio ||= novaChaveEnvio()
     enviando.value = true
     try {
-      const corpo: EnvioInscricao = { ...form, tipo, chaveEnvio, visitanteId: visitanteId() }
+      const corpo: EnvioInscricao = { ...form, tipo, chaveEnvio, visitanteId: visitanteId(), rascunhoId: rascunhoId || undefined }
       resultado.value = await $fetch<ResultadoEnvio>('/api/inscricoes', { method: 'POST', body: corpo })
       chaveEnvio = ''
       window.scrollTo({ top: 0 })
@@ -91,5 +118,5 @@ export function useInscricao(
     }
   }
 
-  return { form, erros, erroGeral, enviando, resultado, enviar }
+  return { form, erros, erroGeral, enviando, resultado, enviar, guardarInicio }
 }

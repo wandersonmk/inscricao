@@ -44,6 +44,8 @@ export interface CursoPublico {
 export interface InscricaoFormulario {
   nome: string
   whatsapp: string
+  /** Opcional: para os avisos da inscrição por e-mail. */
+  email: string
   cpf: string
   cep: string
   rua: string
@@ -68,6 +70,8 @@ export interface EnvioInscricao extends InscricaoFormulario {
   chaveEnvio: string
   /** Código anônimo do navegador, para o dashboard ligar visita e envio. */
   visitanteId?: string
+  /** Código da inscrição começada (academy_inscricoes_iniciadas), para dar baixa ao enviar. */
+  rascunhoId?: string
 }
 
 /** Resposta do POST /api/inscricoes. */
@@ -204,6 +208,7 @@ export interface Inscricao {
   status: StatusInscricao
   nome: string
   whatsapp: string
+  email: string | null
   cpf: string | null
   cep: string | null
   rua: string | null

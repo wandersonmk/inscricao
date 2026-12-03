@@ -15,6 +15,7 @@ const links = [
   { para: '/painel/turmas', rotulo: 'Turmas', icone: 'fa-chalkboard-user' },
   { para: '/painel/cursos', rotulo: 'Cursos', icone: 'fa-book-open' },
   { para: '/painel/palestras', rotulo: 'Palestras', icone: 'fa-microphone-lines' },
+  { para: '/painel/verificar', rotulo: 'Verificar ingresso', icone: 'fa-qrcode' },
   { para: '/painel/formularios', rotulo: 'Formulários', icone: 'fa-clipboard-list' },
   { para: '/painel/leads', rotulo: 'Leads', icone: 'fa-address-book' },
   { para: '/painel/assistente', rotulo: 'Assistente', icone: 'fa-comments' }
@@ -184,6 +185,20 @@ async function aoSair() {
           </nav>
 
           <div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <!-- Verificar ingresso (QR Code): sempre à mão, também no celular. A área de toque passa de 44px. -->
+            <NuxtLink
+              to="/painel/verificar"
+              class="relative inline-flex h-9 w-9 items-center justify-center gap-2 rounded-lg border text-sm font-normal shadow-sm transition-colors after:absolute after:-inset-1 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 xl:w-auto xl:px-3.5"
+              :class="ativo('/painel/verificar')
+                ? 'border-violet-400 bg-violet-100 text-violet-800 dark:border-violet-400/50 dark:bg-violet-500/25 dark:text-violet-50'
+                : 'border-violet-300/70 bg-violet-50 text-violet-800 hover:border-violet-400 hover:bg-violet-100 dark:border-violet-500/40 dark:bg-violet-500/10 dark:text-violet-100 dark:hover:bg-violet-500/20'"
+              aria-label="Verificar ingresso (QR Code)"
+              title="Verificar ingresso (QR Code)"
+              :aria-current="ativo('/painel/verificar') ? 'page' : undefined"
+            >
+              <i class="fa-solid fa-qrcode text-[15px] text-violet-600 dark:text-violet-300" aria-hidden="true" />
+              <span class="hidden xl:inline" aria-hidden="true">Verificar ingresso</span>
+            </NuxtLink>
             <a
               href="/"
               target="_blank"

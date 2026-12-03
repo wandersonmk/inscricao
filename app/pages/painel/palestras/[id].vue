@@ -55,10 +55,8 @@ onMounted(() => {
   void carregar()
   relogio = setInterval(() => { agora.value = Date.now() }, 60_000)
 })
-onBeforeUnmount(() => {
-  clearInterval(relogio)
-  pararCamera()
-})
+// A câmera da entrada desliga sozinha ao sair (useLeitorQr).
+onBeforeUnmount(() => clearInterval(relogio))
 
 // ---- Números --------------------------------------------------------------------------
 const estado = (i: InscricaoPalestra) => estadoDaInscricaoPalestra(i, agora.value)
@@ -182,64 +180,29 @@ async function conferirIngresso(texto = textoEntrada.value) {
   if (ok) textoEntrada.value = ''
 }
 
-// Câmera: lê o QR Code do ingresso (navegadores com BarcodeDetector, como o
-// Chrome do Android). Continua lendo: dá para conferir uma pessoa atrás da outra.
-interface LeitorQr { detect: (fonte: HTMLVideoElement) => Promise<{ rawValue: string }[]> }
-const temCamera = ref(false)
+// Câmera: lê o QR Code do ingresso (useLeitorQr: leitor do navegador ou jsQR,
+// que funciona também no iPhone). Continua lendo: dá para conferir uma pessoa
+// atrás da outra. O mesmo QR na frente da câmera não conta de novo por 4 segundos.
 const cameraAberta = ref(false)
-const erroCamera = ref('')
-const video = ref<HTMLVideoElement | null>(null)
-let fluxo: MediaStream | null = null
-let laco: ReturnType<typeof setTimeout> | undefined
-let ultimoLido = { codigo: '', em: 0 }
-
-onMounted(() => {
-  temCamera.value = 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia
+const leitor = useLeitorQr({
+  repetirDepoisDe: 4000,
+  aoLer: async (texto) => {
+    const codigo = codigoDoIngressoDigitado(texto)
+    if (codigo) await conferirIngresso(codigo)
+  }
 })
-
-function pararCamera() {
-  clearTimeout(laco)
-  fluxo?.getTracks().forEach(t => t.stop())
-  fluxo = null
-}
+const { video, suportada: temCamera } = leitor
+const erroCamera = computed(() => (leitor.erro.value ? mensagemErroCamera(leitor.erro.value) : ''))
 
 async function abrirCamera() {
-  erroCamera.value = ''
   resultado.value = null
   cameraAberta.value = true
   await nextTick()
-  try {
-    fluxo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
-    if (!cameraAberta.value || !video.value) {
-      pararCamera()
-      return
-    }
-    video.value.srcObject = fluxo
-    await video.value.play()
-    const Leitor = (window as unknown as { BarcodeDetector: new (opcoes: { formats: string[] }) => LeitorQr }).BarcodeDetector
-    const leitor = new Leitor({ formats: ['qr_code'] })
-    const ler = async () => {
-      if (!cameraAberta.value || !video.value) return
-      try {
-        const achados = await leitor.detect(video.value)
-        const codigo = achados.length ? codigoDoIngressoDigitado(achados[0]!.rawValue) : null
-        // O mesmo QR na frente da câmera não conta de novo por 4 segundos.
-        if (codigo && (codigo !== ultimoLido.codigo || Date.now() - ultimoLido.em > 4000)) {
-          ultimoLido = { codigo, em: Date.now() }
-          await conferirIngresso(codigo)
-        }
-      } catch { /* quadro ruim: tenta no próximo */ }
-      laco = setTimeout(ler, 250)
-    }
-    void ler()
-  } catch {
-    pararCamera()
-    erroCamera.value = 'Não deu para abrir a câmera. Confira a permissão do navegador ou digite o código.'
-  }
+  await leitor.abrir()
 }
 
 watch(cameraAberta, (aberta) => {
-  if (!aberta) pararCamera()
+  if (!aberta) leitor.fechar()
 })
 
 // ---- Respostas de uma pessoa ------------------------------------------------------------------

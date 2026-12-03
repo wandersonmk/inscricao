@@ -73,49 +73,49 @@
 }
 
 @layer components {
-  /* Botão principal do site público (referência: Stripe). Violeta sólido,
-     uma linha de luz por dentro e sombra em camadas. No hover, um brilho
-     passa uma vez. Arredondado em pílula; nos cartões, troque com rounded-xl. */
+  /* Botão principal do site público: degradê do preto ao roxo (as cores da
+     logo, pedido do dono 02/12/2026), uma linha de luz por dentro e sombra
+     em camadas. Uma faixa de luz passa sozinha de tempos em tempos, para
+     chamar o clique (parada com "reduzir movimento" e no botão desativado).
+     Arredondado em pílula; nos cartões, troque com rounded-xl. */
   .botao-site {
-    @apply relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full bg-violet-600 px-6 text-[15px] text-white transition-[background-color,transform] duration-200 ease-out hover:bg-violet-700 motion-safe:active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80;
+    @apply relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full px-6 text-[15px] text-white transition-[filter,transform,box-shadow] duration-200 ease-out motion-safe:active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80;
+    background-color: #1c1033;
+    background-image: linear-gradient(135deg, #0d0a14 0%, #2e1065 45%, #7c3aed 100%);
     box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.18),
-      0 1px 2px rgb(76 29 149 / 0.3),
-      0 10px 24px -8px rgb(124 58 237 / 0.55);
+      inset 0 1px 0 rgb(255 255 255 / 0.14),
+      0 1px 2px rgb(15 10 30 / 0.4),
+      0 10px 24px -8px rgb(76 29 149 / 0.6);
+  }
+  .botao-site:hover {
+    filter: brightness(1.15);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.14),
+      0 1px 2px rgb(15 10 30 / 0.4),
+      0 14px 28px -8px rgb(91 33 182 / 0.7);
   }
   .botao-site::after {
     content: '';
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.22) 50%, transparent 65%);
-    transform: translateX(-120%);
+    background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.35) 50%, transparent 70%);
+    transform: translateX(-130%);
   }
   @media (prefers-reduced-motion: no-preference) {
     .botao-site::after {
-      transition: transform 0.8s ease;
+      animation: brilho-botao 3.5s ease-in-out infinite;
     }
-    .botao-site:hover::after {
-      transform: translateX(120%);
+    .botao-site:disabled::after {
+      animation: none;
     }
   }
-  /* Variante do preenchimento da matrícula e do pagamento: degradê do preto
-     ao roxo, as cores da logo (class="botao-site botao-escuro"). */
+  /* `botao-escuro` era a variante escura; hoje o .botao-site já é escuro.
+     Fica como apelido do mesmo fundo, para nenhum botão que ainda use só
+     ela ficar sem cor. */
   .botao-escuro {
     background-color: #1c1033;
-    background-image: linear-gradient(110deg, #0d0a14 0%, #2e1065 48%, #7c3aed 100%);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.14),
-      0 1px 2px rgb(15 10 30 / 0.4),
-      0 10px 24px -8px rgb(76 29 149 / 0.6);
-    transition: filter 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
-  }
-  .botao-escuro:hover {
-    filter: brightness(1.15);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.14),
-      0 1px 2px rgb(15 10 30 / 0.4),
-      0 14px 28px -8px rgb(91 33 182 / 0.7);
+    background-image: linear-gradient(135deg, #0d0a14 0%, #2e1065 45%, #7c3aed 100%);
   }
 
   /* Cartão do site público: borda fina (a 1ª sombra) e sombra em camadas,
@@ -218,4 +218,15 @@
 }
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+/* Faixa de luz do .botao-site: atravessa o botão em ~1,4 s e espera ~2 s. */
+@keyframes brilho-botao {
+  0% {
+    transform: translateX(-130%);
+  }
+  40%,
+  100% {
+    transform: translateX(130%);
+  }
 }

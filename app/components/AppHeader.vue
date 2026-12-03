@@ -27,7 +27,7 @@ const linkMatricula = computed(() => (abertos.value.length === 1 ? `/matricula?c
         <NuxtLink
           v-if="abertos.length"
           :to="linkMatricula"
-          class="ml-2 inline-flex h-9 items-center gap-1.5 rounded-full bg-slate-900 px-4 text-sm text-white transition-[background-color,transform] duration-200 ease-out hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 motion-safe:active:scale-[0.97]"
+          class="botao-site ml-2 h-9 gap-1.5 px-4 text-sm"
         >
           Matricular-se
           <i class="fa-solid fa-chevron-right text-[10px]" aria-hidden="true" />

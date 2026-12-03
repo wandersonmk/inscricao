@@ -435,12 +435,13 @@ const duvidas = computed(() => [
   color: transparent;
 }
 
-/* Botão principal: degradê violeta → fúcsia e brilho que acompanha. */
+/* Botão principal: degradê do preto ao roxo (como todo .botao-site), um
+   pouco maior, que puxa mais roxo no hover. */
 .botao-destaque {
-  background-image: linear-gradient(120deg, #7c3aed 0%, #8b5cf6 40%, #a21caf 100%);
+  background-image: linear-gradient(135deg, #0d0a14 0%, #2e1065 40%, #7c3aed 75%, #8b5cf6 100%);
   background-size: 160% 100%;
   background-position: 0% 50%;
-  transition: background-position 0.5s ease, transform 0.2s ease-out, box-shadow 0.3s ease;
+  transition: background-position 0.5s ease, transform 0.2s ease-out, box-shadow 0.3s ease, filter 0.2s ease;
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.22),
     0 1px 2px rgb(76 29 149 / 0.3),

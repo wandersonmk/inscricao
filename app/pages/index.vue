@@ -2,12 +2,15 @@
 // Página inicial (referência: Stripe). Texto à esquerda e o cartão da turma à
 // direita, como um resumo de compra. Depois: como funciona, dúvidas e chamada final.
 // A pré-matrícula só aparece quando algum curso estiver aberto para ela.
+// As palestras com inscrição no ar entram junto das turmas abertas (cartão
+// verde, depois dos cursos); o "Palestras" do menu desce até a primeira.
 import { APP } from '~/constants/app'
 import { tomDaTurma } from '~/constants/turmas'
 
 useHead({ title: 'Inscrições' })
 
-const { data: cursos, error, status, refresh } = await useCursosPublicos()
+const [{ data: cursos, error, status, refresh }, { data: palestras }] = await Promise.all([useCursosPublicos(), usePalestrasPublicas()])
+const palestrasAbertas = computed(() => palestras.value.filter(p => p.situacao === 'aberta'))
 const abertos = computed(() => cursos.value.filter(c => c.aceitaMatricula))
 const comPre = computed(() => cursos.value.filter(c => c.aceitaPreMatricula))
 /** Um curso só: ele vira o destaque e os botões já levam direto para ele. */
@@ -17,16 +20,24 @@ const linkPrincipal = computed(() => (destaque.value ? `/matricula?curso=${desta
 const lotados = computed(() => cursos.value.filter(c => !c.aceitaMatricula && turmaLotada(c)))
 /** O que aparece nos cartões: as abertas primeiro, depois as lotadas. */
 const vitrine = computed(() => [...abertos.value, ...lotados.value])
-/** Várias turmas: um cartão por curso no topo e a seção "Turmas abertas" com os detalhes. */
-const variasTurmas = computed(() => vitrine.value.length > 1)
-/** 3 ou mais: a seção "Turmas abertas" fica com 3 colunas no computador. */
-const tresColunas = computed(() => vitrine.value.length >= 3)
+/** Várias turmas (ou alguma palestra): cartões lado a lado no topo. */
+const variasTurmas = computed(() => vitrine.value.length > 1 || palestras.value.length > 0)
+/** Cartões no topo: cursos e palestras. */
+const totalCartoes = computed(() => vitrine.value.length + palestras.value.length)
+/** 3 ou mais: os cartões ficam em 3 colunas no computador. */
+const tresColunas = computed(() => totalCartoes.value >= 3)
+/** Seção "Turmas abertas" com os detalhes: só com mais de um curso no topo. */
+const secaoTurmas = computed(() => variasTurmas.value && vitrine.value.length > 0)
+/** 3 ou mais cursos: a seção de detalhes fica com 3 colunas no computador. */
+const tresColunasDetalhes = computed(() => vitrine.value.length >= 3)
+/** Disponíveis agora (cursos e palestras com inscrição aberta). */
+const disponiveis = computed(() => abertos.value.length + palestrasAbertas.value.length)
 
 // As seções alternam fundo tingido e branco, com ou sem "Turmas abertas".
 const FUNDO_TINGIDO = 'border-y border-slate-900/[0.06] bg-gradient-to-b from-slate-50 via-slate-50 to-violet-50/60'
 const FUNDO_BRANCO = 'bg-white'
-const fundoComo = computed(() => (variasTurmas.value ? FUNDO_BRANCO : FUNDO_TINGIDO))
-const fundoLocal = computed(() => (variasTurmas.value ? FUNDO_TINGIDO : FUNDO_BRANCO))
+const fundoComo = computed(() => (secaoTurmas.value ? FUNDO_BRANCO : FUNDO_TINGIDO))
+const fundoLocal = computed(() => (secaoTurmas.value ? FUNDO_TINGIDO : FUNDO_BRANCO))
 const fundoDuvidas = fundoComo
 
 // Local das aulas: endereço, mapa e fotos das salas.
@@ -186,9 +197,9 @@ const duvidas = computed(() => [
         style="--atraso: 220ms"
       >
         <div class="mb-4 flex items-center gap-3 px-1">
-          <h2 class="shrink-0 text-sm font-medium text-slate-700">{{ abertos.length ? 'Turmas abertas' : 'Turmas' }}</h2>
+          <h2 class="shrink-0 text-sm font-medium text-slate-700">{{ disponiveis ? 'Turmas abertas' : 'Turmas' }}</h2>
           <span class="h-px flex-1 bg-gradient-to-r from-slate-900/10 to-transparent" aria-hidden="true" />
-          <AppSelo v-if="abertos.length" tom="sucesso" ponto>{{ abertos.length }} {{ abertos.length === 1 ? 'disponível' : 'disponíveis' }}</AppSelo>
+          <AppSelo v-if="disponiveis" tom="sucesso" ponto>{{ disponiveis }} {{ disponiveis === 1 ? 'disponível' : 'disponíveis' }}</AppSelo>
           <AppSelo v-else tom="aviso">Todas esgotadas</AppSelo>
         </div>
         <div class="flex flex-wrap justify-center gap-5">
@@ -200,10 +211,19 @@ const duvidas = computed(() => [
             class="w-full md:w-[calc((100%_-_1.25rem)/2)]"
             :class="{ 'lg:w-[calc((100%_-_2.5rem)/3)]': tresColunas }"
           />
+          <!-- Palestras (cartão verde), depois dos cursos; a 1ª é o destino do "Palestras" do menu -->
+          <InscricaoPalestraDestaque
+            v-for="(p, i) in palestras"
+            :id="i === 0 ? 'palestras' : undefined"
+            :key="p.codigo"
+            :palestra="p"
+            class="w-full scroll-mt-28 md:w-[calc((100%_-_1.25rem)/2)]"
+            :class="{ 'lg:w-[calc((100%_-_2.5rem)/3)]': tresColunas }"
+          />
         </div>
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3 px-1">
           <AppPagamentos />
-          <a href="#turmas" class="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-violet-700 transition-colors hover:bg-violet-50">
+          <a v-if="secaoTurmas" href="#turmas" class="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-violet-700 transition-colors hover:bg-violet-50">
             Ver detalhes das turmas
             <i class="fa-solid fa-chevron-down text-[9px]" aria-hidden="true" />
           </a>
@@ -239,20 +259,20 @@ const duvidas = computed(() => [
     </section>
 
     <!-- ============ Turmas abertas (só com várias turmas; fundo tingido) ============ -->
-    <section v-if="variasTurmas" id="turmas" class="scroll-mt-16 border-y border-slate-900/[0.06] bg-gradient-to-b from-slate-50 via-slate-50 to-violet-50/60" aria-labelledby="titulo-turmas">
+    <section v-if="secaoTurmas" id="turmas" class="scroll-mt-16 border-y border-slate-900/[0.06] bg-gradient-to-b from-slate-50 via-slate-50 to-violet-50/60" aria-labelledby="titulo-turmas">
       <div class="mx-auto w-full max-w-7xl px-4 py-20 sm:px-6 lg:py-28">
         <header class="mx-auto max-w-2xl text-center">
           <AppSelo tom="sucesso" ponto pulsar forma="pilula">Turmas abertas</AppSelo>
           <h2 id="titulo-turmas" class="mt-4 text-3xl font-medium tracking-[-0.025em] text-slate-950 sm:text-4xl">Escolha a sua turma</h2>
           <p class="mt-4 text-slate-600">Veja carga horária, datas e valor de cada curso antes de começar.</p>
         </header>
-        <div class="mt-14 grid items-stretch gap-6 md:grid-cols-2" :class="{ 'lg:grid-cols-3': tresColunas }">
+        <div class="mt-14 grid items-stretch gap-6" :class="vitrine.length > 1 ? ['md:grid-cols-2', { 'lg:grid-cols-3': tresColunasDetalhes }] : 'mx-auto max-w-xl'">
           <InscricaoCursoCartao
             v-for="(curso, i) in vitrine"
             :key="curso.id"
             :curso="curso"
             :tom="tomDaTurma(i)"
-            :colunas-detalhes="tresColunas ? 1 : 2"
+            :colunas-detalhes="tresColunasDetalhes ? 1 : 2"
             class="cartao-elevar"
           />
         </div>
@@ -459,6 +479,12 @@ const duvidas = computed(() => [
 .botao-vidro {
   @apply inline-flex items-center justify-center gap-2 rounded-full bg-white/70 px-7 text-[15px] text-slate-700 ring-1 ring-inset ring-slate-900/10 backdrop-blur-md transition-[color,background-color,transform,box-shadow] duration-200 ease-out hover:bg-white hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 motion-safe:active:scale-[0.97];
   box-shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 6px 16px -8px rgb(15 23 42 / 0.15);
+}
+/* Computador: acende com um halo violeta ao passar o mouse. */
+@media (hover: hover) and (pointer: fine) {
+  .botao-vidro:hover {
+    box-shadow: 0 0 0 3px rgb(139 92 246 / 0.16), 0 1px 2px rgb(15 23 42 / 0.05), 0 10px 26px -8px rgb(124 58 237 / 0.45), 0 0 22px rgb(167 139 250 / 0.35);
+  }
 }
 
 /* Dúvida aberta: contorno violeta e sombra um pouco maior. */

@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { APP } from '~/constants/app'
 
-// Início: atalhos da página e o botão de matrícula (só com turma aberta).
+// Início: atalhos da página ("Palestras" só com palestra no ar) e o botão de
+// matrícula (só com turma aberta).
 // Nas outras páginas: volta para o início.
 const rota = useRoute()
 const noInicio = computed(() => rota.path === '/')
 
-const { data: cursos } = await useCursosPublicos()
+const [{ data: cursos }, { data: palestras }] = await Promise.all([useCursosPublicos(), usePalestrasPublicas()])
 const abertos = computed(() => cursos.value.filter(c => c.aceitaMatricula))
 const linkMatricula = computed(() => (abertos.value.length === 1 ? `/matricula?curso=${abertos.value[0]!.id}` : '/matricula'))
 </script>
@@ -21,6 +22,7 @@ const linkMatricula = computed(() => (abertos.value.length === 1 ? `/matricula?c
       <!-- Os atalhos descem devagar até a seção (plugins/rolagem-suave). -->
       <nav v-if="noInicio" class="flex items-center gap-1 text-sm text-slate-600" aria-label="Atalhos">
         <a href="#" class="atalho hidden md:block">Início</a>
+        <a v-if="palestras.length" href="#palestras" class="atalho hidden md:block">Palestras</a>
         <a href="#como-funciona" class="atalho hidden md:block">Como funciona</a>
         <a href="#local" class="atalho hidden md:block">Local das aulas</a>
         <a href="#duvidas" class="atalho hidden md:block">Dúvidas</a>

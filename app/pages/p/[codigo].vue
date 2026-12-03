@@ -8,6 +8,9 @@
 // Asaas) e o ingresso sai quando o pagamento é aprovado (com o comprovante).
 // O link do QR Code (/p/<codigo>?ingresso=<código>) abre o mesmo ingresso.
 // O ingresso fica guardado neste navegador: voltando ao link, ele aparece.
+// Cada palestra é independente: o guardado leva o id da palestra; ingresso de
+// outra palestra (ou que não existe mais, ex.: link reaproveitado numa palestra
+// nova) é esquecido e a pessoa volta para a inscrição desta.
 // Em outro aparelho (ou se a pessoa fechou a página), "Recuperar meu ingresso"
 // devolve o ingresso com o WhatsApp e o primeiro nome usados na inscrição.
 definePageMeta({ layout: 'formulario' })
@@ -50,9 +53,14 @@ const ingresso = computed<IngressoPalestra | null>(() => {
   const codigoAtual = codigoIngresso.value
   if (!codigoAtual) return null
   const lido = ingressoAberto.value
-  if (lido && lido.ingresso === codigoAtual) return lido
+  if (lido && lido.ingresso === codigoAtual) return lido.palestra.codigo === codigo.value ? lido : null
   const local = ingressoLocal.value
-  return local && local.ingresso === codigoAtual ? local : null
+  return local && local.ingresso === codigoAtual && local.palestra.codigo === codigo.value ? local : null
+})
+/** O ?ingresso= é de outra palestra: esta página não mostra (cada palestra é independente). */
+const ingressoDeOutra = computed(() => {
+  const lido = ingressoAberto.value
+  return !!lido && lido.ingresso === codigoIngresso.value && lido.palestra.codigo !== codigo.value
 })
 const linkIngresso = computed(() => (ingresso.value ? linkDoIngresso(origem, ingresso.value.palestra.codigo, ingresso.value.ingresso) : ''))
 /** Na mesma palestra, ainda aberta: dá para inscrever mais alguém deste aparelho. */
@@ -88,6 +96,8 @@ useSeoMeta({
 
 // ---- Guardado neste navegador ---------------------------------------------------------
 interface Guardado {
+  /** Id da palestra (o mesmo link pode ser reaproveitado numa palestra nova). */
+  palestra?: string
   id?: string
   chave?: string
   nome: string
@@ -100,7 +110,14 @@ const chaveLocal = computed(() => `academy-palestra-${codigo.value}`)
 function lerGuardado(): Guardado | null {
   try {
     const salvo = JSON.parse(localStorage.getItem(chaveLocal.value) ?? 'null') as Guardado | null
-    return salvo && typeof salvo === 'object' && typeof salvo.nome === 'string' ? salvo : null
+    if (!salvo || typeof salvo !== 'object' || typeof salvo.nome !== 'string') return null
+    // Guardado de outra palestra com o mesmo link: não vale aqui.
+    const atual = palestra.value?.id
+    if (salvo.palestra && atual && salvo.palestra !== atual) {
+      esquecer()
+      return null
+    }
+    return salvo
   } catch {
     return null
   }
@@ -108,7 +125,7 @@ function lerGuardado(): Guardado | null {
 
 function guardar(g: Guardado) {
   try {
-    localStorage.setItem(chaveLocal.value, JSON.stringify(g))
+    localStorage.setItem(chaveLocal.value, JSON.stringify({ ...g, palestra: palestra.value?.id ?? g.palestra }))
   } catch { /* navegação privada: segue sem guardar */ }
 }
 
@@ -467,7 +484,17 @@ async function recuperar() {
   }
 }
 
+// O ingresso guardado neste aparelho não existe mais (palestra apagada e o link
+// reaproveitado) ou é de outra palestra: esquece e mostra a inscrição desta.
+function soltarIngressoInvalido() {
+  if (!ingressoNaoExiste.value && !ingressoDeOutra.value) return
+  const salvo = lerGuardado()
+  if (ingressoDeOutra.value || (salvo?.ingresso && salvo.ingresso === codigoIngresso.value)) irParaInscricao(false)
+}
+watch([ingressoNaoExiste, ingressoDeOutra], soltarIngressoInvalido)
+
 onMounted(() => {
+  soltarIngressoInvalido()
   const salvo = lerGuardado()
   if (!salvo || codigoIngresso.value) return
   // Já se inscreveu neste aparelho: abre o ingresso dele.

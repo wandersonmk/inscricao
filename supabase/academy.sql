@@ -3714,3 +3714,225 @@ begin
   return jsonb_build_object('id', v_i.id, 'chave', v_i.chave, 'status', v_i.status);
 end;
 $function$;
+
+-- 31 · Palestrantes, palestras no início e data travada (migrações academy_100 a academy_106)
+-- Palestrantes ficam num cadastro reaproveitado entre palestras (nome e "quem é");
+-- a palestra guarda os ids na ordem. "palestrante" (texto) continua com os nomes
+-- juntos ("A, B e C"). O início do site lista as palestras abertas junto das
+-- turmas (academy_palestras_vitrine). Palestra que já aconteceu fica como registro:
+-- data, hora e duração não mudam mais.
+
+-- academy_100_palestrantes
+create table public.academy_palestrantes (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null check (length(btrim(nome)) between 2 and 120),
+  sobre text check (sobre is null or length(btrim(sobre)) between 2 and 300),
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+create unique index academy_palestrantes_nome_unico on public.academy_palestrantes (lower(btrim(nome)));
+
+alter table public.academy_palestrantes enable row level security;
+create policy "academy: equipe gerencia palestrantes" on public.academy_palestrantes
+  for all to authenticated
+  using ((select public.academy_eh_equipe()))
+  with check ((select public.academy_eh_equipe()));
+
+revoke all on public.academy_palestrantes from anon, authenticated;
+grant select, insert, update, delete on public.academy_palestrantes to authenticated;
+
+-- academy_101_palestras_palestrantes
+alter table public.academy_palestras
+  add column palestrantes uuid[] not null default '{}'::uuid[];
+alter table public.academy_palestras
+  add constraint academy_palestras_palestrantes_check check (cardinality(palestrantes) <= 12);
+
+-- Leva para o cadastro os palestrantes que já estavam escritos nas palestras.
+insert into public.academy_palestrantes (nome)
+select distinct on (lower(btrim(p.palestrante))) btrim(p.palestrante)
+from public.academy_palestras p
+where p.palestrante is not null and length(btrim(p.palestrante)) between 2 and 120
+on conflict do nothing;
+
+update public.academy_palestras p
+set palestrantes = array[s.id]
+from public.academy_palestrantes s
+where p.palestrante is not null
+  and cardinality(p.palestrantes) = 0
+  and lower(btrim(s.nome)) = lower(btrim(p.palestrante));
+
+-- academy_102_palestras_painel_palestrantes
+-- Painel: a lista de palestras também traz os ids dos palestrantes (no fim).
+create or replace view public.academy_palestras_painel with (security_invoker = true) as
+ SELECT p.id,
+    p.codigo,
+    p.titulo,
+    p.descricao,
+    p.palestrante,
+    p.data_hora,
+    p.duracao_min,
+    p.local,
+    p.endereco,
+    p.link_mapa,
+    p.vagas,
+    p.campos,
+    p.aparencia,
+    p.ativo,
+    p.criado_em,
+    p.atualizado_em,
+    (COALESCE(c.concluidas, (0)::bigint))::integer AS concluidas,
+    (COALESCE(c.iniciadas, (0)::bigint))::integer AS iniciadas,
+    (COALESCE(c.desistiram, (0)::bigint))::integer AS desistiram,
+    (COALESCE(c.presentes, (0)::bigint))::integer AS presentes,
+    p.link_grupo,
+    p.valor,
+    (COALESCE(c.aguardando_pagamento, (0)::bigint))::integer AS aguardando_pagamento,
+    (COALESCE(c.pagas, (0)::bigint))::integer AS pagas,
+    (COALESCE(c.arrecadado, (0)::numeric))::numeric(12,2) AS arrecadado,
+    p.palestrantes
+   FROM (public.academy_palestras p
+     LEFT JOIN LATERAL ( SELECT count(*) FILTER (WHERE (i.status = 'concluida'::text)) AS concluidas,
+            count(*) FILTER (WHERE (i.status = 'iniciada'::text)) AS iniciadas,
+            count(*) FILTER (WHERE ((i.status = 'iniciada'::text) AND (i.atualizado_em < (now() - '00:30:00'::interval)))) AS desistiram,
+            count(*) FILTER (WHERE (i.presente_em IS NOT NULL)) AS presentes,
+            count(*) FILTER (WHERE (i.status = 'aguardando_pagamento'::text)) AS aguardando_pagamento,
+            count(*) FILTER (WHERE (i.pago_em IS NOT NULL)) AS pagas,
+            sum(i.valor) FILTER (WHERE (i.pago_em IS NOT NULL)) AS arrecadado
+           FROM public.academy_palestra_inscricoes i
+          WHERE (i.palestra_id = p.id)) c ON (true));
+
+-- academy_103_palestrantes_da_palestra
+-- Nome e "quem é" dos palestrantes, na ordem da palestra (para as funções
+-- públicas, que rodam como dono; quem chamar direto só vê o que a RLS deixa).
+create or replace function public.academy_palestrantes_da_palestra(ids uuid[])
+returns jsonb
+language sql
+stable
+set search_path to ''
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('nome', s.nome, 'sobre', s.sobre) order by array_position(ids, s.id)), '[]'::jsonb)
+  from public.academy_palestrantes s
+  where s.id = any(coalesce(ids, '{}'::uuid[]));
+$$;
+
+-- academy_104_palestra_publica_palestrantes
+-- Página da palestra: também devolve os palestrantes (nome e "quem é").
+CREATE OR REPLACE FUNCTION public.academy_palestra_publica(dados jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_p public.academy_palestras;
+  v_concluidas integer;
+  v_situacao text;
+  v_proxima jsonb;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  select * into v_p from public.academy_palestras p where p.codigo = lower(btrim(coalesce(dados ->> 'codigo', '')));
+  if not found then
+    return null;
+  end if;
+  select count(*) into v_concluidas from public.academy_palestra_inscricoes i
+  where i.palestra_id = v_p.id and i.status = 'concluida';
+  v_situacao := case
+    when not v_p.ativo then 'fechada'
+    when now() >= v_p.data_hora + make_interval(mins => coalesce(v_p.duracao_min, 120)) then 'encerrada'
+    when v_p.vagas is not null and v_concluidas >= v_p.vagas then 'lotada'
+    else 'aberta'
+  end;
+  if v_situacao <> 'aberta' then
+    select jsonb_build_object(
+      'codigo', o.codigo, 'titulo', o.titulo, 'palestrante', o.palestrante,
+      'data_hora', o.data_hora, 'duracao_min', o.duracao_min, 'local', o.local, 'valor', o.valor)
+    into v_proxima
+    from public.academy_palestras o
+    where o.id <> v_p.id
+      and o.ativo
+      and now() < o.data_hora + make_interval(mins => coalesce(o.duracao_min, 120))
+      and (o.vagas is null or o.vagas > (
+        select count(*) from public.academy_palestra_inscricoes i2
+        where i2.palestra_id = o.id and i2.status = 'concluida'))
+    order by o.data_hora
+    limit 1;
+  end if;
+  return jsonb_build_object(
+    'id', v_p.id, 'codigo', v_p.codigo, 'titulo', v_p.titulo, 'descricao', v_p.descricao,
+    'palestrante', v_p.palestrante, 'data_hora', v_p.data_hora, 'duracao_min', v_p.duracao_min,
+    'local', v_p.local, 'endereco', v_p.endereco, 'link_mapa', v_p.link_mapa,
+    'campos', case when v_situacao = 'aberta' then v_p.campos else '[]'::jsonb end,
+    'aparencia', v_p.aparencia,
+    'vagas_restantes', case when v_p.vagas is null then null else greatest(v_p.vagas - v_concluidas, 0) end,
+    'situacao', v_situacao,
+    'proxima', v_proxima,
+    'valor', v_p.valor,
+    'palestrantes', public.academy_palestrantes_da_palestra(v_p.palestrantes));
+end;
+$function$;
+
+-- academy_105_palestras_vitrine
+-- Site (início, "Turmas abertas"): palestras ativas que ainda não acabaram,
+-- da mais próxima para a mais distante (lotadas também, com a situação).
+create or replace function public.academy_palestras_vitrine(dados jsonb)
+returns jsonb
+language plpgsql
+stable security definer
+set search_path to ''
+as $$
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  return coalesce((
+    select jsonb_agg(x.item order by x.data_hora)
+    from (
+      select p.data_hora, jsonb_build_object(
+        'codigo', p.codigo,
+        'titulo', p.titulo,
+        'descricao', p.descricao,
+        'palestrante', p.palestrante,
+        'palestrantes', public.academy_palestrantes_da_palestra(p.palestrantes),
+        'data_hora', p.data_hora,
+        'duracao_min', p.duracao_min,
+        'local', p.local,
+        'valor', p.valor,
+        'vagas_restantes', case when p.vagas is null then null else greatest(p.vagas - c.n, 0) end,
+        'situacao', case when p.vagas is not null and c.n >= p.vagas then 'lotada' else 'aberta' end
+      ) as item
+      from public.academy_palestras p
+      cross join lateral (
+        select count(*)::integer as n from public.academy_palestra_inscricoes i
+        where i.palestra_id = p.id and i.status = 'concluida'
+      ) c
+      where p.ativo
+        and now() < p.data_hora + make_interval(mins => coalesce(p.duracao_min, 120))
+      order by p.data_hora
+      limit 12
+    ) x
+  ), '[]'::jsonb);
+end;
+$$;
+
+-- academy_106_palestra_trava_data
+-- Palestra que já aconteceu fica como registro: a data, a hora e a duração não
+-- mudam mais (para uma nova data, cria-se uma nova palestra).
+create or replace function public.academy_palestra_trava_data()
+returns trigger
+language plpgsql
+set search_path to ''
+as $$
+begin
+  if old.data_hora + make_interval(mins => coalesce(old.duracao_min, 120)) <= now()
+     and (new.data_hora is distinct from old.data_hora or new.duracao_min is distinct from old.duracao_min) then
+    raise exception 'palestra_encerrada' using hint = 'A palestra já aconteceu: crie uma nova palestra.';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger academy_palestras_trava_data
+  before update of data_hora, duracao_min on public.academy_palestras
+  for each row execute function public.academy_palestra_trava_data();

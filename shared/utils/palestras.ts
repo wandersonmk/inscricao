@@ -161,6 +161,26 @@ export function mesmoPrimeiroNome(digitado: unknown, inscrito: unknown): boolean
 
 // ---- Palestra paga ----------------------------------------------------------------------
 /** Menor valor que o Asaas cobra (Pix e cartão). */
+/** Limite de palestrantes numa palestra. */
+export const MAX_PALESTRANTES = 12
+
+/**
+ * Nomes dos palestrantes juntos para o texto da palestra ("A", "A e B",
+ * "A, B e C"). Passou de 120 letras: "A, B e mais 3". Sem nomes: null.
+ */
+export function textoPalestrantes(nomes: string[]): string | null {
+  const lista = nomes.map(n => n.trim().replace(/\s+/g, ' ')).filter(Boolean)
+  if (!lista.length) return null
+  const juntar = (itens: string[]) => (itens.length < 2 ? itens.join('') : `${itens.slice(0, -1).join(', ')} e ${itens.at(-1)}`)
+  const inteiro = juntar(lista)
+  if (inteiro.length <= 120) return inteiro
+  for (let n = lista.length - 1; n >= 1; n--) {
+    const curto = `${lista.slice(0, n).join(', ')} e mais ${lista.length - n}`
+    if (curto.length <= 120) return curto
+  }
+  return lista[0]!.slice(0, 120)
+}
+
 export const VALOR_MINIMO_PALESTRA = 5
 export const VALOR_MAXIMO_PALESTRA = 100000
 

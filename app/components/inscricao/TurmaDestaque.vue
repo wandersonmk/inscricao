@@ -35,17 +35,19 @@ const detalhes = computed(() => {
   <!-- Sem h-full: na fileira (flex-wrap) os cartões esticam juntos e ficam da mesma altura.
        Formato baixo e largo: ícone ao lado do nome, selos na linha do nome e
        os detalhes em etiquetas lado a lado. -->
+  <!-- Fundo em degradê bem suave na cor da turma (as palestras usam verde,
+       mais forte, para diferenciar). -->
   <article
     class="turma cartao-site relative flex flex-col overflow-hidden"
     :class="lotada ? 'esgotada' : 'cartao-elevar'"
+    :style="{ '--tom': props.tom.rgb }"
   >
-    <!-- Faixa e um véu bem leve da cor da turma no alto do cartão -->
+    <!-- Faixa da cor da turma no alto do cartão -->
     <span class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r" :class="[props.tom.faixa, { 'opacity-40': lotada }]" aria-hidden="true" />
-    <span class="veu pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-br" :class="props.tom.faixa" aria-hidden="true" />
 
     <div class="relative flex flex-1 flex-col px-5 pb-4 pt-[18px]">
-      <!-- Ícone + nome com os selos (situação e nível) na mesma linha: cartão
-           mais baixo. Só quebra para baixo do nome se não couber. -->
+      <!-- Ícone + nome à esquerda; os selos (situação e nível) no canto
+           direito. Só quebram para baixo do nome se não couberem. -->
       <div class="flex items-center gap-3">
         <span
           class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white"
@@ -54,12 +56,14 @@ const detalhes = computed(() => {
         >
           <i class="fa-solid fa-graduation-cap text-[14px]" />
         </span>
-        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+        <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <h3 class="min-w-0 text-[17px] font-medium leading-tight tracking-[-0.015em] text-slate-950">{{ props.curso.nome }}</h3>
-          <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
-          <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
-          <AppSelo v-else tom="sucesso" ponto pulsar>Aberta</AppSelo>
-          <AppSelo v-if="props.curso.nivel" tom="marca" icone="fa-solid fa-signal">{{ props.curso.nivel }}</AppSelo>
+          <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+            <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
+            <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
+            <AppSelo v-else tom="sucesso" ponto pulsar>Aberta</AppSelo>
+            <AppSelo v-if="props.curso.nivel" tom="marca" icone="fa-solid fa-signal">{{ props.curso.nivel }}</AppSelo>
+          </div>
         </div>
       </div>
 
@@ -116,25 +120,13 @@ const detalhes = computed(() => {
 </template>
 
 <style scoped>
-/* Véu da cor da turma: bem fraco e sumindo para baixo. */
-.veu {
-  opacity: 0.08;
-  mask-image: linear-gradient(to bottom, black, transparent);
+/* Degradê suave da cor da turma: mais forte no canto de cima, some no branco. */
+.turma {
+  background-image: linear-gradient(155deg, rgb(var(--tom) / 0.11) 0%, rgb(var(--tom) / 0.045) 42%, rgb(255 255 255 / 0) 85%);
 }
-/* Turma esgotada: fundo acinzentado e sem o véu colorido. */
+/* Turma esgotada: fundo acinzentado, sem a cor. */
 .esgotada {
   background-color: rgb(248 250 252);
-}
-.esgotada .veu {
-  display: none;
-}
-/* No hover o véu acende um pouco. */
-@media (prefers-reduced-motion: no-preference) {
-  .veu {
-    transition: opacity 0.3s ease;
-  }
-}
-.turma:hover .veu {
-  opacity: 0.13;
+  background-image: none;
 }
 </style>

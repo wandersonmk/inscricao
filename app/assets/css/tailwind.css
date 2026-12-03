@@ -88,12 +88,18 @@
       0 1px 2px rgb(15 10 30 / 0.4),
       0 10px 24px -8px rgb(76 29 149 / 0.6);
   }
-  .botao-site:hover {
-    filter: brightness(1.15);
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.14),
-      0 1px 2px rgb(15 10 30 / 0.4),
-      0 14px 28px -8px rgb(91 33 182 / 0.7);
+  /* Computador (mouse): o botão "acende" ao passar o mouse (mais claro, com
+     um halo violeta e a faixa de luz). No celular não tem hover. */
+  @media (hover: hover) and (pointer: fine) {
+    .botao-site:not(:disabled):hover {
+      filter: brightness(1.22) saturate(1.1);
+      box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.22),
+        0 0 0 3px rgb(139 92 246 / 0.2),
+        0 1px 2px rgb(15 10 30 / 0.4),
+        0 12px 30px -6px rgb(124 58 237 / 0.75),
+        0 0 26px rgb(139 92 246 / 0.45);
+    }
   }
   .botao-site::after {
     content: '';
@@ -111,6 +117,42 @@
     }
     .botao-site:disabled::after {
       animation: none;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .botao-site:not(:disabled):hover::after,
+    .botao-palestra:hover::after {
+      animation: brilho-botao 0.9s ease-in-out 1;
+    }
+  }
+
+  /* Botão verde das palestras (início): o mesmo jeito do .botao-site, em verde. */
+  .botao-palestra {
+    @apply relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-full px-6 text-[15px] text-white transition-[filter,transform,box-shadow] duration-200 ease-out motion-safe:active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2;
+    background-color: #047857;
+    background-image: linear-gradient(135deg, #064e3b 0%, #047857 55%, #059669 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.16),
+      0 1px 2px rgb(2 44 34 / 0.35),
+      0 10px 24px -8px rgb(5 150 105 / 0.6);
+  }
+  .botao-palestra::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.35) 50%, transparent 70%);
+    transform: translateX(-130%);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .botao-palestra:hover {
+      filter: brightness(1.15) saturate(1.1);
+      box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.22),
+        0 0 0 3px rgb(16 185 129 / 0.22),
+        0 1px 2px rgb(2 44 34 / 0.35),
+        0 12px 30px -6px rgb(5 150 105 / 0.75),
+        0 0 26px rgb(16 185 129 / 0.45);
     }
   }
   /* `botao-escuro` era a variante escura; hoje o .botao-site já é escuro.

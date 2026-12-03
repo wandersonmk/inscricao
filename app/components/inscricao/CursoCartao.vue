@@ -22,7 +22,11 @@ const gradeNaMatricula = computed(() => !!props.curso.gradeUrl && props.curso.ac
 </script>
 
 <template>
-  <article class="cartao-site relative flex h-full flex-col overflow-hidden">
+  <article
+    class="cartao-site relative flex h-full flex-col overflow-hidden"
+    :class="{ 'fundo-turma': props.tom && !lotada }"
+    :style="props.tom ? { '--tom': tom.rgb } : undefined"
+  >
     <span v-if="props.tom" class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r" :class="tom.faixa" aria-hidden="true" />
     <div class="flex items-center justify-between gap-3 border-b border-slate-900/[0.06] px-6 py-4">
       <span class="flex items-center gap-2.5 text-sm text-slate-500">
@@ -92,3 +96,10 @@ const gradeNaMatricula = computed(() => !!props.curso.gradeUrl && props.curso.ac
     </div>
   </article>
 </template>
+
+<style scoped>
+/* Várias turmas: degradê bem suave da cor da turma (igual ao cartão do topo). */
+.fundo-turma {
+  background-image: linear-gradient(160deg, rgb(var(--tom) / 0.09) 0%, rgb(var(--tom) / 0.035) 40%, rgb(255 255 255 / 0) 80%);
+}
+</style>

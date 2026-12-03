@@ -13,13 +13,36 @@ export type SituacaoPalestra = 'aberta' | 'lotada' | 'encerrada' | 'fechada'
  */
 export type StatusInscricaoPalestra = 'iniciada' | 'aguardando_pagamento' | 'concluida'
 
+/** Linha de public.academy_palestrantes (cadastro reaproveitado entre palestras). */
+export interface Palestrante {
+  id: string
+  nome: string
+  /** Quem é (ex.: "Fundador da Agzap, especialista em IA"). */
+  sobre: string | null
+}
+
+/** O que o público vê de cada palestrante (card do início e página da palestra). */
+export type PalestranteInfo = Pick<Palestrante, 'nome' | 'sobre'>
+
+/** Palestrante escolhido no editor (id vazio = novo, criado ao salvar a palestra). */
+export interface PalestranteEscolhido {
+  id: string | null
+  nome: string
+  sobre: string
+  /** "Quem é" como estava no cadastro (para salvar só se mudou). */
+  sobreOriginal?: string | null
+}
+
 /** Linha de public.academy_palestras (painel). */
 export interface Palestra {
   id: string
   codigo: string
   titulo: string
   descricao: string | null
+  /** Nomes dos palestrantes juntos ("A, B e C"): ingresso, painel e IA. */
   palestrante: string | null
+  /** Ids dos palestrantes (academy_palestrantes), na ordem escolhida. */
+  palestrantes: string[]
   /** Começo (ISO, com fuso). */
   data_hora: string
   /** Duração em minutos (vazio = 2 horas). */
@@ -76,6 +99,8 @@ export interface PalestraPublica {
   vagas_restantes: number | null
   /** Valor da inscrição (R$). Vazio = gratuita. */
   valor: number | null
+  /** Quem vai falar, na ordem da palestra (vazio: só o texto de "palestrante"). */
+  palestrantes?: PalestranteInfo[]
   situacao: SituacaoPalestra
   /** Inscrições fora do ar: a próxima palestra com inscrições abertas (se houver). */
   proxima?: ProximaPalestra | null
@@ -177,4 +202,20 @@ export interface RascunhoPalestra {
   cor: string | null
   /** O que a IA fez, para a equipe. */
   explicacao: string
+}
+
+/** Palestra na vitrine do site (início, junto das turmas abertas): GET /api/palestras. */
+export interface PalestraVitrine {
+  codigo: string
+  titulo: string
+  descricao: string | null
+  palestrante: string | null
+  palestrantes: PalestranteInfo[]
+  data_hora: string
+  duracao_min: number | null
+  local: string | null
+  /** Vazio = gratuita. */
+  valor: number | null
+  vagas_restantes: number | null
+  situacao: 'aberta' | 'lotada'
 }

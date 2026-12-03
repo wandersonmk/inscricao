@@ -4,12 +4,14 @@ import { origemDosFormularios } from '~/components/painel/formularios/LinkCurto.
 
 // Cadastro e edição de palestra (<PainelPalestrasEditor v-model :palestra
 // :rascunho @salvo />), em abas:
-// Palestra (título, palestrante, descrição, gratuita ou paga com o valor,
-// data, hora, duração, vagas e local) · Inscrição (campos extras a captar, nome e WhatsApp fixos, e o
+// Palestra (título, palestrantes do cadastro, descrição, gratuita ou paga com
+// o valor, data, hora, duração, vagas e local) · Inscrição (campos extras a captar, nome e WhatsApp fixos, e o
 // link do grupo, que aparece junto com o ingresso) ·
 // Link e aparência (link curto, inscrições abertas, cor e WhatsApp para
 // dúvidas). Com `rascunho` (montado pela IA), abre preenchido para a equipe
 // conferir. Ao salvar com erro, abre a aba onde está o problema.
+// Palestra que já aconteceu: data, hora e duração ficam travadas (registro);
+// para uma nova data, cria-se uma nova palestra (o banco também trava).
 const aberto = defineModel<boolean>({ default: false })
 const props = withDefaults(defineProps<{
   palestra: Palestra | null
@@ -61,7 +63,8 @@ const DURACOES = [
 
 interface Dados {
   titulo: string
-  palestrante: string
+  /** Na ordem em que aparecem; sem id = novo (entra no cadastro ao salvar). */
+  palestrantes: PalestranteEscolhido[]
   descricao: string
   /** DD/MM/AAAA */
   dia: string
@@ -94,13 +97,15 @@ const OPCOES_VALOR = [
 
 function emBranco(): Dados {
   return {
-    titulo: '', palestrante: '', descricao: '', dia: '', hora: '19:00', duracao: '120', vagas: '',
+    titulo: '', palestrantes: [], descricao: '', dia: '', hora: '19:00', duracao: '120', vagas: '',
     paga: false, valor: '', local: '', endereco: '', linkMapa: '', campos: [], linkGrupo: '', codigo: '', ativo: true,
     cor: APARENCIA_PALESTRA.cor, cor2: '', whatsapp: ''
   }
 }
 
 const f = ref<Dados>(emBranco())
+/** Já aconteceu (ao abrir): data, hora e duração travadas. */
+const encerrada = ref(false)
 const tentou = ref(false)
 const salvando = ref(false)
 const erroGeral = ref('')
@@ -142,11 +147,12 @@ watch(aberto, (agora) => {
   erroCodigoBanco.value = ''
   const p = props.palestra
   const r = props.rascunho
+  encerrada.value = !!p && fimDaPalestra(p).getTime() <= Date.now()
   if (p) {
     const partes = partesDaDataHora(p.data_hora)
     f.value = {
       titulo: p.titulo,
-      palestrante: p.palestrante ?? '',
+      palestrantes: p.palestrante && !p.palestrantes?.length ? [{ id: null, nome: p.palestrante, sobre: '' }] : [],
       descricao: p.descricao ?? '',
       dia: paraDigitado(partes?.dia),
       hora: partes?.hora ?? '',
@@ -166,12 +172,14 @@ watch(aberto, (agora) => {
       whatsapp: p.aparencia.whatsapp ? formatarTelefone(p.aparencia.whatsapp) : ''
     }
     codigoMexido.value = true
+    if (p.palestrantes?.length) void carregarPalestrantes(p.palestrantes)
   } else if (r) {
     const base = emBranco()
     f.value = {
       ...base,
       titulo: r.titulo,
-      palestrante: r.palestrante ?? '',
+      // Nome que a IA entendeu: se já estiver no cadastro, usa o de lá ao salvar.
+      palestrantes: r.palestrante ? [{ id: null, nome: r.palestrante, sobre: '' }] : [],
       descricao: r.descricao ?? '',
       dia: paraDigitado(r.data),
       hora: r.hora ?? '',
@@ -191,6 +199,16 @@ watch(aberto, (agora) => {
     codigoMexido.value = false
   }
 }, { immediate: true })
+
+/** Palestrantes da palestra (pelos ids, na ordem dela). */
+async function carregarPalestrantes(ids: string[]) {
+  const { data } = await supabase.from('academy_palestrantes').select('id, nome, sobre').in('id', ids)
+  const porId = new Map(((data ?? []) as Palestrante[]).map(p => [p.id, p]))
+  f.value.palestrantes = ids.flatMap((i) => {
+    const p = porId.get(i)
+    return p ? [{ id: p.id, nome: p.nome, sobre: p.sobre ?? '', sobreOriginal: p.sobre }] : []
+  })
+}
 
 watch(() => f.value.titulo, (titulo) => {
   if (!props.palestra && !codigoMexido.value) f.value.codigo = codigoDoTitulo(titulo)
@@ -234,8 +252,9 @@ function validar(): Partial<Record<CampoErro, string>> {
   const texto = (v: string) => v.trim().replace(/\s+/g, ' ')
   const titulo = texto(d.titulo)
   if (titulo.length < 2 || titulo.length > 160) e.titulo = titulo ? 'Use de 2 a 160 caracteres.' : 'Escreva o título da palestra.'
-  const palestrante = texto(d.palestrante)
-  if (palestrante && (palestrante.length < 2 || palestrante.length > 120)) e.palestrante = 'Use de 2 a 120 caracteres.'
+  const nomeRuim = d.palestrantes.find(p => texto(p.nome).length < 2 || texto(p.nome).length > 120)
+  if (nomeRuim) e.palestrante = 'Cada palestrante precisa de um nome com 2 a 120 caracteres.'
+  else if (d.palestrantes.some(p => p.sobre.trim() && (p.sobre.trim().length < 2 || p.sobre.trim().length > 300))) e.palestrante = 'O “quem é” de cada palestrante vai de 2 a 300 caracteres.'
   if (d.descricao.length > 2000) e.descricao = 'Use até 2.000 caracteres.'
   if (d.paga) {
     const valor = lerValorPalestra(d.valor)
@@ -248,6 +267,7 @@ function validar(): Partial<Record<CampoErro, string>> {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(d.hora)) e.hora = d.hora ? 'Hora inválida.' : 'Informe a hora.'
   // Palestra nova não pode começar no passado (editar uma antiga pode).
   if (!e.dia && !e.hora && !props.palestra && dataHora.value && new Date(dataHora.value) < new Date()) e.dia = 'Essa data e hora já passaram.'
+  if (encerrada.value && props.palestra && dataHora.value && new Date(dataHora.value).getTime() !== new Date(props.palestra.data_hora).getTime()) e.dia = 'Esta palestra já aconteceu: a data não muda. Crie uma nova palestra.'
   if (d.vagas.trim()) {
     const n = Number(d.vagas)
     if (!Number.isInteger(n) || n < 1 || n > 100000) e.vagas = 'De 1 a 100.000 (vazio = sem limite).'
@@ -278,6 +298,40 @@ const resumoData = computed(() => (dataHora.value
 const prefixoLink = computed(() => `${origemDosFormularios().replace(/^https?:\/\//, '')}/p/`)
 
 // ---- Salvar --------------------------------------------------------------------------------
+/**
+ * Garante os palestrantes no cadastro e devolve os ids na ordem: cria os novos
+ * (se o nome já existir, usa o que está lá) e salva o "quem é" que mudou.
+ * Falhou: null.
+ */
+async function salvarPalestrantes(lista: PalestranteEscolhido[]): Promise<string[] | null> {
+  const ids: string[] = []
+  for (const p of lista) {
+    const nome = p.nome.trim().replace(/\s+/g, ' ')
+    const sobre = p.sobre.trim().replace(/\s+/g, ' ') || null
+    if (p.id) {
+      if ((p.sobreOriginal ?? null) !== sobre) {
+        const { error } = await supabase.from('academy_palestrantes').update({ sobre, atualizado_em: new Date().toISOString() }).eq('id', p.id)
+        if (error) return null
+      }
+      ids.push(p.id)
+      continue
+    }
+    const { data, error } = await supabase.from('academy_palestrantes').insert({ nome, sobre }).select('id').single()
+    if (data) {
+      ids.push((data as { id: string }).id)
+      continue
+    }
+    if (error?.code !== '23505') return null
+    // Já existe com esse nome: usa o do cadastro (e completa o "quem é", se veio).
+    const { data: todos } = await supabase.from('academy_palestrantes').select('id, nome, sobre')
+    const achado = ((todos ?? []) as Palestrante[]).find(t => t.nome.trim().toLowerCase() === nome.toLowerCase())
+    if (!achado) return null
+    if (sobre && !achado.sobre) await supabase.from('academy_palestrantes').update({ sobre }).eq('id', achado.id)
+    ids.push(achado.id)
+  }
+  return [...new Set(ids)]
+}
+
 async function salvar() {
   tentou.value = true
   erroGeral.value = ''
@@ -297,9 +351,17 @@ async function salvar() {
   })
   if (!d.cor2) delete aparencia.cor2
   if (!d.whatsapp.trim()) delete aparencia.whatsapp
+  salvando.value = true
+  const ids = await salvarPalestrantes(d.palestrantes)
+  if (!ids) {
+    salvando.value = false
+    erroGeral.value = 'Não foi possível salvar os palestrantes. Tente de novo.'
+    return
+  }
   const linha = {
     titulo: texto(d.titulo),
-    palestrante: texto(d.palestrante),
+    palestrante: textoPalestrantes(d.palestrantes.map(p => p.nome)),
+    palestrantes: ids,
     descricao: d.descricao.trim() || null,
     data_hora: dataHora.value,
     duracao_min: d.duracao ? Number(d.duracao) : null,
@@ -312,10 +374,11 @@ async function salvar() {
     campos: camposDaPalestra(d.campos),
     codigo: d.codigo,
     ativo: d.ativo,
-    aparencia
+    aparencia,
+    // Já aconteceu: data e duração como estavam (o banco recusa mudar).
+    ...(encerrada.value && props.palestra ? { data_hora: props.palestra.data_hora, duracao_min: props.palestra.duracao_min } : {})
   }
 
-  salvando.value = true
   const { data, error } = props.palestra
     ? await supabase.from('academy_palestras').update({ ...linha, atualizado_em: new Date().toISOString() }).eq('id', props.palestra.id).select().single()
     : await supabase.from('academy_palestras').insert(linha).select().single()
@@ -324,6 +387,10 @@ async function salvar() {
     if (error.code === '23505' && `${error.message} ${error.details}`.includes('codigo')) {
       erroCodigoBanco.value = 'Esse link já está em uso em outra palestra. Escolha outro.'
       aba.value = 'link'
+      return
+    }
+    if (error.message?.includes('palestra_encerrada')) {
+      erroGeral.value = 'Esta palestra já aconteceu: a data não pode mudar. Para uma nova data, crie uma nova palestra.'
       return
     }
     erroGeral.value = 'Não foi possível salvar. Confira os dados e tente de novo.'
@@ -386,7 +453,7 @@ async function salvar() {
         <section class="space-y-3.5">
           <PainelSecaoTitulo icone="fa-microphone-lines" titulo="Palestra" texto="O que aparece no link de inscrição e no ingresso." />
           <AppInput v-model="f.titulo" label="Título" placeholder="Ex.: Inteligência Artificial no dia a dia" :maxlength="160" :erro="erros.titulo" />
-          <AppInput v-model="f.palestrante" label="Palestrante (opcional)" placeholder="Quem vai falar" :maxlength="120" :erro="erros.palestrante" />
+          <PainelPalestrasPalestrantes v-model="f.palestrantes" :erro="erros.palestrante" />
           <div>
             <label :for="idDescricao" class="mb-1.5 block text-sm text-muted-foreground">Descrição (opcional)</label>
             <textarea
@@ -439,13 +506,26 @@ async function salvar() {
 
         <section class="space-y-3.5 border-t border-border pt-6 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
           <PainelSecaoTitulo icone="fa-calendar-days" titulo="Quando e onde" texto="As inscrições fecham sozinhas quando a palestra termina." />
+          <!-- Já aconteceu: a data fica como registro -->
+          <div v-if="encerrada" class="rounded-xl border border-amber-500/30 bg-amber-500/[0.07] px-3.5 py-3 text-sm">
+            <p class="flex items-center gap-2 text-foreground">
+              <i class="fa-solid fa-lock text-[12px] text-amber-600 dark:text-amber-400" aria-hidden="true" />
+              {{ resumoData }}
+            </p>
+            <p class="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+              Esta palestra já aconteceu: a data, a hora e a duração ficam travadas para servir de registro. Para uma nova data, crie uma nova palestra.
+            </p>
+            <p v-if="erros.dia" class="mt-1.5 text-xs text-red-600 dark:text-red-400">{{ erros.dia }}</p>
+          </div>
           <div class="grid gap-3.5 sm:grid-cols-2">
-            <PainelDataPicker v-model="f.dia" label="Dia" :erro="erros.dia" />
-            <AppInput v-model="f.hora" type="time" label="Hora de começo" :erro="erros.hora" />
-            <AppSelect v-model="f.duracao" label="Duração" :opcoes="opcoesDuracao" placeholder="Não informar" permitir-vazio />
+            <template v-if="!encerrada">
+              <PainelDataPicker v-model="f.dia" label="Dia" :erro="erros.dia" />
+              <AppInput v-model="f.hora" type="time" label="Hora de começo" :erro="erros.hora" />
+              <AppSelect v-model="f.duracao" label="Duração" :opcoes="opcoesDuracao" placeholder="Não informar" permitir-vazio />
+            </template>
             <AppInput v-model="f.vagas" label="Vagas (opcional)" placeholder="Sem limite" inputmode="numeric" :maxlength="6" :erro="erros.vagas" />
           </div>
-          <p v-if="resumoData" class="flex items-center gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+          <p v-if="resumoData && !encerrada" class="flex items-center gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
             <i class="fa-regular fa-calendar text-violet-600 dark:text-violet-300" aria-hidden="true" />
             {{ resumoData }}
           </p>

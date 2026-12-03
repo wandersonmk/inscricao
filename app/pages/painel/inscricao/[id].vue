@@ -3,7 +3,20 @@ import { STATUS, TIPOS } from '~/constants/app'
 
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
 
-type Historico = Pick<Inscricao, 'id' | 'criada_em' | 'tipo' | 'curso_nome' | 'curso_sugerido' | 'status'>
+type Historico = Pick<Inscricao, 'id' | 'criada_em' | 'tipo' | 'curso_nome' | 'curso_sugerido' | 'status' | 'nome' | 'valor' | 'pagamento_confirmado_em'>
+
+/**
+ * Primeiro nome sem acento e em minúsculas ("Edjane Bessa M" -> "edjane").
+ * O histórico é da MESMA pessoa: o mesmo WhatsApp pode ter sido usado por
+ * outra (família, testes), e aí o primeiro nome é diferente.
+ */
+function primeiroNomeComparavel(nome: string | null | undefined) {
+  return (nome ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().split(/\s+/)[0] ?? ''
+}
+/** Só dígitos, ou null (seguro para usar no filtro `or` do banco). */
+function soDigitos(valor: string | null | undefined) {
+  return valor && /^\d+$/.test(valor) ? valor : null
+}
 
 const rota = useRoute()
 const supabase = useSupabase()
@@ -57,18 +70,23 @@ async function carregar() {
   }
   inscricao.value = data as Inscricao
 
+  // Inscrições da mesma pessoa: mesmo WhatsApp, ou mesmo CPF (se trocou de
+  // número), e sempre o mesmo primeiro nome.
+  const whats = soDigitos(data.whatsapp)
+  const cpf = soDigitos(data.cpf)
+  const consulta = supabase
+    .from('academy_inscricoes')
+    .select('id, criada_em, tipo, curso_nome, curso_sugerido, status, nome, valor, pagamento_confirmado_em')
   const [outras, curso] = await Promise.all([
-    supabase
-      .from('academy_inscricoes')
-      .select('id, criada_em, tipo, curso_nome, curso_sugerido, status')
-      .eq('whatsapp', data.whatsapp)
+    (whats && cpf ? consulta.or(`whatsapp.eq.${whats},cpf.eq.${cpf}`) : consulta.eq('whatsapp', data.whatsapp))
       .neq('id', id)
       .order('criada_em', { ascending: false }),
     data.curso_id
       ? supabase.from('academy_cursos').select('link_pagamento').eq('id', data.curso_id).maybeSingle()
       : Promise.resolve({ data: null })
   ])
-  historico.value = (outras.data ?? []) as Historico[]
+  const nomeDaPessoa = primeiroNomeComparavel(data.nome)
+  historico.value = ((outras.data ?? []) as Historico[]).filter(i => primeiroNomeComparavel(i.nome) === nomeDaPessoa)
   linkAtualDoCurso.value = (curso.data as { link_pagamento: string | null } | null)?.link_pagamento ?? null
   carregando.value = false
 }
@@ -77,6 +95,44 @@ onMounted(carregar)
 watch(() => rota.params.id, carregar)
 
 const primeiroNome = computed(() => inscricao.value?.nome.split(' ')[0] ?? '')
+
+// ---- Compras da pessoa (matrículas pagas, contando esta) ---------------------
+/** Matrículas pagas da pessoa, da mais antiga para a mais nova. Reage a aprovar/desfazer nesta tela. */
+const comprasDoAluno = computed(() => {
+  const todas: Historico[] = [...historico.value, ...(inscricao.value ? [inscricao.value] : [])]
+  const quando = (i: Historico) => i.pagamento_confirmado_em || i.criada_em
+  return todas
+    .filter(i => i.tipo === 'matricula' && i.status === 'pagamento_confirmado')
+    .sort((a, b) => quando(a).localeCompare(quando(b)))
+})
+/** Se esta matrícula está paga, qual compra ela é (1ª, 2ª...). */
+const posicaoDestaCompra = computed(() => {
+  const i = comprasDoAluno.value.findIndex(c => c.id === inscricao.value?.id)
+  return i >= 0 ? i + 1 : null
+})
+const resumoCompras = computed(() => {
+  const n = comprasDoAluno.value.length
+  const pos = posicaoDestaCompra.value
+  const cursos = (q: number) => `${q} ${q === 1 ? 'curso' : 'cursos'}`
+  const verde = 'border-green-500/30 bg-green-500/10 text-green-800 dark:text-green-200'
+  const violeta = 'border-violet-500/30 bg-violet-500/10 text-violet-800 dark:text-violet-200'
+  if (n === 0) {
+    return { titulo: 'Nenhum curso comprado ainda', texto: 'Ainda não tem matrícula paga com a escola.', classe: 'border-border bg-muted/40 text-foreground' }
+  }
+  if (pos === 1) {
+    return n === 1
+      ? { titulo: '1ª compra', texto: 'Primeiro curso comprado com a escola.', classe: verde }
+      : { titulo: '1ª compra', texto: `Depois desta, comprou mais ${cursos(n - 1)}.`, classe: verde }
+  }
+  if (pos) {
+    return { titulo: `${pos}ª compra`, texto: `Cliente que voltou: já tinha comprado ${cursos(pos - 1)} antes desta.`, classe: violeta }
+  }
+  return {
+    titulo: `${cursos(n)} ${n === 1 ? 'comprado' : 'comprados'}`,
+    texto: `Já é cliente da escola. Se pagar esta, será a ${n + 1}ª compra.`,
+    classe: violeta
+  }
+})
 /** Link reserva do curso (InfinitePay), quando houver. */
 const linkPagamento = computed(() => linkAtualDoCurso.value || inscricao.value?.link_pagamento || null)
 
@@ -434,24 +490,40 @@ async function mudarStatus(novo: StatusInscricao) {
             </div>
           </section>
 
+          <!-- Histórico da PESSOA (mesmo nome + mesmo WhatsApp ou CPF): quantas
+               vezes já comprou e os outros cursos em que se inscreveu. -->
           <section class="cartao-painel p-5">
-            <header class="flex items-center gap-3">
-              <span class="icone-secao" aria-hidden="true"><i class="fa-solid fa-clock-rotate-left" /></span>
-              <h2 class="text-[15px] font-medium">Outras inscrições deste WhatsApp</h2>
+            <header class="flex items-start gap-3">
+              <span class="icone-secao" aria-hidden="true"><i class="fa-solid fa-user-graduate" /></span>
+              <div class="min-w-0">
+                <h2 class="text-[15px] font-medium">Histórico de {{ primeiroNome }}</h2>
+                <p class="mt-0.5 text-xs text-muted-foreground">Mesmo nome, com o mesmo WhatsApp ou CPF</p>
+              </div>
             </header>
-            <p v-if="!historico.length" class="mt-4 rounded-xl bg-muted/50 px-3 py-3 text-center text-sm text-muted-foreground">Nenhuma.</p>
-            <ul v-else class="mt-3 space-y-1">
+
+            <div class="mt-4 flex items-center gap-3 rounded-xl border px-3.5 py-3" :class="resumoCompras.classe">
+              <span class="min-w-[1.5rem] text-center text-2xl font-semibold tabular-nums leading-none">{{ comprasDoAluno.length }}</span>
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-medium leading-snug">{{ resumoCompras.titulo }}</p>
+                <p class="mt-0.5 text-xs leading-snug opacity-80">{{ resumoCompras.texto }}</p>
+              </div>
+            </div>
+
+            <p class="mt-4 text-xs font-medium text-muted-foreground">Outras inscrições</p>
+            <p v-if="!historico.length" class="mt-2 rounded-xl bg-muted/50 px-3 py-3 text-center text-sm text-muted-foreground">Nenhuma outra inscrição.</p>
+            <ul v-else class="mt-1 space-y-1">
               <li v-for="item in historico" :key="item.id">
                 <NuxtLink
                   :to="`/painel/inscricao/${item.id}`"
                   class="group -mx-2 block rounded-xl px-2 py-2.5 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
                 >
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="group-hover:text-violet-700 dark:group-hover:text-violet-300">{{ TIPOS[item.tipo] }}</span>
-                    <InscricaoStatusEtiqueta :status="item.status" />
+                  <div class="flex items-start justify-between gap-2">
+                    <span class="min-w-0 line-clamp-2 group-hover:text-violet-700 dark:group-hover:text-violet-300">{{ item.curso_nome || item.curso_sugerido || 'Curso não informado' }}</span>
+                    <InscricaoStatusEtiqueta :status="item.status" class="shrink-0" />
                   </div>
-                  <p class="mt-1 line-clamp-1 text-muted-foreground">{{ item.curso_nome || item.curso_sugerido }}</p>
-                  <p class="mt-1 text-xs text-muted-foreground">{{ formatarDataHora(item.criada_em) }}</p>
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    {{ TIPOS[item.tipo] }}<template v-if="item.tipo === 'matricula' && item.valor != null"> · {{ formatarMoeda(item.valor) }}</template> · {{ formatarDataHora(item.criada_em) }}
+                  </p>
                 </NuxtLink>
               </li>
             </ul>

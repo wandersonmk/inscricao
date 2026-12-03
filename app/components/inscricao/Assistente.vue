@@ -568,7 +568,7 @@ function aviso(campo: CampoInscricao): string | undefined {
             </button>
             <button
               type="submit"
-              class="botao-site group min-h-[3rem] flex-1 rounded-xl px-5 py-2.5 text-center leading-snug"
+              class="botao-site botao-escuro group min-h-[3rem] flex-1 rounded-xl px-5 py-2.5 text-center leading-snug"
               :disabled="enviando"
             >
               <span v-if="enviando" class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden="true" />

@@ -241,7 +241,7 @@ const etapas = [
             :href="props.resultado.linkPagamento"
             target="_blank"
             rel="noopener"
-            class="botao-site mt-5 h-12 w-full whitespace-nowrap rounded-xl px-4"
+            class="botao-site botao-escuro mt-5 h-12 w-full whitespace-nowrap rounded-xl px-4"
           >
             <i class="fa-solid fa-lock text-sm" aria-hidden="true" />
             Pagar via Pix ou cartão de crédito

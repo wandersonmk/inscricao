@@ -37,7 +37,7 @@ onBeforeUnmount(() => clearTimeout(espera))
   <div>
     <button
       type="button"
-      class="botao-site h-12 w-full rounded-xl px-4 text-base"
+      class="botao-site botao-escuro h-12 w-full rounded-xl px-4 text-base"
       :class="{ '!bg-emerald-600': copiado }"
       @click="aoTocar"
     >

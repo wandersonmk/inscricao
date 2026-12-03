@@ -278,7 +278,7 @@ async function pagarNaPaginaDoAsaas() {
         <span>{{ erroGeral }}</span>
       </p>
 
-      <button type="submit" class="botao-site h-12 w-full rounded-xl px-4 text-base" :disabled="enviando">
+      <button type="submit" class="botao-site botao-escuro h-12 w-full rounded-xl px-4 text-base" :disabled="enviando">
         <i :class="enviando ? 'fa-solid fa-circle-notch fa-spin' : 'fa-solid fa-lock'" class="text-sm" aria-hidden="true" />
         <template v-if="enviando">Processando o pagamento…</template>
         <template v-else>

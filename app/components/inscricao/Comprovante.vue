@@ -85,7 +85,7 @@ async function compartilhar() {
                 v-if="url"
                 :href="url"
                 :download="nomeArquivo"
-                class="inline-flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-violet-600 px-4 text-[15px] text-white shadow-[0_8px_20px_-8px_rgb(124_58_237/0.7)] transition-colors hover:bg-violet-700 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/30"
+                class="botao-escuro inline-flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 text-[15px] text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-500/30"
                 @click="baixado = true"
               >
                 <i class="fa-solid fa-download text-sm" aria-hidden="true" />

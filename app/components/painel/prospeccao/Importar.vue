@@ -80,14 +80,26 @@ async function aoEscolher(arquivo: File | null | undefined) {
   }
 }
 
-/** Colunas pelo cabeçalho; sem a do telefone, a coluna com mais números de WhatsApp. */
+/**
+ * Colunas pelo cabeçalho. A do telefone é conferida pelo conteúdo: se outra
+ * coluna tem mais números válidos (ex.: "WhatsApp" só com o link "Abrir" e os
+ * números em "Telefone"), vale a que tem os números.
+ */
 function achaColunas() {
   const p = planilha.value
   if (!p) return
   const achadas = temCabecalho.value
     ? colunasPeloCabecalho(p.linhas[0] ?? [])
     : { whatsapp: -1, nome: -1, email: -1, cidade: -1, observacao: -1, curso: -1 }
-  if (achadas.whatsapp < 0) achadas.whatsapp = colunaComMaisTelefones(dados.value, p.colunas)
+  const melhor = colunaComMaisTelefones(dados.value, p.colunas)
+  if (melhor >= 0 && melhor !== achadas.whatsapp
+    && telefonesNaColuna(dados.value, melhor) > telefonesNaColuna(dados.value, achadas.whatsapp)) {
+    // A coluna dos números não fica também em outro campo.
+    for (const campo of Object.keys(achadas) as CampoPlanilha[]) {
+      if (achadas[campo] === melhor) achadas[campo] = -1
+    }
+    achadas.whatsapp = melhor
+  }
   colunas.value = achadas
 }
 watch(temCabecalho, () => { if (etapa.value === 'previa') achaColunas() })

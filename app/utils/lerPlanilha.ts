@@ -236,13 +236,18 @@ export function colunasPeloCabecalho(cabecalho: string[]): Record<CampoPlanilha,
   return achadas
 }
 
+/** Quantas das primeiras linhas têm WhatsApp válido na coluna. */
+export function telefonesNaColuna(linhas: string[][], coluna: number): number {
+  if (coluna < 0) return 0
+  return linhas.slice(0, 30).filter(l => whatsappDaCelula(l[coluna] ?? '')).length
+}
+
 /** Coluna que mais tem WhatsApp válido nas primeiras linhas (-1 = nenhuma). */
 export function colunaComMaisTelefones(linhas: string[][], colunas: number): number {
-  const amostra = linhas.slice(0, 30)
   let melhor = -1
   let maior = 0
   for (let j = 0; j < colunas; j++) {
-    const validos = amostra.filter(l => whatsappDaCelula(l[j] ?? '')).length
+    const validos = telefonesNaColuna(linhas, j)
     if (validos > maior) {
       maior = validos
       melhor = j

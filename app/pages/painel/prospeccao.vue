@@ -394,38 +394,55 @@ const SELECT_MARCAR = 'h-9 w-full cursor-pointer appearance-none rounded-lg bord
 
 <template>
   <div class="space-y-5">
-    <!-- Título, sininho e ações -->
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div class="min-w-0">
-        <div class="flex items-center gap-3">
-          <h1 class="text-xl font-semibold">Prospecção</h1>
-          <PainelProspeccaoSino alinhar="esquerda" />
-        </div>
-        <p class="mt-1 text-sm text-muted-foreground">
-          Suba a lista de contatos, ligue ou chame cada um e marque o resultado. O mesmo número nunca entra duas vezes.
-        </p>
-      </div>
-      <div class="flex flex-wrap items-end gap-2">
-        <div class="flex items-end gap-1.5">
-          <AppSelect
-            ref="campoAtendente"
-            class="w-48"
-            label="Quem está ligando"
-            :model-value="atendenteAtual"
-            :opcoes="opcoesAtendenteAtual"
-            :placeholder="opcoesAtendenteAtual.length ? 'Escolha' : 'Ninguém cadastrado'"
-            @update:model-value="trocarAtendente"
-          />
+    <!-- Topo numa linha só: título, sininho e abas à esquerda; quem liga, atualizar e importar à direita -->
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border">
+      <div class="flex min-w-0 items-center gap-3">
+        <h1 class="text-xl font-semibold">Prospecção</h1>
+        <PainelProspeccaoSino alinhar="esquerda" />
+        <div class="ml-1 flex gap-1 overflow-x-auto" role="tablist" aria-label="Prospecção">
           <button
+            v-for="a in ABAS"
+            :id="`aba-${a.valor}`"
+            :key="a.valor"
             type="button"
-            class="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Cadastrar e gerenciar quem liga"
-            title="Quem liga: cadastrar e gerenciar"
-            @click="atendentesAberto = true"
+            role="tab"
+            :aria-selected="aba === a.valor"
+            :aria-controls="`painel-${a.valor}`"
+            class="-mb-px inline-flex h-12 shrink-0 items-center gap-2 border-b-2 px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+            :class="aba === a.valor ? 'border-violet-600 text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'"
+            @click="aba = a.valor"
           >
-            <i class="fa-solid fa-user-gear text-sm" aria-hidden="true" />
+            <i class="fa-solid text-[12px]" :class="a.icone" aria-hidden="true" />
+            {{ a.titulo }}
+            <span
+              v-if="a.valor === 'follow-up' && followUp.total.value"
+              class="rounded-full bg-red-600 px-1.5 text-[11px] leading-[1.125rem] text-white tabular-nums"
+              :title="textoContatosParaLigar(followUp.total.value)"
+            >{{ contadorCurto(followUp.total.value) }}<span class="sr-only"> ({{ textoContatosParaLigar(followUp.total.value) }})</span></span>
           </button>
         </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 pb-2">
+        <label for="quem-esta-ligando" class="sr-only">Quem está ligando</label>
+        <AppSelect
+          id="quem-esta-ligando"
+          ref="campoAtendente"
+          class="w-52"
+          title="Quem está ligando"
+          :model-value="atendenteAtual"
+          :opcoes="opcoesAtendenteAtual"
+          :placeholder="opcoesAtendenteAtual.length ? 'Quem está ligando?' : 'Ninguém cadastrado'"
+          @update:model-value="trocarAtendente"
+        />
+        <button
+          type="button"
+          class="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Cadastrar e gerenciar quem liga"
+          title="Quem liga: cadastrar e gerenciar"
+          @click="atendentesAberto = true"
+        >
+          <i class="fa-solid fa-user-gear text-sm" aria-hidden="true" />
+        </button>
         <button
           type="button"
           class="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
@@ -440,30 +457,6 @@ const SELECT_MARCAR = 'h-9 w-full cursor-pointer appearance-none rounded-lg bord
           <i class="fa-solid fa-file-import text-xs" aria-hidden="true" /> Importar planilha
         </AppButton>
       </div>
-    </div>
-
-    <!-- Abas -->
-    <div class="flex gap-1 overflow-x-auto border-b border-border" role="tablist" aria-label="Prospecção">
-      <button
-        v-for="a in ABAS"
-        :id="`aba-${a.valor}`"
-        :key="a.valor"
-        type="button"
-        role="tab"
-        :aria-selected="aba === a.valor"
-        :aria-controls="`painel-${a.valor}`"
-        class="-mb-px inline-flex h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
-        :class="aba === a.valor ? 'border-violet-600 text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'"
-        @click="aba = a.valor"
-      >
-        <i class="fa-solid text-[12px]" :class="a.icone" aria-hidden="true" />
-        {{ a.titulo }}
-        <span
-          v-if="a.valor === 'follow-up' && followUp.total.value"
-          class="rounded-full bg-red-600 px-1.5 text-[11px] leading-[1.125rem] text-white tabular-nums"
-          :title="textoContatosParaLigar(followUp.total.value)"
-        >{{ contadorCurto(followUp.total.value) }}<span class="sr-only"> ({{ textoContatosParaLigar(followUp.total.value) }})</span></span>
-      </button>
     </div>
 
     <!-- Follow-up -->
@@ -521,14 +514,18 @@ const SELECT_MARCAR = 'h-9 w-full cursor-pointer appearance-none rounded-lg bord
             <AppSelect id="filtro-ordem" :model-value="ordem" :opcoes="OPCOES_ORDEM" @update:model-value="trocarOrdem" />
           </div>
         </div>
-        <div v-if="temFiltro" class="flex flex-wrap items-center gap-2">
+        <!-- Quantos contatos e, com filtro, o que está filtrando -->
+        <div v-if="temFiltro || (!carregando && contatos.length)" class="flex flex-wrap items-center gap-2 px-1">
+          <p v-if="!carregando && contatos.length" class="mr-auto text-sm text-muted-foreground">
+            <span class="tabular-nums text-foreground">{{ total.toLocaleString('pt-BR') }}</span> {{ total === 1 ? 'contato' : 'contatos' }}{{ temFiltro ? ' com esses filtros' : '' }}
+          </p>
           <span v-if="filtroImportacao" class="inline-flex items-center gap-1.5 rounded-full border border-violet-500/30 bg-violet-500/10 py-0.5 pl-2.5 pr-1 text-xs text-violet-800 dark:text-violet-200">
             <i class="fa-solid fa-file-excel text-[10px]" aria-hidden="true" /> Da importação: {{ filtroImportacao.arquivo }}
             <button type="button" class="flex h-6 w-6 items-center justify-center rounded-full hover:bg-violet-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500" aria-label="Tirar o filtro da importação" @click="filtroImportacao = null">
               <i class="fa-solid fa-xmark text-[10px]" aria-hidden="true" />
             </button>
           </span>
-          <AppButton variant="ghost" size="sm" @click="limparFiltros">
+          <AppButton v-if="temFiltro" variant="ghost" size="sm" @click="limparFiltros">
             <i class="fa-solid fa-xmark text-xs" aria-hidden="true" /> Limpar filtros
           </AppButton>
         </div>
@@ -570,9 +567,6 @@ const SELECT_MARCAR = 'h-9 w-full cursor-pointer appearance-none rounded-lg bord
       </div>
 
       <template v-else-if="contatos.length">
-        <p class="-mb-2 text-sm text-muted-foreground">
-          <span class="tabular-nums text-foreground">{{ total.toLocaleString('pt-BR') }}</span> {{ total === 1 ? 'contato' : 'contatos' }}{{ temFiltro ? ' com esses filtros' : '' }}
-        </p>
 
         <!-- Tabela (computador grande) -->
         <div class="cartao-painel hidden overflow-hidden xl:block">

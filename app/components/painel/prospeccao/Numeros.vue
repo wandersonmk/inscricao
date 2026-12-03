@@ -4,6 +4,8 @@
 // sucesso), contatos por resultado e por interesse (barras), por quem ligou
 // (contatos feitos, leads, fechamentos) e por curso. Respeita os filtros de
 // curso e de quem ligou; clicar numa pessoa ou num curso filtra a lista.
+// Os quadros de detalhe ficam recolhidos ("Ver detalhes") para a lista de
+// contatos aparecer logo; a escolha fica salva neste navegador.
 import type { NivelInteresse } from '#shared/types/formularios'
 import type { AtendenteProspeccao, AtendimentoProspeccao, ResumoProspeccao } from '#shared/types/prospeccao'
 import type { ItemBarra } from '~/components/painel/formularios/Barras.vue'
@@ -100,6 +102,17 @@ const porCurso = computed(() => {
   return [...mapa.values()].sort((a, b) => (a.id === 'sem' ? 1 : b.id === 'sem' ? -1 : b.total - a.total))
 })
 
+// ---- Detalhes recolhidos ------------------------------------------------------------------------
+const CHAVE_DETALHES = 'academy-prospeccao-detalhes'
+const detalhes = ref(false)
+onMounted(() => {
+  try { detalhes.value = localStorage.getItem(CHAVE_DETALHES) === '1' } catch { /* sem armazenamento */ }
+})
+function alternarDetalhes() {
+  detalhes.value = !detalhes.value
+  try { localStorage.setItem(CHAVE_DETALHES, detalhes.value ? '1' : '0') } catch { /* sem armazenamento */ }
+}
+
 const LINHA = 'flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500'
 </script>
 
@@ -123,7 +136,21 @@ const LINHA = 'flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left tex
       <PainelKpi rotulo="Sem sucesso" icone="fa-ban" tom="rosa" :valor="String(n.descartados)" detalhe="sem interesse ou perdidos" :carregando="carregando" :erro="erro" @tentar-de-novo="emit('tentar-de-novo')" />
     </div>
 
-    <div class="grid gap-3 lg:grid-cols-2 2xl:grid-cols-4">
+    <div class="flex justify-end">
+      <button
+        type="button"
+        class="inline-flex h-9 items-center gap-2 rounded-lg px-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+        :aria-expanded="detalhes"
+        aria-controls="prospeccao-detalhes"
+        @click="alternarDetalhes"
+      >
+        <i class="fa-solid fa-chart-bar text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" />
+        {{ detalhes ? 'Ocultar detalhes' : 'Ver detalhes (resultado, interesse, quem ligou e curso)' }}
+        <i class="fa-solid fa-chevron-down text-[10px] transition-transform" :class="{ 'rotate-180': detalhes }" aria-hidden="true" />
+      </button>
+    </div>
+
+    <div v-show="detalhes" id="prospeccao-detalhes" class="grid gap-3 lg:grid-cols-2 2xl:grid-cols-4">
       <PainelCartao titulo="Por resultado" subtitulo="Último contato de cada um" icone="fa-solid fa-chart-bar">
         <PainelFormulariosBarras :itens="porResultado" :unidade="['contato', 'contatos']" :total="n.total" :limite="7" :carregando="carregando" :erro="erro" vazio="Nenhum contato ainda." @tentar-de-novo="emit('tentar-de-novo')" />
       </PainelCartao>

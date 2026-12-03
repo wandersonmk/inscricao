@@ -104,10 +104,10 @@ onMounted(() => titulo.value?.focus({ preventScroll: true }))
 
 <template>
   <div class="boas-vindas cartao-site relative overflow-hidden">
-    <!-- Topo em degradê -->
-    <div class="relative overflow-hidden bg-gradient-to-br from-violet-700 via-fuchsia-600 to-pink-500 px-6 pb-10 pt-12 text-center text-white sm:px-10">
-      <div class="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/20 blur-3xl" aria-hidden="true" />
-      <div class="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-violet-300/30 blur-3xl" aria-hidden="true" />
+    <!-- Topo em degradê: do preto ao roxo (pedido do dono, 02/12/2026) -->
+    <div class="relative overflow-hidden bg-gradient-to-br from-black via-violet-950 to-violet-600 px-6 pb-10 pt-12 text-center text-white sm:px-10">
+      <div class="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-violet-400/25 blur-3xl" aria-hidden="true" />
+      <div class="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-white/5 blur-3xl" aria-hidden="true" />
 
       <div class="relative mx-auto h-20 w-20">
         <span

@@ -1,7 +1,8 @@
 // Comprovante de inscrição (imagem PNG), desenhado no navegador na tela de
-// parabéns da matrícula (<InscricaoComprovante />). Leva só o que a tela já
-// mostra: nome, curso, turma, local, forma de pagamento, valor e o número da
-// inscrição. Nada de CPF, endereço da pessoa ou dados do cartão.
+// parabéns da matrícula (<InscricaoComprovante />) e no ingresso da palestra
+// paga (com os textos de `textos`). Leva só o que a tela já mostra: nome,
+// curso, turma, local, forma de pagamento, valor e o número da inscrição.
+// Nada de CPF, endereço da pessoa ou dados do cartão.
 
 export interface DadosComprovante {
   nome: string
@@ -19,6 +20,19 @@ export interface DadosComprovante {
   whatsappEquipe: string | null
   /** Endereço do site, no rodapé. */
   site: string
+  /** Textos no lugar dos da matrícula (palestra paga). */
+  textos?: {
+    /** Selo verde (padrão: "Matrícula confirmada · pagamento aprovado"). */
+    selo?: string
+    /** Rótulo do nome (padrão: "Aluno(a)"). */
+    pessoa?: string
+    /** Rótulo do curso (padrão: "Curso"). */
+    item?: string
+    /** Rótulo do número (padrão: "Nº da inscrição"). */
+    numero?: string
+    /** Texto do "Próximo passo" (padrão: enviar para a equipe). */
+    proximoPasso?: string
+  }
 }
 
 /** Número curto da inscrição: os 8 primeiros caracteres do id, em maiúsculas. */
@@ -145,7 +159,7 @@ function desenhar(ctx: CanvasRenderingContext2D, d: DadosComprovante, logo: HTML
   y += 50 + 24
 
   // Selo verde: matrícula confirmada.
-  const selo = 'Matrícula confirmada · pagamento aprovado'
+  const selo = d.textos?.selo ?? 'Matrícula confirmada · pagamento aprovado'
   ctx.font = fonte(500, 26)
   const largSelo = ctx.measureText(selo).width + 28 + 32 + 12 + 28
   const xSelo = centro - largSelo / 2
@@ -190,13 +204,13 @@ function desenhar(ctx: CanvasRenderingContext2D, d: DadosComprovante, logo: HTML
 
   // Dados: itens inteiros e, lado a lado, os curtos.
   const itens: Item[] = [
-    { rotulo: 'Aluno(a)', texto: d.nome },
-    { rotulo: 'Curso', texto: d.curso || '—' },
+    { rotulo: d.textos?.pessoa ?? 'Aluno(a)', texto: d.nome },
+    { rotulo: d.textos?.item ?? 'Curso', texto: d.curso || '—' },
     ...d.turma.map(t => ({ ...t, metade: true })),
     { rotulo: 'Local', texto: d.local },
     { rotulo: 'Pagamento', texto: d.pagamento, metade: true },
     { rotulo: 'Valor pago', texto: formatarMoeda(d.valor), metade: true, destaque: true },
-    { rotulo: 'Nº da inscrição', texto: d.numero, metade: true },
+    { rotulo: d.textos?.numero ?? 'Nº da inscrição', texto: d.numero, metade: true },
     { rotulo: 'Emitido em', texto: EMITIDO.format(d.emitidoEm).replace(',', ' às'), metade: true }
   ]
   const vao = 40
@@ -234,9 +248,9 @@ function desenhar(ctx: CanvasRenderingContext2D, d: DadosComprovante, logo: HTML
   // Próximo passo.
   y += 8
   const titulo = 'Próximo passo'
-  const texto = d.whatsappEquipe
+  const texto = d.textos?.proximoPasso ?? (d.whatsappEquipe
     ? `Envie este comprovante para a nossa equipe no WhatsApp ${d.whatsappEquipe}. Com ele, damos andamento ao seu contrato.`
-    : 'Guarde este comprovante. A nossa equipe vai falar com você para dar andamento ao seu contrato.'
+    : 'Guarde este comprovante. A nossa equipe vai falar com você para dar andamento ao seu contrato.')
   ctx.font = fonte(400, 28)
   const linhas = quebrar(ctx, texto, larg - 64)
   const altCaixa = 32 + 30 + 14 + linhas.length * 40 + 28

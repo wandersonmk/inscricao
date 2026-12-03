@@ -13,7 +13,7 @@ const supabase = useSupabase()
 const rota = useRoute()
 const id = computed(() => String(rota.params.id ?? ''))
 
-const COLUNAS = 'id, palestra_id, nome, whatsapp, respostas, status, ingresso, presente_em, origem, dispositivo, criado_em, atualizado_em, concluido_em'
+const COLUNAS = 'id, palestra_id, nome, whatsapp, respostas, status, ingresso, presente_em, origem, dispositivo, valor, pagamento_meio, pago_em, criado_em, atualizado_em, concluido_em'
 
 const palestra = ref<PalestraPainel | null>(null)
 const inscricoes = ref<InscricaoPalestra[]>([])
@@ -65,13 +65,25 @@ onBeforeUnmount(() => clearInterval(relogio))
 // ---- Números --------------------------------------------------------------------------
 const estado = (i: InscricaoPalestra) => estadoDaInscricaoPalestra(i, agora.value)
 const contagem = computed(() => {
-  const c = { concluida: 0, desistiu: 0, preenchendo: 0, presentes: 0 }
+  const c = { concluida: 0, aguardando: 0, desistiu: 0, preenchendo: 0, presentes: 0, pagas: 0, recebido: 0 }
   for (const i of inscricoes.value) {
     c[estado(i)]++
     if (i.presente_em) c.presentes++
+    if (i.pago_em) {
+      c.pagas++
+      c.recebido += Number(i.valor ?? 0)
+    }
   }
   return c
 })
+/** Palestra paga (ou que já teve pagamento): mostra o que entrou. */
+const comPagamento = computed(() => (palestra.value?.valor ?? null) !== null || contagem.value.pagas > 0)
+const MEIOS_PAGAMENTO: Record<string, string> = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', outro: 'Outro' }
+/** "R$ 10,00 no Pix, 02/12/2026, 21:30" (vazio se não pagou). */
+function textoPago(i: InscricaoPalestra): string {
+  if (!i.pago_em) return ''
+  return `${formatarMoeda(Number(i.valor ?? 0))}${i.pagamento_meio ? ` no ${MEIOS_PAGAMENTO[i.pagamento_meio] ?? i.pagamento_meio}` : ''}, ${formatarDataHora(i.pago_em)}`
+}
 /** Dos que concluíram, quantos % compareceram (QR Code lido na entrada). */
 const taxaComparecimento = computed(() => (contagem.value.concluida ? Math.round((contagem.value.presentes / contagem.value.concluida) * 100) : null))
 const taxaConclusao = computed(() => {
@@ -89,6 +101,7 @@ const busca = ref('')
 const FILTROS = computed<{ valor: Filtro, rotulo: string, total: number }[]>(() => [
   { valor: 'todos', rotulo: 'Todos', total: inscricoes.value.length },
   { valor: 'concluida', rotulo: 'Concluíram', total: contagem.value.concluida },
+  ...(contagem.value.aguardando ? [{ valor: 'aguardando' as Filtro, rotulo: 'Aguardando pagamento', total: contagem.value.aguardando }] : []),
   { valor: 'desistiu', rotulo: 'Desistiram', total: contagem.value.desistiu },
   ...(contagem.value.preenchendo ? [{ valor: 'preenchendo' as Filtro, rotulo: 'Preenchendo', total: contagem.value.preenchendo }] : []),
   { valor: 'presentes', rotulo: 'Compareceram', total: contagem.value.presentes }
@@ -279,7 +292,10 @@ function relatorioPalestra(tipo: TipoExportacao): Relatorio | null {
       { rotulo: 'Concluíram', valor: String(c.concluida), detalhe: p.vagas ? `de ${p.vagas} vagas` : 'com ingresso' },
       { rotulo: 'Começaram e desistiram', valor: String(c.desistiu), detalhe: 'deixaram nome e WhatsApp' },
       { rotulo: 'Taxa de conclusão', valor: taxaConclusao.value === null ? '-' : `${taxaConclusao.value}%`, detalhe: 'de quem começou' },
-      { rotulo: 'Compareceram', valor: String(c.presentes), detalhe: c.concluida ? `${taxaComparecimento.value}% dos inscritos` : 'QR Code lido na entrada' }
+      { rotulo: 'Compareceram', valor: String(c.presentes), detalhe: c.concluida ? `${taxaComparecimento.value}% dos inscritos` : 'QR Code lido na entrada' },
+      ...(comPagamento.value
+        ? [{ rotulo: 'Recebido', valor: formatarMoeda(c.recebido), detalhe: `${c.pagas} ${c.pagas === 1 ? 'pagamento' : 'pagamentos'}${c.aguardando ? ` · ${c.aguardando} aguardando` : ''}` }]
+        : [])
     ],
     nota: [filtro.value === 'todos' ? 'Todos os inscritos' : `Filtro: ${rotuloFiltro}`, termo ? `Busca: "${termo}"` : ''].filter(Boolean).join(' · '),
     aba: 'Inscritos'
@@ -307,7 +323,7 @@ function relatorioPalestra(tipo: TipoExportacao): Relatorio | null {
   }
   return {
     ...base,
-    colunas: ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Situação', 'Ingresso', 'Compareceu', 'Compareceu em', 'Começou em', 'Concluiu em', 'Origem', ...p.campos.map(campo => campo.rotulo)],
+    colunas: ['Nome', 'WhatsApp', 'Link do WhatsApp', 'Situação', 'Ingresso', 'Compareceu', 'Compareceu em', 'Começou em', 'Concluiu em', 'Origem', ...(comPagamento.value ? ['Valor pago', 'Pago com', 'Pago em'] : []), ...p.campos.map(campo => campo.rotulo)],
     linhas: visiveis.value.map(i => [
       i.nome,
       formatarTelefone(i.whatsapp),
@@ -319,6 +335,9 @@ function relatorioPalestra(tipo: TipoExportacao): Relatorio | null {
       formatarDataHora(i.criado_em),
       i.concluido_em ? formatarDataHora(i.concluido_em) : '',
       i.origem ?? '',
+      ...(comPagamento.value
+        ? [i.pago_em ? Number(i.valor ?? 0) : '', i.pago_em && i.pagamento_meio ? MEIOS_PAGAMENTO[i.pagamento_meio] ?? i.pagamento_meio : '', i.pago_em ? formatarDataHora(i.pago_em) : '']
+        : []),
       ...p.campos.map(campo => respostaEmTexto(campo, i.respostas[campo.id]))
     ])
   }
@@ -387,6 +406,13 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
                 <span class="h-1.5 w-1.5 rounded-full" :class="situacao.ponto" aria-hidden="true" />
                 {{ situacao.rotulo }}
               </span>
+              <span
+                class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]"
+                :class="palestra.valor === null ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300'"
+              >
+                <i class="fa-solid text-[9px]" :class="palestra.valor === null ? 'fa-gift' : 'fa-ticket'" aria-hidden="true" />
+                {{ palestra.valor === null ? 'Palestra gratuita' : `Inscrição ${formatarMoeda(palestra.valor)}` }}
+              </span>
             </div>
             <ul class="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-muted-foreground">
               <li class="flex items-center gap-2">
@@ -432,7 +458,7 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
       </section>
 
       <!-- Números -->
-      <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div class="grid grid-cols-2 gap-3" :class="comPagamento ? 'lg:grid-cols-3 2xl:grid-cols-5' : 'xl:grid-cols-4'">
         <PainelKpi
           rotulo="Concluíram"
           icone="fa-ticket"
@@ -463,6 +489,15 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
           tom="azul"
           :valor="String(contagem.presentes)"
           :detalhe="contagem.concluida ? `de ${contagem.concluida} inscritos · ${taxaComparecimento}%` : 'QR Code lido na entrada'"
+          :carregando="carregando"
+        />
+        <PainelKpi
+          v-if="comPagamento"
+          rotulo="Recebido"
+          icone="fa-sack-dollar"
+          tom="esmeralda"
+          :valor="formatarMoeda(contagem.recebido)"
+          :detalhe="`${contagem.pagas} ${contagem.pagas === 1 ? 'pagou' : 'pagaram'}${contagem.aguardando ? ` · ${contagem.aguardando} aguardando pagamento` : ''}`"
           :carregando="carregando"
         />
       </div>
@@ -677,6 +712,7 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
               <span>Começou: {{ formatarDataHora(vendo.criado_em) }}</span>
               <span v-if="vendo.concluido_em">Concluiu: {{ formatarDataHora(vendo.concluido_em) }}</span>
               <span v-if="vendo.presente_em">Compareceu: {{ formatarDataHora(vendo.presente_em) }}</span>
+              <span v-if="vendo.pago_em">Pagou: {{ textoPago(vendo) }}</span>
               <span v-if="vendo.origem">Origem: {{ vendo.origem }}</span>
               <span v-if="vendo.dispositivo">{{ vendo.dispositivo }}</span>
             </p>
@@ -688,7 +724,10 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
             <i class="fa-solid fa-qrcode" aria-hidden="true" /> Abrir o ingresso
           </a>
         </div>
-        <p v-if="vendo.status !== 'concluida'" class="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+        <p v-if="vendo.status === 'aguardando_pagamento'" class="rounded-lg bg-violet-500/10 px-3 py-2 text-xs text-violet-800 dark:text-violet-200">
+          Respondeu tudo e ainda não pagou<template v-if="vendo.valor"> ({{ formatarMoeda(Number(vendo.valor)) }})</template>. O botão do WhatsApp já leva uma mensagem com o link para pagar.
+        </p>
+        <p v-else-if="vendo.status !== 'concluida'" class="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
           Parou depois do nome e do WhatsApp. O botão do WhatsApp já leva uma mensagem com o link para terminar.
         </p>
         <dl v-if="respostasDe(vendo).length" class="divide-y divide-border rounded-xl border border-border">

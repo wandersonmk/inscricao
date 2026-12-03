@@ -1,14 +1,17 @@
 <script setup lang="ts">
-// Pix do Asaas na confirmação da matrícula (<InscricaoPixAsaas :pix :valor />):
+// Pix do Asaas na confirmação da matrícula (<InscricaoPixAsaas :pix :valor />)
+// e no pagamento da palestra paga (assunto="inscrição"):
 // QR Code e copia e cola. Quem confere se o Pix caiu é a tela de confirmação
 // (useConferirPagamento), que troca para a de boas-vindas.
 // Celular: a pessoa paga no mesmo aparelho, então o passo 1 é copiar o código
 // (o QR Code fica escondido, para quem quiser pagar com outro celular).
 // Computador: QR Code grande ao lado dos passos; copiar fica logo abaixo.
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   pix: CobrancaPix
   valor: number | null
-}>()
+  /** O que o Pix confirma (nos textos da tela). */
+  assunto?: 'matrícula' | 'inscrição'
+}>(), { assunto: 'matrícula' })
 
 const validade = computed(() => (props.pix.expiraEm ? formatarDataHora(props.pix.expiraEm) : ''))
 const valorTexto = computed(() => (props.valor !== null ? formatarMoeda(props.valor) : ''))
@@ -45,7 +48,7 @@ const verQr = ref(false)
     <!-- Computador: QR Code grande e os passos ao lado -->
     <div class="hidden gap-5 sm:grid" :class="props.pix.qrCode ? 'sm:grid-cols-[192px_minmax(0,1fr)] sm:items-center' : ''">
       <div v-if="props.pix.qrCode" class="rounded-xl bg-white p-2 shadow-sm ring-1 ring-inset ring-slate-900/10">
-        <img :src="props.pix.qrCode" alt="QR Code do Pix da matrícula" width="176" height="176" class="h-44 w-44">
+        <img :src="props.pix.qrCode" :alt="`QR Code do Pix da ${props.assunto}`" width="176" height="176" class="h-44 w-44">
       </div>
       <ol class="space-y-3">
         <li class="flex gap-2.5">
@@ -93,7 +96,7 @@ const verQr = ref(false)
       </button>
       <div v-if="verQr" class="mt-2 flex justify-center sm:hidden">
         <div class="rounded-xl bg-white p-2 shadow-sm ring-1 ring-inset ring-slate-900/10">
-          <img :src="props.pix.qrCode" alt="QR Code do Pix da matrícula" width="208" height="208" class="h-52 w-52">
+          <img :src="props.pix.qrCode" :alt="`QR Code do Pix da ${props.assunto}`" width="208" height="208" class="h-52 w-52">
         </div>
       </div>
     </template>
@@ -106,7 +109,7 @@ const verQr = ref(false)
       </span>
       <p class="text-sm leading-snug">
         Aguardando o pagamento…
-        <span class="block text-[13px] text-violet-900">Assim que o Pix cair, sua matrícula é confirmada nesta tela.<template v-if="validade"> O código vale até {{ validade }}.</template></span>
+        <span class="block text-[13px] text-violet-900">Assim que o Pix cair, sua {{ props.assunto }} é confirmada nesta tela.<template v-if="validade"> O código vale até {{ validade }}.</template></span>
       </p>
     </div>
   </section>

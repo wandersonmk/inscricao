@@ -4,8 +4,10 @@
 // e o QR Code, que abre o próprio ingresso (/p/<codigo>?ingresso=<código>):
 // é ele que a equipe confere na entrada. Dá para baixar, compartilhar (no
 // celular), pôr na agenda e abrir o mapa. Se a palestra tem grupo, o botão
-// "Entrar no grupo" vem antes da imagem. Fica dentro de <FormularioPalco>
-// (cores --cor-forte e --cor-2-forte da palestra).
+// "Entrar no grupo" vem antes da imagem. Palestra paga: mostra o pagamento e
+// o comprovante (imagem PNG, o mesmo modelo do comprovante da matrícula).
+// Fica dentro de <FormularioPalco> (cores --cor-forte e --cor-2-forte da palestra).
+import type { DadosComprovante } from '~/utils/comprovante'
 const props = withDefaults(defineProps<{
   ingresso: IngressoPalestra
   /** O que vai no QR Code (endereço do ingresso). */
@@ -44,6 +46,57 @@ const textoAlternativo = computed(() => [
 const linkConversa = computed(() => (p.value.aparencia.whatsapp
   ? linkWhatsApp(p.value.aparencia.whatsapp, `Olá! Tenho o ingresso ${props.ingresso.ingresso} da palestra "${p.value.titulo}".`)
   : ''))
+
+// ---- Palestra paga: pagamento e comprovante ---------------------------------------------
+const pagamento = computed(() => props.ingresso.pagamento ?? null)
+const MEIOS: Record<string, string> = { pix: 'Pix', cartao: 'Cartão de crédito', dinheiro: 'Dinheiro', outro: 'Outro' }
+const textoPagamento = computed(() => {
+  const pg = pagamento.value
+  if (!pg) return ''
+  const quando = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
+    .format(new Date(pg.pago_em)).replace(',', ' às')
+  return [formatarMoeda(pg.valor), pg.meio ? `no ${MEIOS[pg.meio] ?? pg.meio}` : '', `em ${quando}`].filter(Boolean).join(' ')
+})
+const gerandoComprovante = ref(false)
+const erroComprovante = ref('')
+
+async function baixarComprovante() {
+  const pg = pagamento.value
+  if (!pg || gerandoComprovante.value) return
+  gerandoComprovante.value = true
+  erroComprovante.value = ''
+  try {
+    const dados: DadosComprovante = {
+      nome: props.ingresso.nome,
+      curso: p.value.titulo,
+      turma: [{ rotulo: 'Data', texto: dia.value }, { rotulo: 'Horário', texto: horario.value }],
+      local: lugar.value || 'A confirmar',
+      pagamento: pg.meio ? MEIOS[pg.meio] ?? pg.meio : 'Pagamento online',
+      valor: pg.valor,
+      numero: props.ingresso.ingresso,
+      emitidoEm: new Date(),
+      whatsappEquipe: null,
+      site: window.location.host,
+      textos: {
+        selo: 'Inscrição confirmada · pagamento aprovado',
+        pessoa: 'Participante',
+        item: 'Palestra',
+        numero: 'Ingresso',
+        proximoPasso: 'Guarde este comprovante. Na entrada da palestra, mostre o QR Code do seu ingresso.'
+      }
+    }
+    const blob = await gerarComprovante(dados)
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `comprovante-palestra-${p.value.codigo}-${props.ingresso.ingresso}.png`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+  } catch {
+    erroComprovante.value = 'Não foi possível gerar o comprovante agora. Tente de novo.'
+  } finally {
+    gerandoComprovante.value = false
+  }
+}
 
 /** Grupo da palestra (o link que a equipe cadastrou): ícone do WhatsApp ou do Telegram. */
 const grupo = computed(() => {
@@ -529,31 +582,31 @@ const classeSecundario = `${classeBotao} border border-slate-300 bg-white text-s
       Esta palestra já aconteceu.
     </p>
 
-    <!-- Grupo da palestra: o próximo passo logo depois da inscrição (antes do
-         ingresso, para aparecer sem rolar a tela no celular) -->
+    <!-- Grupo da palestra: uma linha só (ícone, texto curto e o botão), logo
+         depois da inscrição e antes do ingresso, sem empurrar a imagem para baixo -->
     <section
       v-if="grupo"
-      class="mx-auto mt-7 max-w-md rounded-2xl bg-emerald-50 px-4 py-5 text-center ring-1 ring-inset ring-emerald-600/20 sm:px-6"
+      class="mx-auto mt-6 flex max-w-md items-center gap-3 rounded-2xl bg-emerald-50 py-2.5 pl-3 pr-2.5 text-left ring-1 ring-inset ring-emerald-600/20"
       aria-labelledby="titulo-grupo"
     >
-      <span class="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-600/15" aria-hidden="true">
-        <i class="text-xl" :class="grupo.icone" />
+      <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-emerald-700 ring-1 ring-emerald-600/15" aria-hidden="true">
+        <i class="text-[19px]" :class="grupo.icone" />
       </span>
-      <h2 id="titulo-grupo" class="mt-3 text-[18px] font-medium leading-snug text-slate-950">
-        {{ novo ? 'Agora, entre no grupo da palestra' : 'Grupo da palestra' }}
-      </h2>
-      <p class="mx-auto mt-1.5 max-w-sm text-[15px] leading-relaxed text-slate-600">
-        Entre agora no grupo para aguardar mais informações. É por lá que vamos mandar os avisos da palestra.
-      </p>
+      <div class="min-w-0 flex-1">
+        <h2 id="titulo-grupo" class="text-[15px] font-medium leading-snug text-slate-950">
+          {{ novo ? 'Entre no grupo da palestra' : 'Grupo da palestra' }}
+        </h2>
+        <p class="text-[13px] leading-snug text-slate-600">Os avisos chegam por lá.</p>
+      </div>
       <a
         :href="grupo.url"
         target="_blank"
         rel="noopener"
-        class="mt-4 inline-flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl bg-emerald-700 px-5 text-[17px] font-normal text-white shadow-[0_10px_24px_-10px_rgb(4_120_87/0.7)] transition-[background-color,transform] hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-500/30 motion-safe:active:scale-[0.98]"
+        class="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-emerald-700 px-4 text-[15px] font-normal text-white shadow-[0_8px_18px_-10px_rgb(4_120_87/0.7)] transition-[background-color,transform] hover:bg-emerald-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-500/30 motion-safe:active:scale-[0.97]"
       >
-        <i class="text-[20px]" :class="grupo.icone" aria-hidden="true" />
-        {{ grupo.app ? `Entrar no grupo do ${grupo.app}` : 'Entrar no grupo' }}
-        <span class="sr-only">(abre em outra aba)</span>
+        Entrar
+        <i class="fa-solid fa-arrow-right text-[12px]" aria-hidden="true" />
+        <span class="sr-only">{{ grupo.app ? ` no grupo do ${grupo.app}` : ' no grupo' }} (abre em outra aba)</span>
       </a>
     </section>
 
@@ -630,6 +683,36 @@ const classeSecundario = `${classeBotao} border border-slate-300 bg-white text-s
         Falar com a equipe
       </a>
     </div>
+
+    <!-- Palestra paga: o pagamento e o comprovante -->
+    <section
+      v-if="pagamento"
+      class="mx-auto mt-6 max-w-md rounded-2xl border border-slate-200 bg-white/80 p-4 sm:p-5"
+      aria-labelledby="titulo-pagamento"
+    >
+      <div class="flex items-start gap-3">
+        <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/15" aria-hidden="true">
+          <i class="fa-solid fa-receipt text-[16px]" />
+        </span>
+        <div class="min-w-0">
+          <h2 id="titulo-pagamento" class="text-[16px] font-medium leading-snug text-slate-950">Pagamento confirmado</h2>
+          <p class="mt-0.5 text-[15px] leading-snug text-slate-600">{{ textoPagamento }}</p>
+        </div>
+      </div>
+      <button
+        type="button"
+        class="mt-4"
+        :class="classeSecundario"
+        :disabled="gerandoComprovante"
+        :aria-busy="gerandoComprovante || undefined"
+        @click="baixarComprovante"
+      >
+        <span v-if="gerandoComprovante" class="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-slate-400 border-t-transparent" aria-hidden="true" />
+        <i v-else class="fa-solid fa-file-invoice text-[16px] text-emerald-700" aria-hidden="true" />
+        {{ gerandoComprovante ? 'Gerando...' : 'Baixar comprovante de pagamento' }}
+      </button>
+      <p v-if="erroComprovante" class="mt-2 text-[14px] text-red-700" role="alert">{{ erroComprovante }}</p>
+    </section>
 
     <p class="mx-auto mt-5 max-w-md text-center text-[14px] leading-relaxed text-slate-500">
       <template v-if="urlImagem">No celular, também dá para tocar e segurar a imagem para salvar. </template>

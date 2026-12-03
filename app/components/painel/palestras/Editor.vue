@@ -4,8 +4,8 @@ import { origemDosFormularios } from '~/components/painel/formularios/LinkCurto.
 
 // Cadastro e edição de palestra (<PainelPalestrasEditor v-model :palestra
 // :rascunho @salvo />), em abas:
-// Palestra (título, palestrante, descrição, data, hora, duração, vagas e
-// local) · Inscrição (campos extras a captar, nome e WhatsApp fixos, e o
+// Palestra (título, palestrante, descrição, gratuita ou paga com o valor,
+// data, hora, duração, vagas e local) · Inscrição (campos extras a captar, nome e WhatsApp fixos, e o
 // link do grupo, que aparece junto com o ingresso) ·
 // Link e aparência (link curto, inscrições abertas, cor e WhatsApp para
 // dúvidas). Com `rascunho` (montado pela IA), abre preenchido para a equipe
@@ -19,10 +19,10 @@ const emit = defineEmits<{ salvo: [palestra: Palestra] }>()
 
 const supabase = useSupabase()
 
-type CampoErro = 'titulo' | 'palestrante' | 'descricao' | 'dia' | 'hora' | 'vagas' | 'local' | 'endereco' | 'linkMapa' | 'campos' | 'linkGrupo' | 'codigo' | 'whatsapp'
+type CampoErro = 'titulo' | 'palestrante' | 'descricao' | 'valor' | 'dia' | 'hora' | 'vagas' | 'local' | 'endereco' | 'linkMapa' | 'campos' | 'linkGrupo' | 'codigo' | 'whatsapp'
 type Aba = 'palestra' | 'inscricao' | 'link'
 const ABAS: { valor: Aba, titulo: string, icone: string, campos: CampoErro[] }[] = [
-  { valor: 'palestra', titulo: 'Palestra', icone: 'fa-microphone-lines', campos: ['titulo', 'palestrante', 'descricao', 'dia', 'hora', 'vagas', 'local', 'endereco', 'linkMapa'] },
+  { valor: 'palestra', titulo: 'Palestra', icone: 'fa-microphone-lines', campos: ['titulo', 'palestrante', 'descricao', 'valor', 'dia', 'hora', 'vagas', 'local', 'endereco', 'linkMapa'] },
   { valor: 'inscricao', titulo: 'Inscrição', icone: 'fa-list-check', campos: ['campos', 'linkGrupo'] },
   { valor: 'link', titulo: 'Link e aparência', icone: 'fa-link', campos: ['codigo', 'whatsapp'] }
 ]
@@ -70,6 +70,10 @@ interface Dados {
   /** Minutos ("" = não informar). */
   duracao: string
   vagas: string
+  /** Paga: a inscrição vai para o pagamento no Asaas (Pix ou cartão). */
+  paga: boolean
+  /** Valor da inscrição ("10" ou "10,50"). */
+  valor: string
   local: string
   endereco: string
   linkMapa: string
@@ -83,10 +87,15 @@ interface Dados {
   whatsapp: string
 }
 
+const OPCOES_VALOR = [
+  { paga: false, titulo: 'Gratuita', texto: 'Inscrição sem pagamento, com o selo “Palestra gratuita”.', icone: 'fa-gift', cor: 'text-emerald-600 dark:text-emerald-400' },
+  { paga: true, titulo: 'Paga', texto: 'Pix ou cartão pelo Asaas; o ingresso sai depois do pagamento.', icone: 'fa-ticket', cor: 'text-violet-600 dark:text-violet-300' }
+] as const
+
 function emBranco(): Dados {
   return {
     titulo: '', palestrante: '', descricao: '', dia: '', hora: '19:00', duracao: '120', vagas: '',
-    local: '', endereco: '', linkMapa: '', campos: [], linkGrupo: '', codigo: '', ativo: true,
+    paga: false, valor: '', local: '', endereco: '', linkMapa: '', campos: [], linkGrupo: '', codigo: '', ativo: true,
     cor: APARENCIA_PALESTRA.cor, cor2: '', whatsapp: ''
   }
 }
@@ -143,6 +152,8 @@ watch(aberto, (agora) => {
       hora: partes?.hora ?? '',
       duracao: p.duracao_min ? String(p.duracao_min) : '',
       vagas: p.vagas ? String(p.vagas) : '',
+      paga: p.valor !== null,
+      valor: p.valor !== null ? Number(p.valor).toFixed(2).replace('.', ',') : '',
       local: p.local ?? '',
       endereco: p.endereco ?? '',
       linkMapa: p.link_mapa ?? '',
@@ -226,6 +237,12 @@ function validar(): Partial<Record<CampoErro, string>> {
   const palestrante = texto(d.palestrante)
   if (palestrante && (palestrante.length < 2 || palestrante.length > 120)) e.palestrante = 'Use de 2 a 120 caracteres.'
   if (d.descricao.length > 2000) e.descricao = 'Use até 2.000 caracteres.'
+  if (d.paga) {
+    const valor = lerValorPalestra(d.valor)
+    if (valor === null) e.valor = d.valor.trim() ? 'Valor inválido. Ex.: 10 ou 10,50.' : 'Informe o valor da inscrição.'
+    else if (valor < VALOR_MINIMO_PALESTRA) e.valor = 'O mínimo para cobrar pelo Asaas é R$ 5,00.'
+    else if (valor > VALOR_MAXIMO_PALESTRA) e.valor = 'Até R$ 100.000,00.'
+  }
   if (!d.dia.trim()) e.dia = 'Escolha o dia.'
   else if (!doDigitado(d.dia)) e.dia = 'Data inválida.'
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(d.hora)) e.hora = d.hora ? 'Hora inválida.' : 'Informe a hora.'
@@ -287,6 +304,7 @@ async function salvar() {
     data_hora: dataHora.value,
     duracao_min: d.duracao ? Number(d.duracao) : null,
     vagas: d.vagas.trim() ? Number(d.vagas) : null,
+    valor: d.paga ? lerValorPalestra(d.valor) : null,
     local: texto(d.local),
     endereco: texto(d.endereco),
     link_mapa: d.linkMapa.trim() || null,
@@ -381,6 +399,41 @@ async function salvar() {
               :class="erros.descricao ? 'border-destructive' : 'border-border'"
             />
             <p v-if="erros.descricao" class="mt-1.5 text-xs text-red-600 dark:text-red-400">{{ erros.descricao }}</p>
+          </div>
+
+          <!-- Gratuita ou paga -->
+          <div class="space-y-3 border-t border-border pt-4">
+            <PainelSecaoTitulo icone="fa-ticket" titulo="Valor da inscrição" texto="Gratuita segue como sempre. Paga leva a pessoa ao pagamento no Asaas." />
+            <div class="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Valor da inscrição">
+              <label
+                v-for="opcao in OPCOES_VALOR"
+                :key="String(opcao.paga)"
+                class="flex cursor-pointer flex-col gap-1 rounded-lg border p-2.5 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-violet-500/50"
+                :class="f.paga === opcao.paga ? 'border-violet-500 bg-violet-500/10' : 'border-border bg-card hover:border-violet-400/60'"
+              >
+                <span class="flex items-center gap-2">
+                  <input v-model="f.paga" type="radio" name="palestra-valor" :value="opcao.paga" class="h-3.5 w-3.5 shrink-0 cursor-pointer accent-violet-500">
+                  <i class="fa-solid text-[12px]" :class="[opcao.icone, opcao.cor]" aria-hidden="true" />
+                  {{ opcao.titulo }}
+                </span>
+                <span class="text-xs leading-snug text-muted-foreground">{{ opcao.texto }}</span>
+              </label>
+            </div>
+            <template v-if="f.paga">
+              <AppInput
+                v-model="f.valor"
+                label="Valor (R$)"
+                placeholder="Ex.: 10,00"
+                inputmode="decimal"
+                autocomplete="off"
+                :maxlength="12"
+                class="sm:max-w-[14rem]"
+                :erro="erros.valor"
+              />
+              <p class="text-xs leading-relaxed text-muted-foreground">
+                A pessoa responde as perguntas, informa o CPF e paga com Pix ou cartão. O ingresso (e o comprovante) sai assim que o pagamento é aprovado. Mínimo de R$ 5,00; o Asaas desconta a taxa dele de cada pagamento.
+              </p>
+            </template>
           </div>
         </section>
 

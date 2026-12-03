@@ -6,10 +6,11 @@ import { origemDosFormularios } from '~/components/painel/formularios/LinkCurto.
 /** Parou há mais que isso sem terminar: conta como desistência. */
 export const MINUTOS_DESISTENCIA = 30
 
-export type EstadoInscricaoPalestra = 'concluida' | 'preenchendo' | 'desistiu'
+export type EstadoInscricaoPalestra = 'concluida' | 'aguardando' | 'preenchendo' | 'desistiu'
 
 export const ESTADO_INSCRICAO_PALESTRA: Record<EstadoInscricaoPalestra, { rotulo: string, icone: string, classe: string }> = {
   concluida: { rotulo: 'Concluiu', icone: 'fa-circle-check', classe: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
+  aguardando: { rotulo: 'Aguardando pagamento', icone: 'fa-hourglass-half', classe: 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300' },
   preenchendo: { rotulo: 'Preenchendo', icone: 'fa-pen', classe: 'border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300' },
   desistiu: { rotulo: 'Desistiu', icone: 'fa-person-walking-arrow-right', classe: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300' }
 }
@@ -21,10 +22,16 @@ export const SITUACAO_PALESTRA_PAINEL: Record<SituacaoPalestra, { rotulo: string
   fechada: { rotulo: 'Inscrições encerradas', classe: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300', ponto: 'bg-amber-500' }
 }
 
-/** Concluiu, ainda preenchendo (parou há pouco) ou desistiu. */
+/** Concluiu, aguardando o pagamento (palestra paga), ainda preenchendo (parou há pouco) ou desistiu. */
 export function estadoDaInscricaoPalestra(i: Pick<InscricaoPalestra, 'status' | 'atualizado_em'>, agora = Date.now()): EstadoInscricaoPalestra {
   if (i.status === 'concluida') return 'concluida'
+  if (i.status === 'aguardando_pagamento') return 'aguardando'
   return agora - new Date(i.atualizado_em).getTime() < MINUTOS_DESISTENCIA * 60_000 ? 'preenchendo' : 'desistiu'
+}
+
+/** "Gratuita" ou "R$ 10,00" (selo da palestra no painel). */
+export function textoValorPalestra(valor: number | null | undefined): string {
+  return valor === null || valor === undefined ? 'Gratuita' : formatarMoeda(Number(valor))
 }
 
 /** Endereço público da palestra (/p/<codigo>). */
@@ -37,7 +44,7 @@ export function linkDoIngressoNoPainel(codigo: string, ingresso: string): string
   return linkDoIngresso(origemDosFormularios(), codigo, ingresso)
 }
 
-/** Texto pronto para chamar a pessoa no WhatsApp (ingresso ou lembrete para terminar). */
+/** Texto pronto para chamar a pessoa no WhatsApp (ingresso, lembrete para pagar ou para terminar). */
 export function mensagemInscricaoPalestra(
   i: Pick<InscricaoPalestra, 'nome' | 'status' | 'ingresso'>,
   p: Pick<Palestra, 'titulo' | 'codigo' | 'data_hora'> & { link_grupo?: string | null }
@@ -48,6 +55,9 @@ export function mensagemInscricaoPalestra(
   if (i.status === 'concluida' && i.ingresso) {
     const grupo = p.link_grupo ? ` Entre também no grupo da palestra para receber os avisos: ${p.link_grupo}` : ''
     return `${oi} Sua inscrição na palestra "${p.titulo}" (${quando}) está confirmada. Seu ingresso com o QR Code: ${linkDoIngressoNoPainel(p.codigo, i.ingresso)}${grupo}`
+  }
+  if (i.status === 'aguardando_pagamento') {
+    return `${oi} Vi que você fez a inscrição na palestra "${p.titulo}" (${quando}), mas o pagamento ainda não caiu. Para pagar e receber o ingresso, é só entrar no link com o mesmo nome e WhatsApp: ${linkDaPalestra(p.codigo)}`
   }
   return `${oi} Vi que você começou a inscrição na palestra "${p.titulo}" (${quando}). Ainda dá tempo de garantir sua vaga: ${linkDaPalestra(p.codigo)}`
 }

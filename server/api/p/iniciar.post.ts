@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { InicioInscricaoPalestra, StatusInscricaoPalestra } from '#shared/types/palestras'
-import { limparNomePalestra, validarContatoPalestra, whatsappDaPalestra } from '#shared/utils/palestras'
+import { limparNomePalestra, mesmoPrimeiroNome, validarContatoPalestra, whatsappDaPalestra } from '#shared/utils/palestras'
 import { dispositivoDoAcesso } from '../../utils/acesso'
 import { chamarFuncaoSupabase, erroDoSupabase } from '../../utils/supabase'
 
@@ -8,8 +8,8 @@ import { chamarFuncaoSupabase, erroDoSupabase } from '../../utils/supabase'
 // WhatsApp). Já grava a inscrição como "iniciada": se a pessoa parar aqui, o
 // painel mostra que ela começou e desistiu. Devolve a chave para continuar
 // (fica só no navegador dela). Mesma palestra + mesmo WhatsApp = mesma
-// inscrição; se já estava concluída, devolve o ingresso só para o mesmo
-// navegador.
+// inscrição; se já estava concluída, devolve o ingresso para o mesmo
+// navegador ou para quem digitou o mesmo primeiro nome (recuperar o ingresso).
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -40,7 +40,7 @@ export default defineEventHandler(async (event): Promise<InicioInscricaoPalestra
   const ipHash = ip ? createHash('sha256').update(`${ip}:${academySegredo}`).digest('hex').slice(0, 32) : null
 
   try {
-    const r = await chamarFuncaoSupabase<{ id?: string, chave?: string, status: StatusInscricaoPalestra, ingresso?: string, outro_aparelho?: boolean }>(
+    const r = await chamarFuncaoSupabase<{ id?: string, chave?: string, status: StatusInscricaoPalestra, ingresso?: string, outro_aparelho?: boolean, nome?: string }>(
       'academy_palestra_iniciar', {
         dados: {
           segredo: academySegredo,
@@ -55,7 +55,14 @@ export default defineEventHandler(async (event): Promise<InicioInscricaoPalestra
           dispositivo: dispositivoDoAcesso(event)
         }
       })
-    return { id: r.id, chave: r.chave, status: r.status, ingresso: r.ingresso ?? null, outroAparelho: r.outro_aparelho === true }
+    // Já inscrito em outro aparelho: com o mesmo primeiro nome, o ingresso volta
+    // (a pessoa fechou a página ou trocou de celular). Senão, só o aviso.
+    if (r.outro_aparelho) {
+      return mesmoPrimeiroNome(corpo?.nome, r.nome) && r.ingresso
+        ? { status: 'concluida', ingresso: r.ingresso }
+        : { status: 'concluida', outroAparelho: true }
+    }
+    return { id: r.id, chave: r.chave, status: r.status, ingresso: r.ingresso ?? null }
   } catch (erro) {
     const motivo = erroDoSupabase(erro)?.message
     if (motivo === 'palestra_indisponivel') throw createError({ statusCode: 410, statusMessage: 'As inscrições para esta palestra estão encerradas.' })

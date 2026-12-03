@@ -10,7 +10,7 @@ import type { Relatorio, TipoExportacao } from '~/utils/relatorios'
 const supabase = useSupabase()
 const POR_PAGINA = 50
 const TABELA = 'academy_palestra_inscricoes'
-const COLUNAS = 'id, palestra_id, nome, whatsapp, respostas, status, ingresso, presente_em, origem, dispositivo, criado_em, atualizado_em, concluido_em, palestra:academy_palestras(id, titulo, codigo, data_hora, campos, link_grupo)'
+const COLUNAS = 'id, palestra_id, nome, whatsapp, respostas, status, ingresso, presente_em, origem, dispositivo, valor, pagamento_meio, pago_em, criado_em, atualizado_em, concluido_em, palestra:academy_palestras(id, titulo, codigo, data_hora, campos, link_grupo)'
 
 type PalestraDaLinha = Pick<Palestra, 'id' | 'titulo' | 'codigo' | 'data_hora' | 'campos' | 'link_grupo'>
 type Linha = InscricaoPalestra & { palestra: PalestraDaLinha | null }
@@ -18,6 +18,7 @@ type Linha = InscricaoPalestra & { palestra: PalestraDaLinha | null }
 // ---- Filtros -------------------------------------------------------------------------
 const OPCOES_ESTADO = [
   { valor: 'concluida', rotulo: 'Concluíram' },
+  { valor: 'aguardando', rotulo: 'Aguardando pagamento' },
   { valor: 'desistiu', rotulo: 'Desistiram' },
   { valor: 'preenchendo', rotulo: 'Preenchendo agora' }
 ]
@@ -55,6 +56,7 @@ function comFiltros<Q>(base: Q): Q {
   let q = daPalestra(base) as any
   const limite = limiteDesistencia()
   if (estadoFiltro.value === 'concluida') q = q.eq('status', 'concluida')
+  else if (estadoFiltro.value === 'aguardando') q = q.eq('status', 'aguardando_pagamento')
   else if (estadoFiltro.value === 'desistiu') q = q.eq('status', 'iniciada').lt('atualizado_em', limite)
   else if (estadoFiltro.value === 'preenchendo') q = q.eq('status', 'iniciada').gte('atualizado_em', limite)
 

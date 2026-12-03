@@ -1,13 +1,17 @@
 // Palestras: tipos usados pela página pública (/p/<codigo>), pelo servidor e
 // pelo painel. Nome e WhatsApp são fixos (primeiro passo da inscrição); os
 // campos extras usam o mesmo formato dos formulários (CampoFormulario).
+import type { CobrancaPix, MeioPagamento } from './academy'
 import type { AparenciaFormulario, CampoFormulario } from './formularios'
 
 /** Para o público: aberta, lotada (vagas acabaram), encerrada (já aconteceu) ou fechada (desligada). */
 export type SituacaoPalestra = 'aberta' | 'lotada' | 'encerrada' | 'fechada'
 
-/** iniciada = deixou nome e WhatsApp e não terminou; concluida = tem ingresso. */
-export type StatusInscricaoPalestra = 'iniciada' | 'concluida'
+/**
+ * iniciada = deixou nome e WhatsApp e não terminou; aguardando_pagamento =
+ * palestra paga, respondeu tudo e falta pagar; concluida = tem ingresso.
+ */
+export type StatusInscricaoPalestra = 'iniciada' | 'aguardando_pagamento' | 'concluida'
 
 /** Linha de public.academy_palestras (painel). */
 export interface Palestra {
@@ -28,6 +32,8 @@ export interface Palestra {
   link_grupo: string | null
   /** Vazio = sem limite. Cada inscrição concluída ocupa uma vaga. */
   vagas: number | null
+  /** Valor da inscrição em reais (pago pelo Asaas). Vazio = palestra gratuita. */
+  valor: number | null
   /** Campos extras escolhidos pela equipe. */
   campos: CampoFormulario[]
   aparencia: AparenciaFormulario
@@ -44,6 +50,12 @@ export interface PalestraPainel extends Palestra {
   /** Não terminaram e pararam há mais de 30 minutos. */
   desistiram: number
   presentes: number
+  /** Palestra paga: responderam tudo e ainda não pagaram. */
+  aguardando_pagamento: number
+  /** Palestra paga: quantas pagaram. */
+  pagas: number
+  /** Palestra paga: total recebido (R$). */
+  arrecadado: number
 }
 
 /** O que a página pública /p/<codigo> recebe. */
@@ -62,13 +74,17 @@ export interface PalestraPublica {
   campos: CampoFormulario[]
   aparencia: AparenciaFormulario
   vagas_restantes: number | null
+  /** Valor da inscrição (R$). Vazio = gratuita. */
+  valor: number | null
   situacao: SituacaoPalestra
   /** Inscrições fora do ar: a próxima palestra com inscrições abertas (se houver). */
   proxima?: ProximaPalestra | null
 }
 
 /** A próxima palestra com inscrições abertas, oferecida quando esta encerrou. */
-export type ProximaPalestra = Pick<PalestraPublica, 'codigo' | 'titulo' | 'palestrante' | 'data_hora' | 'duracao_min' | 'local'>
+export type ProximaPalestra = Pick<PalestraPublica, 'codigo' | 'titulo' | 'palestrante' | 'data_hora' | 'duracao_min' | 'local'> & {
+  valor?: number | null
+}
 
 /** Linha de public.academy_palestra_inscricoes (painel; sem a chave). */
 export interface InscricaoPalestra {
@@ -82,6 +98,11 @@ export interface InscricaoPalestra {
   presente_em: string | null
   origem: string | null
   dispositivo: 'celular' | 'computador' | 'tablet' | null
+  /** Palestra paga: valor cobrado (depois de pago, o valor que entrou). */
+  valor: number | null
+  pagamento_meio: MeioPagamento | null
+  /** Palestra paga: quando o pagamento foi confirmado. */
+  pago_em: string | null
   criado_em: string
   atualizado_em: string
   concluido_em: string | null
@@ -93,18 +114,38 @@ export interface IngressoPalestra {
   nome: string
   presente_em: string | null
   concluido_em: string | null
+  /** Palestra paga: o pagamento (para o comprovante). Gratuita: vazio. */
+  pagamento?: { valor: number, meio: MeioPagamento | null, pago_em: string } | null
   palestra: Pick<Palestra, 'codigo' | 'titulo' | 'palestrante' | 'data_hora' | 'duracao_min' | 'local' | 'endereco' | 'link_mapa' | 'aparencia'> & {
     /** Link do grupo (vazio = a palestra não tem grupo). */
     link_grupo?: string | null
   }
 }
 
-/** Resposta do POST /api/p/concluir. */
-export interface ConclusaoPalestra {
+/** Inscrição concluída: o ingresso e o link do grupo (botão "Entrar no grupo"). */
+export interface IngressoNovoPalestra {
   ingresso: string
-  /** Link do grupo da palestra (para o botão "Entrar no grupo"). */
   link_grupo: string | null
 }
+
+/** Pagamento aprovado: a inscrição virou ingresso. */
+export interface PagamentoPalestraPago extends IngressoNovoPalestra {
+  pago: true
+}
+
+/** Palestra paga esperando o pagamento: o valor e o Pix (vazio se o Asaas falhou). */
+export interface PagamentoPalestraAberto {
+  pago: false
+  valor: number
+  /** Só quando a tela pediu para gerar (POST /api/p/concluir ou /api/p/pagamento com gerarPix). */
+  pix?: CobrancaPix | null
+}
+
+/** Resposta do POST /api/p/pagamento (e do concluir de palestra paga). */
+export type PagamentoPalestra = PagamentoPalestraPago | PagamentoPalestraAberto
+
+/** Resposta do POST /api/p/concluir: o ingresso (gratuita) ou o pagamento (paga). */
+export type ConclusaoPalestra = IngressoNovoPalestra | { pagamento: PagamentoPalestra }
 
 /** Resposta do POST /api/p/iniciar (primeiro passo). */
 export interface InicioInscricaoPalestra {

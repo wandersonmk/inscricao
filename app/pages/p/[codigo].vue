@@ -4,8 +4,12 @@
 // a inscrição em dois passos: 1) nome e WhatsApp, que já ficam salvos como
 // "começou" (o painel vê quem desistiu no meio); 2) os campos que a equipe
 // escolheu, uma pergunta por vez. No fim, o ingresso com QR Code para baixar.
+// Palestra paga: depois das perguntas, o pagamento (CPF, Pix ou cartão pelo
+// Asaas) e o ingresso sai quando o pagamento é aprovado (com o comprovante).
 // O link do QR Code (/p/<codigo>?ingresso=<código>) abre o mesmo ingresso.
 // O ingresso fica guardado neste navegador: voltando ao link, ele aparece.
+// Em outro aparelho (ou se a pessoa fechou a página), "Recuperar meu ingresso"
+// devolve o ingresso com o WhatsApp e o primeiro nome usados na inscrição.
 definePageMeta({ layout: 'formulario' })
 
 const rota = useRoute()
@@ -115,7 +119,7 @@ function esquecer() {
 }
 
 // ---- Inscrição ------------------------------------------------------------------------
-type Fase = 'inicio' | 'campos' | 'outroAparelho'
+type Fase = 'inicio' | 'campos' | 'pagamento' | 'recuperar' | 'outroAparelho'
 const fase = ref<Fase>('inicio')
 
 const CAMPO_NOME: CampoFormulario = { id: 'nome', tipo: 'nome', rotulo: 'Seu nome', obrigatorio: true, placeholder: 'Nome e sobrenome' }
@@ -137,12 +141,27 @@ const formularioRef = ref<HTMLFormElement | null>(null)
 const campos = computed(() => palestra.value?.campos ?? [])
 const temCampos = computed(() => campos.value.length > 0)
 const ocupado = computed(() => iniciando.value || enviando.value)
+/** Palestra paga (pelo Asaas): o valor; gratuita: null. */
+const valorPalestra = computed(() => palestra.value?.valor ?? null)
+const paga = computed(() => valorPalestra.value !== null)
+const precoTexto = computed(() => (valorPalestra.value !== null ? formatarMoeda(valorPalestra.value) : ''))
 const formularioEtapas = computed(() => ({
   titulo: palestra.value?.titulo ?? '',
   descricao: null,
   campos: campos.value,
-  aparencia: { ...palestra.value?.aparencia, botao: palestra.value?.aparencia.botao || APARENCIA_PALESTRA.botao }
+  aparencia: {
+    ...palestra.value?.aparencia,
+    botao: paga.value ? 'Continuar para o pagamento' : palestra.value?.aparencia.botao || APARENCIA_PALESTRA.botao
+  }
 }))
+const textoPasso1 = computed(() => {
+  if (temCampos.value && paga.value) return 'Passo 1 de 3. Depois, algumas perguntas rápidas e o pagamento.'
+  if (temCampos.value) return 'Passo 1 de 2. Depois, só mais algumas perguntas rápidas.'
+  if (paga.value) return `Passo 1 de 2. Depois, o pagamento de ${precoTexto.value} e o ingresso sai na hora.`
+  return 'Preencha e receba o ingresso na hora.'
+})
+/** Respostas que vão junto do pagamento (null: já respondeu antes e só falta pagar). */
+const respostasPagamento = ref<Record<string, unknown> | null>(null)
 const linkEquipe = computed(() => (cores.value?.whatsapp
   ? linkWhatsApp(cores.value.whatsapp, `Olá! Tenho uma dúvida sobre a palestra "${palestra.value?.titulo ?? ingresso.value?.palestra.titulo ?? ''}".`)
   : ''))
@@ -209,7 +228,7 @@ async function avancar() {
       return
     }
     if (r.status === 'concluida' && r.ingresso) {
-      // Já tinha terminado neste aparelho: mostra o mesmo ingresso.
+      // Já tinha terminado (neste aparelho ou com o mesmo nome): mostra o mesmo ingresso.
       guardar({ id: r.id, chave: r.chave, nome, whatsapp, ingresso: r.ingresso })
       await abrirIngresso(r.ingresso, false)
       return
@@ -217,9 +236,14 @@ async function avancar() {
     if (!r.id || !r.chave) throw new Error('sem chave')
     inscricao.value = { id: r.id, chave: r.chave }
     guardar({ id: r.id, chave: r.chave, nome, whatsapp })
-    if (temCampos.value) {
+    if (paga.value && r.status === 'aguardando_pagamento') {
+      // Já respondeu tudo antes e só falta pagar: vai direto ao pagamento.
+      irParaPagamento(null)
+    } else if (temCampos.value) {
       fase.value = 'campos'
       topo()
+    } else if (paga.value) {
+      irParaPagamento({})
     } else {
       await concluir()
     }
@@ -246,6 +270,44 @@ function respostasParaEnviar(lista: CampoFormulario[]) {
   return saida
 }
 
+/** Palestra paga: vai para o pagamento (CPF, depois Pix ou cartão). */
+function irParaPagamento(respostasDaTela: Record<string, unknown> | null) {
+  respostasPagamento.value = respostasDaTela
+  erroGeral.value = ''
+  fase.value = 'pagamento'
+  topo()
+}
+
+/** Terminou as perguntas: paga vai ao pagamento; gratuita conclui. */
+function aoEnviarCampos() {
+  const p = palestra.value
+  if (p && paga.value) irParaPagamento(respostasParaEnviar(p.campos))
+  else void concluir()
+}
+
+/** Ingresso novo (gratuita concluída ou pagamento aprovado): guarda e mostra. */
+async function receberIngresso(r: IngressoNovoPalestra) {
+  const atual = inscricao.value
+  guardar({ ...atual, nome: limparNomePalestra(contato.nome), whatsapp: whatsappDaPalestra(contato.whatsapp), ingresso: r.ingresso })
+  await abrirIngresso(r.ingresso, true, r.link_grupo)
+}
+
+/** O servidor recusou uma resposta na hora de pagar: volta para a pergunta. */
+async function respostasRecusadas(erros: Record<string, string>) {
+  fase.value = 'campos'
+  await nextTick()
+  await etapas.value?.mostrarErros(erros)
+}
+
+/** A inscrição sumiu (404) ou a palestra lotou/fechou: volta ao começo. */
+async function recomecarInscricao(mensagem: string, status: number) {
+  fase.value = 'inicio'
+  erroInicio.value = mensagem
+  if (status === 404) inscricao.value = null
+  else await refresh()
+  topo()
+}
+
 /** Passo 2 (ou direto, sem campos extras): confirma e gera o ingresso. */
 async function concluir() {
   const p = palestra.value
@@ -258,10 +320,17 @@ async function concluir() {
       method: 'POST',
       body: { id: atual.id, chave: atual.chave, respostas: respostasParaEnviar(p.campos) }
     })
-    guardar({ ...atual, nome: limparNomePalestra(contato.nome), whatsapp: whatsappDaPalestra(contato.whatsapp), ingresso: r.ingresso })
-    await abrirIngresso(r.ingresso, true, r.link_grupo)
+    if ('ingresso' in r) await receberIngresso(r)
+    else if (r.pagamento.pago) await receberIngresso(r.pagamento)
+    else irParaPagamento(respostasParaEnviar(p.campos))
   } catch (e) {
     const falha = e as { statusCode?: number, data?: { data?: { erros?: Record<string, string> } } }
+    // A equipe passou a cobrar no meio do caminho: relê a palestra e vai ao pagamento.
+    if (falha.data?.data?.erros?.cpf) {
+      await refresh()
+      irParaPagamento(respostasParaEnviar(p.campos))
+      return
+    }
     const doServidor = Object.fromEntries(Object.entries(falha.data?.data?.erros ?? {}).filter(([id]) => p.campos.some(c => c.id === id)))
     const mensagem = mensagemDoErro(e, 'Não foi possível confirmar agora. Confira sua internet e tente de novo.')
     if (Object.keys(doServidor).length && fase.value === 'campos') {
@@ -347,6 +416,55 @@ function voltarAoContato() {
   fase.value = 'inicio'
   erroGeral.value = ''
   topo()
+}
+
+// ---- Recuperar o ingresso (outro aparelho ou fechou a página) ------------------------------
+const recuperacao = reactive({ nome: '', whatsapp: '' })
+const errosRecuperar = ref<{ nome?: string, whatsapp?: string }>({})
+const erroRecuperar = ref('')
+const recuperando = ref(false)
+const formularioRecuperar = ref<HTMLFormElement | null>(null)
+const CAMPO_NOME_RECUPERAR: CampoFormulario = { ...CAMPO_NOME, id: 'recuperar-nome', ajuda: 'O mesmo nome usado na inscrição (basta o primeiro nome).' }
+const CAMPO_WHATSAPP_RECUPERAR: CampoFormulario = { ...CAMPO_WHATSAPP, id: 'recuperar-whatsapp', ajuda: 'O mesmo WhatsApp usado na inscrição, com DDD.' }
+
+watch(() => [recuperacao.nome, recuperacao.whatsapp], () => {
+  errosRecuperar.value = {}
+  erroRecuperar.value = ''
+})
+
+function abrirRecuperar() {
+  recuperacao.nome = recuperacao.nome || contato.nome
+  recuperacao.whatsapp = recuperacao.whatsapp || contato.whatsapp
+  erroRecuperar.value = ''
+  errosRecuperar.value = {}
+  fase.value = 'recuperar'
+  topo()
+}
+
+async function recuperar() {
+  if (recuperando.value) return
+  erroRecuperar.value = ''
+  const erros = validarContatoPalestra(recuperacao.nome, recuperacao.whatsapp)
+  errosRecuperar.value = erros
+  if (erros.nome || erros.whatsapp) {
+    await nextTick()
+    formularioRecuperar.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+    return
+  }
+  recuperando.value = true
+  try {
+    const r = await $fetch<{ ingresso: string }>('/api/p/recuperar', {
+      method: 'POST',
+      body: { codigo: codigo.value, nome: recuperacao.nome, whatsapp: recuperacao.whatsapp }
+    })
+    guardar({ nome: limparNomePalestra(recuperacao.nome), whatsapp: whatsappDaPalestra(recuperacao.whatsapp), ingresso: r.ingresso })
+    fase.value = 'inicio'
+    await abrirIngresso(r.ingresso, false)
+  } catch (e) {
+    erroRecuperar.value = mensagemDoErro(e, 'Não foi possível buscar agora. Confira sua internet e tente de novo.')
+  } finally {
+    recuperando.value = false
+  }
 }
 
 onMounted(() => {
@@ -474,6 +592,58 @@ const classeLink = 'rounded text-[15px] text-[color:var(--cor-forte)] underline-
       </div>
     </div>
 
+    <!-- Recuperar o ingresso: WhatsApp e primeiro nome da inscrição -->
+    <div v-else-if="fase === 'recuperar'" class="cartao-site rounded-[28px] px-6 pb-9 pt-8 sm:px-12 sm:pb-11 sm:pt-11">
+      <span class="flex h-14 w-14 items-center justify-center rounded-full bg-[color:var(--cor-fundo)] text-[color:var(--cor-forte)]" aria-hidden="true">
+        <i class="fa-solid fa-ticket text-xl" />
+      </span>
+      <h1 class="mt-5 text-[26px] font-semibold leading-tight tracking-tight text-slate-950 sm:text-[30px]">Recuperar meu ingresso</h1>
+      <p class="mt-2.5 text-[17px] leading-relaxed text-slate-600">
+        Já se inscreveu em <span class="text-slate-950">{{ palestra.titulo }}</span>? Informe o WhatsApp e o nome usados na inscrição e o seu ingresso aparece de novo, com o QR Code para baixar.
+      </p>
+      <form ref="formularioRecuperar" class="mt-7" novalidate @submit.prevent="recuperar">
+        <div class="space-y-5">
+          <FormularioCampo
+            :campo="CAMPO_WHATSAPP_RECUPERAR"
+            prefixo="palestra"
+            :model-value="recuperacao.whatsapp"
+            :erro="errosRecuperar.whatsapp"
+            @update:model-value="recuperacao.whatsapp = String($event ?? '')"
+          />
+          <FormularioCampo
+            :campo="CAMPO_NOME_RECUPERAR"
+            prefixo="palestra"
+            :model-value="recuperacao.nome"
+            :erro="errosRecuperar.nome"
+            @update:model-value="recuperacao.nome = String($event ?? '')"
+          />
+        </div>
+        <p
+          v-if="erroRecuperar"
+          class="mt-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[15px] leading-snug text-red-800"
+          role="alert"
+        >
+          <i class="fa-solid fa-circle-exclamation mt-[3px] shrink-0" aria-hidden="true" />
+          <span>{{ erroRecuperar }}</span>
+        </p>
+        <button type="submit" class="mt-7 w-full" :class="classePrincipal" :disabled="recuperando" :aria-busy="recuperando || undefined">
+          <span v-if="recuperando" class="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden="true" />
+          <i v-else class="fa-solid fa-magnifying-glass text-[15px]" aria-hidden="true" />
+          {{ recuperando ? 'Buscando...' : 'Recuperar meu ingresso' }}
+        </button>
+      </form>
+      <div class="mt-6 flex flex-col items-center gap-3 text-center">
+        <a v-if="linkEquipe" :href="linkEquipe" target="_blank" rel="noopener" :class="classeLink">
+          <i class="fa-brands fa-whatsapp mr-1 text-[15px]" aria-hidden="true" />
+          Não lembra os dados? Fale com a equipe
+        </a>
+        <button type="button" :class="classeLink" @click="voltarAoContato">
+          <i class="fa-solid fa-arrow-left mr-1.5 text-[12px]" aria-hidden="true" />
+          Voltar
+        </button>
+      </div>
+    </div>
+
     <!-- Lotada, já aconteceu ou desligada -->
     <div v-else-if="fechada" class="cartao-site rounded-[28px] px-6 pb-10 pt-9 sm:px-12">
       <p class="text-[14px] text-slate-500">Palestra</p>
@@ -513,6 +683,10 @@ const classeLink = 'rounded text-[15px] text-[color:var(--cor-forte)] underline-
             <i class="fa-solid fa-microphone-lines mt-1 w-4 text-center text-[14px] text-[color:var(--cor-forte)]" aria-hidden="true" />
             <span>Com {{ proxima.palestrante }}</span>
           </li>
+          <li class="flex items-start gap-2.5">
+            <i class="fa-solid fa-ticket mt-1 w-4 text-center text-[14px] text-[color:var(--cor-forte)]" aria-hidden="true" />
+            <span>{{ proxima.valor ? `Inscrição: ${formatarMoeda(proxima.valor)}` : 'Palestra gratuita' }}</span>
+          </li>
         </ul>
         <!-- Link comum (carrega a outra palestra do zero, com a cor dela). -->
         <a :href="`/p/${proxima.codigo}`" class="mt-5 w-full" :class="classePrincipal">
@@ -526,6 +700,10 @@ const classeLink = 'rounded text-[15px] text-[color:var(--cor-forte)] underline-
           <i class="fa-brands fa-whatsapp text-[18px] text-[#128c7e]" aria-hidden="true" />
           Falar com a equipe
         </a>
+        <button v-if="palestra.situacao !== 'encerrada'" type="button" :class="classeLink" @click="abrirRecuperar">
+          <i class="fa-solid fa-ticket mr-1.5 text-[13px]" aria-hidden="true" />
+          Já me inscrevi: recuperar meu ingresso
+        </button>
         <NuxtLink to="/" :class="classeLink">Conhecer a Agzap Academy</NuxtLink>
       </div>
     </div>
@@ -535,13 +713,17 @@ const classeLink = 'rounded text-[15px] text-[color:var(--cor-forte)] underline-
       <span class="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-emerald-600" aria-hidden="true">
         <i class="fa-solid fa-circle-check text-2xl" />
       </span>
-      <h1 class="mt-6 text-[26px] font-semibold tracking-tight text-slate-950">Você já está inscrito</h1>
+      <h1 class="mt-6 text-[26px] font-semibold tracking-tight text-slate-950">Este WhatsApp já está inscrito</h1>
       <p class="mx-auto mt-3 max-w-sm text-[17px] leading-relaxed text-slate-600">
-        Este WhatsApp já tem inscrição nesta palestra, feita em outro aparelho. O ingresso fica no aparelho usado na inscrição. Se não estiver com ele, fale com a equipe.
+        Este WhatsApp já tem inscrição nesta palestra, com outro nome. Para ver o ingresso, use o mesmo primeiro nome da inscrição.
       </p>
       <div class="mt-8 flex flex-col items-center gap-3">
-        <a v-if="linkEquipe" :href="linkEquipe" target="_blank" rel="noopener" class="w-full max-w-xs" :class="classePrincipal">
-          <i class="fa-brands fa-whatsapp text-[18px]" aria-hidden="true" />
+        <button type="button" class="w-full max-w-xs" :class="classePrincipal" @click="abrirRecuperar">
+          <i class="fa-solid fa-ticket text-[16px]" aria-hidden="true" />
+          Recuperar meu ingresso
+        </button>
+        <a v-if="linkEquipe" :href="linkEquipe" target="_blank" rel="noopener" :class="classeLink">
+          <i class="fa-brands fa-whatsapp mr-1 text-[15px]" aria-hidden="true" />
           Falar com a equipe
         </a>
         <button type="button" :class="classeLink" @click="irParaInscricao(true)">Usar outro nome e WhatsApp</button>
@@ -557,7 +739,7 @@ const classeLink = 'rounded text-[15px] text-[color:var(--cor-forte)] underline-
         :enviando="enviando"
         :erro-geral="erroGeral"
         prefixo="palestra"
-        @enviar="concluir"
+        @enviar="aoEnviarCampos"
       />
       <div class="mt-4 text-center">
         <button type="button" :class="classeLink" @click="voltarAoContato">
@@ -567,12 +749,38 @@ const classeLink = 'rounded text-[15px] text-[color:var(--cor-forte)] underline-
       </div>
     </div>
 
+    <!-- Pagamento (palestra paga) -->
+    <PalestraPagamento
+      v-else-if="fase === 'pagamento' && inscricao && palestra.valor !== null"
+      :titulo="palestra.titulo"
+      :valor="palestra.valor"
+      :inscricao="inscricao"
+      :respostas="respostasPagamento"
+      @pago="receberIngresso"
+      @respostas-com-erro="respostasRecusadas"
+      @recomecar="recomecarInscricao"
+      @voltar="voltarAoContato"
+    />
+
     <!-- Passo 1: a palestra e nome + WhatsApp -->
     <div v-else class="cartao-site rounded-[28px] px-6 pb-9 pt-8 sm:px-12 sm:pb-11 sm:pt-11">
-      <p class="inline-flex items-center gap-2 rounded-full bg-[color:var(--cor-fundo)] px-3 py-1 text-[13px] text-[color:var(--cor-forte)]">
-        <i class="fa-solid fa-microphone-lines text-[12px]" aria-hidden="true" />
-        Palestra
-      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <p class="inline-flex items-center gap-2 rounded-full bg-[color:var(--cor-fundo)] px-3 py-1 text-[13px] text-[color:var(--cor-forte)]">
+          <i class="fa-solid fa-microphone-lines text-[12px]" aria-hidden="true" />
+          Palestra
+        </p>
+        <p
+          v-if="paga"
+          class="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[13px] text-slate-800 ring-1 ring-inset ring-slate-900/10"
+        >
+          <i class="fa-solid fa-ticket text-[12px] text-[color:var(--cor-forte)]" aria-hidden="true" />
+          Inscrição: <span class="tabular-nums">{{ precoTexto }}</span>
+        </p>
+        <p v-else class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-[13px] text-emerald-800 ring-1 ring-inset ring-emerald-600/20">
+          <i class="fa-solid fa-gift text-[12px]" aria-hidden="true" />
+          Palestra gratuita
+        </p>
+      </div>
       <h1 class="mt-4 text-[30px] font-semibold leading-[1.1] tracking-tight text-slate-950 sm:text-[40px]">{{ palestra.titulo }}</h1>
       <p v-if="palestra.descricao" class="mt-4 whitespace-pre-line text-[17px] leading-relaxed text-slate-600 sm:text-[18px]">{{ palestra.descricao }}</p>
 
@@ -582,9 +790,7 @@ const classeLink = 'rounded text-[15px] text-[color:var(--cor-forte)] underline-
 
       <form ref="formularioRef" class="mt-8" novalidate @submit.prevent="avancar">
         <h2 class="text-[21px] font-normal tracking-tight text-slate-950">Garanta sua vaga</h2>
-        <p class="mt-1 text-[15px] text-slate-600">
-          {{ temCampos ? 'Passo 1 de 2. Depois, só mais algumas perguntas rápidas.' : 'Preencha e receba o ingresso na hora.' }}
-        </p>
+        <p class="mt-1 text-[15px] text-slate-600">{{ textoPasso1 }}</p>
 
         <div class="mt-5 space-y-5">
           <FormularioCampo
@@ -614,10 +820,17 @@ const classeLink = 'rounded text-[15px] text-[color:var(--cor-forte)] underline-
 
         <button type="submit" class="mt-7 w-full" :class="classePrincipal" :disabled="ocupado" :aria-busy="ocupado || undefined">
           <span v-if="ocupado" class="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-white border-t-transparent" aria-hidden="true" />
-          <span>{{ ocupado ? 'Salvando...' : temCampos ? 'Continuar' : formularioEtapas.aparencia.botao }}</span>
-          <i v-if="!ocupado" class="fa-solid text-[15px]" :class="temCampos ? 'fa-arrow-right' : 'fa-ticket'" aria-hidden="true" />
+          <span>{{ ocupado ? 'Salvando...' : temCampos || paga ? 'Continuar' : formularioEtapas.aparencia.botao }}</span>
+          <i v-if="!ocupado" class="fa-solid text-[15px]" :class="temCampos || paga ? 'fa-arrow-right' : 'fa-ticket'" aria-hidden="true" />
         </button>
       </form>
+
+      <div class="mt-6 border-t border-slate-200/80 pt-5 text-center">
+        <button type="button" :class="classeLink" @click="abrirRecuperar">
+          <i class="fa-solid fa-ticket mr-1.5 text-[13px]" aria-hidden="true" />
+          Já me inscrevi: recuperar meu ingresso
+        </button>
+      </div>
     </div>
 
     <template v-if="!ingresso && palestra && !fechada && fase !== 'outroAparelho' && !codigoIngresso" #rodape>

@@ -362,11 +362,24 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
               <span class="h-1.5 w-1.5 rounded-full" :class="situacao(p).ponto" aria-hidden="true" />
               {{ situacao(p).rotulo }}
             </span>
+            <span
+              class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]"
+              :class="p.valor === null ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300'"
+            >
+              <i class="fa-solid text-[9px]" :class="p.valor === null ? 'fa-gift' : 'fa-ticket'" aria-hidden="true" />
+              {{ p.valor === null ? 'Gratuita' : formatarMoeda(Number(p.valor)) }}
+            </span>
             <span class="text-emerald-700 dark:text-emerald-300"><span class="font-medium tabular-nums">{{ p.concluidas }}</span> concluíram</span>
             <span class="text-amber-700 dark:text-amber-300"><span class="font-medium tabular-nums">{{ p.desistiram }}</span> desistiram</span>
             <span class="text-sky-700 dark:text-sky-300"><span class="font-medium tabular-nums">{{ p.presentes }}</span> {{ p.presentes === 1 ? 'compareceu' : 'compareceram' }}</span>
             <span v-if="p.iniciadas > p.desistiram" class="text-muted-foreground">
               <i class="fa-solid fa-pen mr-0.5 text-[9px]" aria-hidden="true" />{{ p.iniciadas - p.desistiram }} preenchendo
+            </span>
+            <span v-if="p.aguardando_pagamento" class="text-violet-700 dark:text-violet-300">
+              <i class="fa-solid fa-hourglass-half mr-0.5 text-[9px]" aria-hidden="true" />{{ p.aguardando_pagamento }} sem pagar
+            </span>
+            <span v-if="p.pagas" class="text-muted-foreground">
+              <i class="fa-solid fa-sack-dollar mr-0.5 text-[9px]" aria-hidden="true" />{{ formatarMoeda(Number(p.arrecadado)) }} recebidos
             </span>
           </div>
           <div v-if="ocupacao(p) !== null" class="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">

@@ -139,6 +139,39 @@ export function validarContatoPalestra(nome: unknown, whatsapp: unknown): { nome
   return erros
 }
 
+/** Primeiro nome sem acento e em minúsculas ("  Mária Silva" -> "maria"). */
+function primeiroNomeSimples(nome: unknown): string {
+  return limparNomePalestra(nome)
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .trim()
+    .split(' ')[0] ?? ''
+}
+
+/**
+ * O primeiro nome digitado bate com o da inscrição? É o que libera recuperar o
+ * ingresso pelo WhatsApp (quem só sabe o telefone de alguém não pega o ingresso).
+ */
+export function mesmoPrimeiroNome(digitado: unknown, inscrito: unknown): boolean {
+  const a = primeiroNomeSimples(digitado)
+  return a.length >= 2 && a === primeiroNomeSimples(inscrito)
+}
+
+// ---- Palestra paga ----------------------------------------------------------------------
+/** Menor valor que o Asaas cobra (Pix e cartão). */
+export const VALOR_MINIMO_PALESTRA = 5
+export const VALOR_MAXIMO_PALESTRA = 100000
+
+/** "10" / "10,50" / "R$ 1.250,00" -> 10 / 10.5 / 1250. Inválido: null. */
+export function lerValorPalestra(texto: unknown): number | null {
+  const limpo = String(texto ?? '').replace(/[R$\s]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')
+  if (!/^\d+(\.\d{1,2})?$/.test(limpo)) return null
+  const valor = Math.round(Number(limpo) * 100) / 100
+  return Number.isFinite(valor) ? valor : null
+}
+
 /** Endereço do ingresso (é o que vai no QR Code): abre a página com o ingresso. */
 export function linkDoIngresso(origem: string, codigo: string, ingresso: string): string {
   return `${origem.replace(/\/+$/, '')}/p/${codigo}?ingresso=${ingresso}`

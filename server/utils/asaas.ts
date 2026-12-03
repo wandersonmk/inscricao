@@ -4,6 +4,7 @@
  *
  * - Toda cobrança leva o id da matrícula em `externalReference`: o servidor
  *   acha as cobranças de uma matrícula no próprio Asaas, sem guardar nada.
+ *   Palestra paga: "palestra:<id da inscrição>" (veja utils/pagamentoPalestra).
  * - Confirmar no banco só depois de ver a cobrança paga no próprio Asaas
  *   (nunca pelo que chega no webhook ou no navegador).
  * - Clientes criados aqui levam `externalReference` "agzap-academy" e as
@@ -138,12 +139,13 @@ export async function garantirCliente(p: {
       method: 'POST',
       body: {
         ...base,
-        mobilePhone: soDigitos(p.whatsapp),
-        postalCode: soDigitos(p.cep),
-        address: p.rua.trim(),
-        addressNumber: p.numero.trim(),
+        // Vazio não vai (a palestra paga só tem nome, CPF e WhatsApp).
+        mobilePhone: soDigitos(p.whatsapp) || undefined,
+        postalCode: soDigitos(p.cep) || undefined,
+        address: p.rua.trim() || undefined,
+        addressNumber: p.numero.trim() || undefined,
         complement: p.complemento.trim() || undefined,
-        province: p.bairro.trim()
+        province: p.bairro.trim() || undefined
       }
     })
     return criado.id
@@ -173,6 +175,8 @@ export async function obterPix(d: {
   valor: number
   curso: string | null
   cobrancas: CobrancaAsaas[]
+  /** Texto da cobrança no Asaas (padrão: "Matrícula <curso> · Agzap Academy"). */
+  descricao?: string
 }): Promise<CobrancaPix> {
   let cobranca = d.cobrancas.find(c => c.billingType === 'PIX' && c.status === 'PENDING')
   if (!cobranca) {
@@ -184,7 +188,7 @@ export async function obterPix(d: {
         value: d.valor,
         // Com chave Pix na conta, o QR Code vale até 12 meses depois do vencimento.
         dueDate: dataSaoPaulo(2),
-        description: descricao(d.curso),
+        description: d.descricao ?? descricao(d.curso),
         externalReference: d.inscricaoId
       }
     })
@@ -200,7 +204,7 @@ export async function obterPix(d: {
 }
 
 /** Remove a cobrança pendente (ou o parcelamento inteiro). Falha não atrapalha. */
-async function removerPendente(c: CobrancaAsaas): Promise<void> {
+export async function removerPendente(c: CobrancaAsaas): Promise<void> {
   const caminho = c.installment ? `/installments/${c.installment}` : `/payments/${c.id}`
   await chamarAsaas(caminho, { method: 'DELETE' }).catch(falha => console.warn('[asaas] não removeu cobrança pendente', c.id, erroAsaas(falha)))
 }
@@ -215,6 +219,8 @@ export async function abrirCartao(d: {
   valorCentavos: number
   curso: string | null
   parcelas: number
+  /** Texto da cobrança no Asaas (padrão: "Matrícula <curso> · Agzap Academy"). */
+  descricao?: string
 }): Promise<string> {
   const cobrancas = await listarCobrancas(d.inscricaoId)
   const cartoes = cobrancas.filter(c => c.billingType === 'CREDIT_CARD')
@@ -239,7 +245,7 @@ export async function abrirCartao(d: {
     customer: d.cliente,
     billingType: 'CREDIT_CARD',
     dueDate: dataSaoPaulo(2),
-    description: descricao(d.curso),
+    description: d.descricao ?? descricao(d.curso),
     externalReference: d.inscricaoId
   }
   // Parcelado: só o total e o número de parcelas (o Asaas divide). Quando o
@@ -306,6 +312,16 @@ export function errosDoAsaas(falha: unknown): { status?: number, erros: { code: 
     status: f?.statusCode,
     erros: (f?.data?.errors ?? []).map(e => ({ code: String(e.code ?? ''), description: String(e.description ?? '') }))
   }
+}
+
+/** A cobrança paga da lista (Pix ou cartão), com o meio. Nenhuma: null. */
+export function cobrancaPaga(cobrancas: CobrancaAsaas[]): { cobranca: CobrancaAsaas, meio: 'pix' | 'cartao' } | null {
+  for (const c of cobrancas) {
+    if (!PAGO.has(c.status)) continue
+    if (c.billingType === 'PIX') return { cobranca: c, meio: 'pix' }
+    if (c.billingType === 'CREDIT_CARD' || c.billingType === 'DEBIT_CARD') return { cobranca: c, meio: 'cartao' }
+  }
+  return null
 }
 
 /**

@@ -350,14 +350,15 @@ function aoSalvar() {
 }
 
 const mudandoAtivo = ref(false)
-async function mudarAtivo(ativo: boolean) {
+/** ativo = inscrições abertas (fechada segue no site); oculto = some do site. */
+async function mudarSituacao(campo: 'ativo' | 'oculto', valor: boolean) {
   const p = palestra.value
   if (!p) return
   mudandoAtivo.value = true
-  const { error } = await supabase.from('academy_palestras').update({ ativo, atualizado_em: new Date().toISOString() }).eq('id', p.id)
+  const { error } = await supabase.from('academy_palestras').update({ [campo]: valor, atualizado_em: new Date().toISOString() }).eq('id', p.id)
   mudandoAtivo.value = false
   if (error) avisoLista.value = 'Não foi possível mudar agora. Tente de novo.'
-  else p.ativo = ativo
+  else p[campo] = valor
 }
 
 const classeResultado = computed(() => ({
@@ -429,12 +430,18 @@ const iconeResultado = computed(() => ({ ok: 'fa-circle-check', aviso: 'fa-circl
               </li>
             </ul>
             <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-              <PainelFormulariosLinkCurto :codigo="palestra.codigo" :ativo="palestra.ativo" rota="p" class="max-w-full" />
+              <PainelFormulariosLinkCurto :codigo="palestra.codigo" :ativo="palestra.ativo && !palestra.oculto" rota="p" class="max-w-full" />
               <PainelInterruptor
                 :model-value="palestra.ativo"
-                :rotulo="palestra.ativo ? 'Inscrições abertas' : 'Inscrições fechadas'"
+                :rotulo="palestra.ativo ? 'Inscrições abertas' : 'Inscrições encerradas'"
                 :disabled="mudandoAtivo"
-                @update:model-value="mudarAtivo"
+                @update:model-value="mudarSituacao('ativo', $event)"
+              />
+              <PainelInterruptor
+                :model-value="!palestra.oculto"
+                :rotulo="palestra.oculto ? 'Oculta do site' : 'Visível no site'"
+                :disabled="mudandoAtivo"
+                @update:model-value="mudarSituacao('oculto', !$event)"
               />
             </div>
           </div>

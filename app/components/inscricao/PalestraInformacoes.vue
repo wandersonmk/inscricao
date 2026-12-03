@@ -14,7 +14,9 @@ const caixa = ref<HTMLElement | null>(null)
 const botaoFechar = ref<HTMLButtonElement | null>(null)
 let focoAntes: HTMLElement | null = null
 
-const lotada = computed(() => props.palestra.situacao === 'lotada')
+const encerrada = computed(() => props.palestra.situacao === 'encerrada')
+/** Sem inscrição: vagas esgotadas ou inscrições encerradas. */
+const lotada = computed(() => encerrada.value || props.palestra.situacao === 'lotada')
 const gratuita = computed(() => props.palestra.valor === null)
 
 function fechar() {
@@ -88,7 +90,7 @@ onBeforeUnmount(() => {
                   Palestra
                 </span>
                 <AppSelo v-if="gratuita" tom="sucesso" icone="fa-solid fa-gift">Gratuita</AppSelo>
-                <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Esgotada</AppSelo>
+                <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">{{ encerrada ? 'Inscrições encerradas' : 'Esgotada' }}</AppSelo>
               </div>
               <button
                 ref="botaoFechar"
@@ -135,7 +137,7 @@ onBeforeUnmount(() => {
               Inscrever-se
               <i class="fa-solid fa-arrow-right text-sm transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </NuxtLink>
-            <p v-else class="text-center text-sm text-slate-500 sm:text-right">As vagas desta palestra acabaram.</p>
+            <p v-else class="text-center text-sm text-slate-500 sm:text-right">{{ encerrada ? 'As inscrições desta palestra estão encerradas.' : 'As vagas desta palestra acabaram.' }}</p>
           </div>
         </div>
       </div>

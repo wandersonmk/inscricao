@@ -132,22 +132,27 @@ const iaAberto = ref(false)
 // Encerrada: o link mostra "Inscrições encerradas" e oferece a próxima
 // palestra com inscrições abertas (se houver).
 const mudando = ref(new Set<string>())
-async function mudarAtivo(p: PalestraPainel, ativo: boolean) {
-  const antes = p.ativo
-  p.ativo = ativo
+// Oculta: some do site e o link também não inscreve.
+async function mudar(p: PalestraPainel, campo: 'ativo' | 'oculto', valor: boolean) {
+  const antes = p[campo]
+  p[campo] = valor
   mudando.value = new Set(mudando.value).add(p.id)
-  const { error } = await supabase.from('academy_palestras').update({ ativo, atualizado_em: new Date().toISOString() }).eq('id', p.id)
+  const { error } = await supabase.from('academy_palestras').update({ [campo]: valor, atualizado_em: new Date().toISOString() }).eq('id', p.id)
   const resto = new Set(mudando.value)
   resto.delete(p.id)
   mudando.value = resto
   if (error) {
-    p.ativo = antes
+    p[campo] = antes
     avisar('Não foi possível mudar agora. Tente de novo.')
     return
   }
-  avisar(ativo
-    ? `Inscrições reabertas em “${p.titulo}”.`
-    : `Inscrições encerradas em “${p.titulo}”. Quem abrir o link vê o aviso e a próxima palestra, se houver.`)
+  if (campo === 'ativo') {
+    avisar(valor
+      ? `Inscrições reabertas em “${p.titulo}”.`
+      : `Inscrições encerradas em “${p.titulo}”. Ela continua no site com o aviso, sem aceitar inscrição.`)
+  } else {
+    avisar(valor ? `“${p.titulo}” saiu do site.` : `“${p.titulo}” voltou a aparecer no site.`)
+  }
 }
 
 // ---- Excluir ------------------------------------------------------------------------------
@@ -328,7 +333,7 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
 
     <!-- Lista (cartões compactos: cabem várias palestras na tela) -->
     <div v-else class="grid items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-      <article v-for="p in visiveis" :key="p.id" class="cartao-palestra flex flex-col" :class="{ apagada: jaAconteceu(p) || !p.ativo }">
+      <article v-for="p in visiveis" :key="p.id" class="cartao-palestra flex flex-col" :class="{ apagada: jaAconteceu(p) || p.oculto }">
         <span class="faixa" aria-hidden="true" :style="{ backgroundImage: `linear-gradient(90deg, ${p.aparencia.cor || '#7c3aed'}, ${p.aparencia.cor2 || p.aparencia.cor || '#d946ef'})` }" />
         <div class="relative flex-1 px-4 pb-3 pt-3.5">
           <div class="flex items-start justify-between gap-2">
@@ -390,23 +395,32 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
           </div>
         </div>
 
-        <!-- Rodapé: link e encerrar/reabrir as inscrições -->
+        <!-- Chaves: inscrições (desligada = segue no site como "Inscrições encerradas") e site (desligada = some) -->
+        <div v-if="!jaAconteceu(p)" class="relative flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/80 px-4 py-1.5">
+          <PainelChaveSituacao
+            :ligado="p.ativo"
+            rotulo-ligado="Inscrições abertas"
+            rotulo-desligado="Inscrições encerradas"
+            :nome="`Inscrições abertas em ${p.titulo}`"
+            :dica="p.ativo ? 'Desligue para encerrar as inscrições (a palestra continua no site)' : 'Ligue para voltar a aceitar inscrições'"
+            :desabilitado="mudando.has(p.id)"
+            @trocar="mudar(p, 'ativo', !p.ativo)"
+          />
+          <PainelChaveSituacao
+            :ligado="!p.oculto"
+            tom="violeta"
+            rotulo-ligado="Visível no site"
+            rotulo-desligado="Oculta do site"
+            :nome="`${p.titulo} visível no site`"
+            :dica="p.oculto ? 'Ligue para mostrar no site' : 'Desligue para tirar do site (ninguém se inscreve pelo link)'"
+            :desabilitado="mudando.has(p.id)"
+            @trocar="mudar(p, 'oculto', !p.oculto)"
+          />
+        </div>
+
+        <!-- Rodapé: link -->
         <div class="relative flex items-center justify-between gap-2 border-t border-border/80 bg-muted/30 px-4 py-1.5">
-          <PainelFormulariosLinkCurto :codigo="p.codigo" :ativo="p.ativo" rota="p" class="min-w-0" />
-          <button
-            v-if="!jaAconteceu(p)"
-            type="button"
-            class="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
-            :class="p.ativo
-              ? 'text-amber-700 hover:bg-amber-500/10 dark:text-amber-300'
-              : 'text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300'"
-            :disabled="mudando.has(p.id)"
-            :title="p.ativo ? 'Quem abrir o link vê “Inscrições encerradas” e a próxima palestra' : 'Volta a aceitar inscrições pelo link'"
-            @click="mudarAtivo(p, !p.ativo)"
-          >
-            <i class="fa-solid text-[11px]" :class="p.ativo ? 'fa-lock' : 'fa-lock-open'" aria-hidden="true" />
-            {{ p.ativo ? 'Encerrar inscrições' : 'Reabrir inscrições' }}
-          </button>
+          <PainelFormulariosLinkCurto :codigo="p.codigo" :ativo="p.ativo && !p.oculto" rota="p" class="min-w-0" />
         </div>
       </article>
     </div>

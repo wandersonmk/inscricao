@@ -4044,3 +4044,17 @@ create policy "academy: equipe lê mensagens da prospecção" on public.academy_
   for select to authenticated using ((select public.academy_eh_equipe()));
 create policy "academy: equipe registra mensagem da prospecção" on public.academy_prospeccao_mensagens
   for insert to authenticated with check ((select public.academy_eh_equipe()));
+
+-- 34. Palestras: "Ocultar do site" separado de "Inscrições encerradas" (academy_110 e academy_111)
+-- ativo = false: inscrições encerradas (a palestra continua no início do site,
+-- com o selo, sem aceitar inscrição). oculto = true: some do site e o link
+-- também não inscreve.
+alter table public.academy_palestras add column if not exists oculto boolean not null default false;
+comment on column public.academy_palestras.oculto is 'Ocultar do site: some da página de inscrição (início). ativo = false é "inscrições encerradas": continua no site, sem aceitar inscrição.';
+update public.academy_palestras set oculto = true where not ativo and not oculto;
+-- View academy_palestras_painel: ganhou a coluna p.oculto no fim.
+-- academy_palestras_vitrine: "where not p.oculto and now() < fim" e situacao
+--   'encerrada' quando not p.ativo (antes: só as ativas apareciam).
+-- academy_palestra_publica: 'fechada' quando "not v_p.ativo or v_p.oculto";
+--   a próxima palestra oferecida exige "o.ativo and not o.oculto".
+-- academy_palestra_iniciar e academy_palestra_concluir: recusam também quando v_p.oculto.

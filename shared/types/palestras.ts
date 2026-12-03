@@ -60,7 +60,10 @@ export interface Palestra {
   /** Campos extras escolhidos pela equipe. */
   campos: CampoFormulario[]
   aparencia: AparenciaFormulario
+  /** false = inscrições encerradas (continua no site, sem aceitar inscrição). */
   ativo: boolean
+  /** Oculta do site: some do início e o link não inscreve. */
+  oculto: boolean
   criado_em: string
   atualizado_em: string
 }
@@ -219,5 +222,6 @@ export interface PalestraVitrine {
   /** Vazio = gratuita. */
   valor: number | null
   vagas_restantes: number | null
-  situacao: 'aberta' | 'lotada'
+  /** encerrada = a equipe encerrou as inscrições (continua à mostra, sem inscrever). */
+  situacao: 'aberta' | 'lotada' | 'encerrada'
 }

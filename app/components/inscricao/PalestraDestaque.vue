@@ -9,7 +9,10 @@ const props = defineProps<{
   palestra: PalestraVitrine
 }>()
 
-const lotada = computed(() => props.palestra.situacao === 'lotada')
+/** Inscrições encerradas pela equipe: continua à mostra, sem inscrever. */
+const encerrada = computed(() => props.palestra.situacao === 'encerrada')
+/** Sem inscrição (vagas esgotadas ou inscrições encerradas): cartão apagado, sem botão. */
+const lotada = computed(() => encerrada.value || props.palestra.situacao === 'lotada')
 const gratuita = computed(() => props.palestra.valor === null)
 const ultimas = computed(() => !lotada.value && props.palestra.vagas_restantes !== null && props.palestra.vagas_restantes <= 10)
 
@@ -61,7 +64,8 @@ const iniciais = (nome: string) => nome.trim().split(/\s+/).filter(Boolean).slic
         <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <h3 class="min-w-0 text-[17px] font-medium leading-tight tracking-[-0.015em] text-slate-950">{{ props.palestra.titulo }}</h3>
           <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5">
-            <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Esgotada</AppSelo>
+            <AppSelo v-if="encerrada" tom="perigo" icone="fa-solid fa-lock">Inscrições encerradas</AppSelo>
+            <AppSelo v-else-if="lotada" tom="perigo" icone="fa-solid fa-lock">Esgotada</AppSelo>
             <AppSelo v-else-if="ultimas" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
             <span class="selo-palestra inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium leading-none">
               <i class="fa-solid fa-microphone-lines text-[10px]" aria-hidden="true" />
@@ -134,7 +138,7 @@ const iniciais = (nome: string) => nome.trim().split(/\s+/).filter(Boolean).slic
             </NuxtLink>
           </div>
         </div>
-        <p v-if="lotada" class="mt-2 text-xs text-slate-500">As vagas acabaram.</p>
+        <p v-if="lotada" class="mt-2 text-xs text-slate-500">{{ encerrada ? 'As inscrições desta palestra estão encerradas.' : 'As vagas acabaram.' }}</p>
       </div>
     </div>
 

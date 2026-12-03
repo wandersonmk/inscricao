@@ -224,37 +224,30 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
           </div>
 
           <!-- Situação -->
-          <div class="mt-3 flex flex-wrap gap-1.5 text-[11px]">
-            <!-- Liga/desliga: matrículas (fechada = segue no site como "Matrículas encerradas") -->
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="curso.matricula_aberta"
-              :aria-label="`Matrículas abertas em ${curso.nome}`"
-              :title="curso.matricula_aberta ? 'Clique para encerrar as matrículas (o curso continua no site)' : 'Clique para abrir as matrículas'"
-              :disabled="trocando !== null"
-              class="botao-situacao"
-              :class="curso.matricula_aberta ? 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-300' : 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'"
-              @click="trocar(curso, 'matricula_aberta')"
-            >
-              <i class="text-[10px]" :class="trocando === `${curso.id}:matricula_aberta` ? 'fa-solid fa-spinner motion-safe:animate-spin' : curso.matricula_aberta ? 'fa-solid fa-lock-open' : 'fa-solid fa-lock'" aria-hidden="true" />
-              {{ curso.matricula_aberta ? 'Matrículas abertas' : 'Matrículas encerradas' }}
-            </button>
-            <!-- Liga/desliga: aparecer no site (oculto = some e o link não inscreve) -->
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="!curso.oculto"
-              :aria-label="`${curso.nome} visível no site`"
-              :title="curso.oculto ? 'Clique para mostrar no site' : 'Clique para ocultar do site (ninguém se inscreve pelo link)'"
-              :disabled="trocando !== null"
-              class="botao-situacao"
-              :class="curso.oculto ? 'border-border bg-muted text-muted-foreground' : 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300'"
-              @click="trocar(curso, 'oculto')"
-            >
-              <i class="text-[10px]" :class="trocando === `${curso.id}:oculto` ? 'fa-solid fa-spinner motion-safe:animate-spin' : curso.oculto ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'" aria-hidden="true" />
-              {{ curso.oculto ? 'Oculto do site' : 'Visível no site' }}
-            </button>
+          <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+            <!-- Chave: matrículas (desligada = segue no site como "Matrículas encerradas") -->
+            <PainelChaveSituacao
+              :ligado="curso.matricula_aberta"
+              rotulo-ligado="Matrículas abertas"
+              rotulo-desligado="Matrículas encerradas"
+              :nome="`Matrículas abertas em ${curso.nome}`"
+              :dica="curso.matricula_aberta ? 'Desligue para encerrar as matrículas (o curso continua no site)' : 'Ligue para abrir as matrículas'"
+              :carregando="trocando === `${curso.id}:matricula_aberta`"
+              :desabilitado="trocando !== null"
+              @trocar="trocar(curso, 'matricula_aberta')"
+            />
+            <!-- Chave: aparecer no site (desligada = some e o link não inscreve) -->
+            <PainelChaveSituacao
+              :ligado="!curso.oculto"
+              tom="violeta"
+              rotulo-ligado="Visível no site"
+              rotulo-desligado="Oculto do site"
+              :nome="`${curso.nome} visível no site`"
+              :dica="curso.oculto ? 'Ligue para mostrar no site' : 'Desligue para tirar do site (ninguém se inscreve pelo link)'"
+              :carregando="trocando === `${curso.id}:oculto`"
+              :desabilitado="trocando !== null"
+              @trocar="trocar(curso, 'oculto')"
+            />
             <span v-if="curso.mostrar_na_pre_matricula" class="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-sky-700 dark:text-sky-300">
               Na pré-matrícula
             </span>
@@ -395,30 +388,6 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
   .cartao-curso:hover {
     transform: translateY(-2px);
   }
-}
-/* Liga/desliga do cartão (matrículas e site): etiqueta clicável. */
-.botao-situacao {
-  display: inline-flex;
-  min-height: 1.75rem;
-  cursor: pointer;
-  align-items: center;
-  gap: 0.375rem;
-  border-radius: 9999px;
-  border-width: 1px;
-  padding: 0.125rem 0.625rem;
-  transition: filter 0.15s ease, box-shadow 0.15s ease;
-}
-.botao-situacao:hover:not(:disabled) {
-  filter: brightness(1.08);
-  box-shadow: 0 0 0 3px rgb(139 92 246 / 0.14);
-}
-.botao-situacao:focus-visible {
-  outline: 2px solid rgb(139 92 246 / 0.6);
-  outline-offset: 1px;
-}
-.botao-situacao:disabled {
-  cursor: default;
-  opacity: 0.6;
 }
 .faixa {
   position: absolute;

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 // Cursos do painel: cartões compactos (situação, valor, turma e pagamento) com
 // ações em ícone: visualizar, editar, copiar link da matrícula e excluir.
+// Dois botões de liga/desliga no cartão: matrículas (abertas/encerradas: o
+// curso segue no site) e site (no site/oculto: some e o link não inscreve).
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
 useHead({ title: 'Cursos' })
 
@@ -103,9 +105,29 @@ async function excluir() {
   removendo.value = null
 }
 
+// Liga/desliga direto no cartão: matrículas e aparecer no site.
+const trocando = ref<string | null>(null)
+const erroTroca = ref('')
+async function trocar(curso: Curso, campo: 'matricula_aberta' | 'oculto') {
+  if (trocando.value) return
+  trocando.value = `${curso.id}:${campo}`
+  erroTroca.value = ''
+  const { data, error } = await supabase.from('academy_cursos')
+    .update({ [campo]: !curso[campo] })
+    .eq('id', curso.id)
+    .select('*')
+    .single()
+  trocando.value = null
+  if (error || !data) {
+    erroTroca.value = `Não foi possível alterar "${curso.nome}". Tente de novo.`
+    return
+  }
+  aoSalvar(data as Curso)
+}
+
 const resumo = computed(() => ({
   total: cursos.value.length,
-  noSite: cursos.value.filter(cursoNoSite).length,
+  noSite: cursos.value.filter(c => !c.oculto).length,
   naPre: cursos.value.filter(c => c.mostrar_na_pre_matricula).length
 }))
 
@@ -158,6 +180,8 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
       <button type="button" class="ml-2 underline" @click="carregar">Tentar de novo</button>
     </p>
 
+    <p v-if="erroTroca" role="alert" class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">{{ erroTroca }}</p>
+
     <div v-if="carregando" class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       <div v-for="n in 3" :key="n" class="h-44 rounded-xl bg-muted motion-safe:animate-pulse" />
     </div>
@@ -177,7 +201,7 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
     </div>
 
     <div v-else class="grid items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3">
-      <article v-for="curso in cursos" :key="curso.id" class="cartao-curso flex flex-col" :class="{ fechado: !cursoNoSite(curso) }">
+      <article v-for="curso in cursos" :key="curso.id" class="cartao-curso flex flex-col" :class="{ fechado: !cursoNoSite(curso), 'opacity-75': curso.oculto }">
         <span class="faixa" aria-hidden="true" />
         <div class="relative flex-1 p-4 pt-5">
           <!-- Nome e ações -->
@@ -201,13 +225,36 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
 
           <!-- Situação -->
           <div class="mt-3 flex flex-wrap gap-1.5 text-[11px]">
-            <span
-              class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5"
-              :class="cursoNoSite(curso) ? 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-300' : 'border-border text-muted-foreground'"
+            <!-- Liga/desliga: matrículas (fechada = segue no site como "Matrículas encerradas") -->
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="curso.matricula_aberta"
+              :aria-label="`Matrículas abertas em ${curso.nome}`"
+              :title="curso.matricula_aberta ? 'Clique para encerrar as matrículas (o curso continua no site)' : 'Clique para abrir as matrículas'"
+              :disabled="trocando !== null"
+              class="botao-situacao"
+              :class="curso.matricula_aberta ? 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-300' : 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'"
+              @click="trocar(curso, 'matricula_aberta')"
             >
-              <span class="h-1.5 w-1.5 rounded-full" :class="cursoNoSite(curso) ? 'bg-green-500' : 'bg-muted-foreground/50'" aria-hidden="true" />
-              {{ curso.matricula_aberta ? 'Matrícula aberta' : 'Matrícula fechada' }}
-            </span>
+              <i class="text-[10px]" :class="trocando === `${curso.id}:matricula_aberta` ? 'fa-solid fa-spinner motion-safe:animate-spin' : curso.matricula_aberta ? 'fa-solid fa-lock-open' : 'fa-solid fa-lock'" aria-hidden="true" />
+              {{ curso.matricula_aberta ? 'Matrículas abertas' : 'Matrículas encerradas' }}
+            </button>
+            <!-- Liga/desliga: aparecer no site (oculto = some e o link não inscreve) -->
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="!curso.oculto"
+              :aria-label="`${curso.nome} visível no site`"
+              :title="curso.oculto ? 'Clique para mostrar no site' : 'Clique para ocultar do site (ninguém se inscreve pelo link)'"
+              :disabled="trocando !== null"
+              class="botao-situacao"
+              :class="curso.oculto ? 'border-border bg-muted text-muted-foreground' : 'border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-300'"
+              @click="trocar(curso, 'oculto')"
+            >
+              <i class="text-[10px]" :class="trocando === `${curso.id}:oculto` ? 'fa-solid fa-spinner motion-safe:animate-spin' : curso.oculto ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'" aria-hidden="true" />
+              {{ curso.oculto ? 'Oculto do site' : 'Visível no site' }}
+            </button>
             <span v-if="curso.mostrar_na_pre_matricula" class="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-sky-700 dark:text-sky-300">
               Na pré-matrícula
             </span>
@@ -261,7 +308,7 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
               </a>
               <span class="sr-only" aria-live="polite">{{ copiado === curso.id ? 'Link da matrícula copiado' : '' }}</span>
             </template>
-            <span v-else class="px-2 text-xs text-muted-foreground">Fora do site</span>
+            <span v-else class="px-2 text-xs text-muted-foreground">{{ curso.oculto ? 'Oculto do site' : curso.matricula_aberta ? 'Matrícula incompleta' : 'Matrículas encerradas no site' }}</span>
           </div>
           <div class="flex items-center gap-2.5 text-xs">
             <span
@@ -306,7 +353,7 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
         <ul class="list-disc space-y-1 pl-5 text-muted-foreground">
           <li>O curso some dos links de pré-matrícula e de matrícula.</li>
           <li>As inscrições já feitas continuam no painel, com o nome e o valor do curso.</li>
-          <li>Para só pausar, edite o curso e desmarque as opções.</li>
+          <li>Para só pausar, use "Matrículas encerradas" ou "Oculto do site" no cartão do curso.</li>
         </ul>
         <p v-if="erroExclusao" role="alert" class="text-red-600 dark:text-red-300">{{ erroExclusao }}</p>
       </div>
@@ -348,6 +395,30 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
   .cartao-curso:hover {
     transform: translateY(-2px);
   }
+}
+/* Liga/desliga do cartão (matrículas e site): etiqueta clicável. */
+.botao-situacao {
+  display: inline-flex;
+  min-height: 1.75rem;
+  cursor: pointer;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  border-width: 1px;
+  padding: 0.125rem 0.625rem;
+  transition: filter 0.15s ease, box-shadow 0.15s ease;
+}
+.botao-situacao:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 0 0 3px rgb(139 92 246 / 0.14);
+}
+.botao-situacao:focus-visible {
+  outline: 2px solid rgb(139 92 246 / 0.6);
+  outline-offset: 1px;
+}
+.botao-situacao:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 .faixa {
   position: absolute;

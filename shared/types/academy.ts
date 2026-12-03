@@ -16,6 +16,8 @@ export interface CursoPublico {
   valor: number | null
   aceitaMatricula: boolean
   aceitaPreMatricula: boolean
+  /** A equipe fechou a matrícula: o curso segue no site com "Matrículas encerradas". */
+  matriculasEncerradas: boolean
   /** Detalhes da turma (todos opcionais; o site só mostra o que tiver). */
   subtitulo: string | null
   cargaHoras: number | null
@@ -168,6 +170,8 @@ export interface Curso {
   link_pagamento: string | null
   mostrar_na_pre_matricula: boolean
   matricula_aberta: boolean
+  /** Oculto do site: some das listas e o link não aceita inscrição. */
+  oculto: boolean
   ordem: number
   subtitulo: string | null
   carga_horas: number | null

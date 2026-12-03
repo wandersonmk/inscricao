@@ -3,6 +3,7 @@
 // (<InscricaoTurmaDestaque :curso :tom />): cada curso no seu próprio cartão,
 // com a sua cor, nível, detalhes curtos, vagas, valor e o botão.
 // Turma lotada: o botão vira "lista de espera" (pré-matrícula) ou some.
+// Matrículas encerradas (a equipe fechou): o cartão fica apagado, sem botão de matrícula.
 import type { TomTurma } from '~/constants/turmas'
 
 const props = defineProps<{
@@ -11,7 +12,9 @@ const props = defineProps<{
 }>()
 
 const vagas = computed(() => situacaoVagas(props.curso))
-const lotada = computed(() => vagas.value?.tipo === 'lotada')
+const encerrada = computed(() => props.curso.matriculasEncerradas)
+/** Lotada ou encerrada: sem matrícula nova. */
+const lotada = computed(() => encerrada.value || vagas.value?.tipo === 'lotada')
 
 // Só o essencial; dias e professor ficam na seção "Turmas abertas".
 // Grade em PDF: só o aviso de que ela está na matrícula (o botão de baixar fica lá).
@@ -59,7 +62,8 @@ const detalhes = computed(() => {
         <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
           <h3 class="min-w-0 text-[17px] font-medium leading-tight tracking-[-0.015em] text-slate-950">{{ props.curso.nome }}</h3>
           <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5">
-            <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
+            <AppSelo v-if="encerrada" tom="perigo" icone="fa-solid fa-lock">Matrículas encerradas</AppSelo>
+            <AppSelo v-else-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
             <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
             <AppSelo v-else tom="sucesso" ponto pulsar>Aberta</AppSelo>
             <AppSelo v-if="props.curso.nivel" tom="marca" icone="fa-solid fa-signal">{{ props.curso.nivel }}</AppSelo>
@@ -85,7 +89,7 @@ const detalhes = computed(() => {
 
       <!-- Vagas, valor e botão sempre no pé: alinhados entre os cartões lado a lado -->
       <div class="mt-auto pt-3">
-        <InscricaoVagas :curso="props.curso" :tom="props.tom" class="mb-3" />
+        <InscricaoVagas v-if="!encerrada" :curso="props.curso" :tom="props.tom" class="mb-3" />
 
         <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5 border-t border-slate-900/[0.07] pt-3">
           <div v-if="props.curso.valor !== null" class="min-w-0" :class="{ 'opacity-60': lotada }">
@@ -94,6 +98,8 @@ const detalhes = computed(() => {
               ou até <span :class="props.tom.texto">{{ textoParcelas(props.curso) }}</span>
             </p>
           </div>
+
+          <p v-if="encerrada" class="min-w-0 text-sm text-slate-500">As matrículas desta turma estão encerradas.</p>
 
           <NuxtLink
             v-if="!lotada"

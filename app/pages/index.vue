@@ -17,9 +17,11 @@ const comPre = computed(() => cursos.value.filter(c => c.aceitaPreMatricula))
 const destaque = computed(() => (abertos.value.length === 1 ? abertos.value[0]! : null))
 const linkPrincipal = computed(() => (destaque.value ? `/matricula?curso=${destaque.value.id}` : '/matricula'))
 /** Turmas lotadas (todas as vagas pagas): continuam à mostra, no fim, com "Turma lotada". */
-const lotados = computed(() => cursos.value.filter(c => !c.aceitaMatricula && turmaLotada(c)))
-/** O que aparece nos cartões: as abertas primeiro, depois as lotadas. */
-const vitrine = computed(() => [...abertos.value, ...lotados.value])
+const lotados = computed(() => cursos.value.filter(c => !c.aceitaMatricula && !c.matriculasEncerradas && turmaLotada(c)))
+/** Matrícula fechada pela equipe: o curso segue à mostra com "Matrículas encerradas". */
+const encerrados = computed(() => cursos.value.filter(c => c.matriculasEncerradas))
+/** O que aparece nos cartões: as abertas primeiro, depois as lotadas e as encerradas. */
+const vitrine = computed(() => [...abertos.value, ...lotados.value, ...encerrados.value])
 /** Várias turmas (ou alguma palestra): cartões lado a lado no topo. */
 const variasTurmas = computed(() => vitrine.value.length > 1 || palestras.value.length > 0)
 /** Cartões no topo: cursos e palestras. */

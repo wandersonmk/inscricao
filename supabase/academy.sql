@@ -3982,3 +3982,41 @@ begin
   ), '[]'::jsonb);
 end;
 $$;
+
+
+-- =====================================================================
+-- 32. Cursos: "Ocultar do site" e "Matrículas encerradas" (academy_108)
+-- =====================================================================
+-- oculto = true: o curso some das listas públicas e a inscrição recusa.
+-- matricula_aberta = false (sem ocultar): segue no site com "Matrículas encerradas".
+alter table public.academy_cursos add column if not exists oculto boolean not null default false;
+
+-- Curso novo sem matrícula e sem pré-matrícula nasce oculto (rascunho).
+create or replace function public.academy_cursos_nasce_oculto()
+returns trigger language plpgsql set search_path to '' as $$
+begin
+  if not new.matricula_aberta and not new.mostrar_na_pre_matricula then
+    new.oculto := true;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.academy_cursos_nasce_oculto() from public, anon, authenticated;
+create trigger academy_cursos_nasce_oculto before insert on public.academy_cursos
+  for each row execute function public.academy_cursos_nasce_oculto();
+
+-- Cursos visíveis com a matrícula fechada pela equipe.
+create or replace function public.academy_cursos_encerrados()
+ returns table(id uuid)
+ language sql stable security definer set search_path to ''
+as $$
+  select c.id from public.academy_cursos c where not c.oculto and not c.matricula_aberta;
+$$;
+revoke all on function public.academy_cursos_encerrados() from public;
+grant execute on function public.academy_cursos_encerrados() to anon, authenticated, service_role;
+
+-- academy_cursos_site: "where not c.oculto and (c.mostrar_na_pre_matricula or
+--   not c.matricula_aberta or c.valor is not null)".
+-- academy_cursos_publicos, academy_cursos_cartao e academy_cursos_grades: "and not c.oculto".
+-- academy_enviar_inscricao: "not c.oculto and" nas duas buscas do curso
+--   (matrícula e pré-matrícula): curso oculto devolve curso_indisponivel.

@@ -11,9 +11,9 @@ export function pendenciaMatricula(curso: Curso): string {
   return ''
 }
 
-/** Matrícula aberta e completa: o curso aparece no site. */
+/** Matrícula aberta, completa e sem estar oculto: dá para se matricular pelo site. */
 export function cursoNoSite(curso: Curso): boolean {
-  return curso.matricula_aberta && !pendenciaMatricula(curso)
+  return !curso.oculto && curso.matricula_aberta && !pendenciaMatricula(curso)
 }
 
 export interface DetalheCurso { icone: string, rotulo: string, texto: string }

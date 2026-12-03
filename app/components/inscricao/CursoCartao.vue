@@ -16,7 +16,9 @@ const props = withDefaults(defineProps<{
 
 const tom = computed(() => props.tom ?? TONS_TURMA[0]!)
 const vagas = computed(() => situacaoVagas(props.curso))
-const lotada = computed(() => vagas.value?.tipo === 'lotada')
+const encerrada = computed(() => props.curso.matriculasEncerradas)
+/** Lotada ou encerrada (a equipe fechou a matrícula): sem matrícula nova. */
+const lotada = computed(() => encerrada.value || vagas.value?.tipo === 'lotada')
 /** Grade em PDF: só o aviso de que ela está na matrícula (o botão de baixar fica lá). */
 const gradeNaMatricula = computed(() => !!props.curso.gradeUrl && props.curso.aceitaMatricula)
 </script>
@@ -33,9 +35,10 @@ const gradeNaMatricula = computed(() => !!props.curso.gradeUrl && props.curso.ac
         <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br text-white" :class="[tom.faixa, tom.sombra]" aria-hidden="true">
           <i class="fa-solid fa-graduation-cap text-[13px]" />
         </span>
-        {{ lotada ? 'Turma completa' : 'Turma aberta' }}
+        {{ encerrada ? 'Turma fechada' : lotada ? 'Turma completa' : 'Turma aberta' }}
       </span>
-      <AppSelo v-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
+      <AppSelo v-if="encerrada" tom="perigo" icone="fa-solid fa-lock">Matrículas encerradas</AppSelo>
+      <AppSelo v-else-if="lotada" tom="perigo" icone="fa-solid fa-lock">Turma esgotada</AppSelo>
       <AppSelo v-else-if="vagas?.tipo === 'poucas'" tom="aviso" ponto pulsar>Últimas vagas</AppSelo>
       <AppSelo v-else tom="sucesso" ponto pulsar>Matrícula aberta</AppSelo>
     </div>
@@ -56,7 +59,7 @@ const gradeNaMatricula = computed(() => !!props.curso.gradeUrl && props.curso.ac
       <InscricaoCursoDetalhes :curso="props.curso" :colunas="props.colunasDetalhes" class="mt-5" />
 
       <div class="mt-auto">
-        <InscricaoVagas :curso="props.curso" :tom="tom" class="mt-6" />
+        <InscricaoVagas v-if="!encerrada" :curso="props.curso" :tom="tom" class="mt-6" />
         <div class="my-6 border-t border-dashed border-slate-200" />
         <div class="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
           <div v-if="props.curso.valor !== null" :class="{ 'opacity-60': lotada }">
@@ -89,7 +92,7 @@ const gradeNaMatricula = computed(() => !!props.curso.gradeUrl && props.curso.ac
             Entrar na lista de espera
           </NuxtLink>
           <p class="mt-3 text-center text-xs text-slate-500">
-            As vagas desta turma acabaram.{{ props.curso.aceitaPreMatricula ? ' Deixe seu interesse e avisamos da próxima.' : '' }}
+            {{ encerrada ? 'As matrículas desta turma estão encerradas.' : 'As vagas desta turma acabaram.' }}{{ props.curso.aceitaPreMatricula ? ' Deixe seu interesse e avisamos da próxima.' : '' }}
           </p>
         </template>
       </div>

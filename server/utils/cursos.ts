@@ -25,7 +25,8 @@ export async function carregarCursosPublicos(): Promise<CursoPublico[]> {
   // falhar, o site mostra só as parcelas sem juros.
   // Vagas: idem; se falhar, o site segue sem mostrar vagas (e sem fechar a turma).
   // Grade do curso (PDF): idem; se falhar, a matrícula fica sem o botão de baixar.
-  const [linhas, cartao, vagas, grades] = await Promise.all([
+  // Matrículas encerradas: idem; se falhar, o curso fechado só não mostra o aviso.
+  const [linhas, cartao, vagas, grades, encerrados] = await Promise.all([
     chamarFuncaoSupabase<LinhaCurso[]>('academy_cursos_site'),
     chamarFuncaoSupabase<{ id: string, parcelas_max: number | null }[]>('academy_cursos_cartao').catch((falha) => {
       console.error('[api/cursos] não leu o máximo de parcelas:', erroDoSupabase(falha) ?? falha)
@@ -38,8 +39,13 @@ export async function carregarCursosPublicos(): Promise<CursoPublico[]> {
     chamarFuncaoSupabase<{ id: string, grade_url: string | null }[]>('academy_cursos_grades').catch((falha) => {
       console.error('[api/cursos] não leu as grades dos cursos:', erroDoSupabase(falha) ?? falha)
       return []
+    }),
+    chamarFuncaoSupabase<{ id: string }[]>('academy_cursos_encerrados').catch((falha) => {
+      console.error('[api/cursos] não leu as matrículas encerradas:', erroDoSupabase(falha) ?? falha)
+      return []
     })
   ])
+  const encerrado = new Set(encerrados.map(e => e.id))
   const maximo = new Map(cartao.map(c => [c.id, c.parcelas_max]))
   const vagasDe = new Map(vagas.map(v => [v.id, v]))
   const gradeDe = new Map(grades.map(g => [g.id, g.grade_url]))
@@ -55,6 +61,7 @@ export async function carregarCursosPublicos(): Promise<CursoPublico[]> {
       // Valor abaixo do mínimo do Asaas também não: não daria para pagar.
       aceitaMatricula: linha.aceita_matricula && restantes !== 0 && valor !== null && valor >= VALOR_MINIMO_ASAAS,
       aceitaPreMatricula: linha.aceita_pre_matricula,
+      matriculasEncerradas: !linha.aceita_matricula && encerrado.has(linha.id),
       subtitulo: linha.subtitulo,
       cargaHoras: linha.carga_horas,
       encontros: linha.encontros,

@@ -140,6 +140,18 @@ const cursoEscolhido = computed(() => props.cursos.find(c => c.id === form.curso
 const outroCurso = computed(() => form.cursoId === OUTRO_CURSO)
 watch(cursoEscolhido, c => emit('curso', c))
 
+// O curso marcado saiu da lista (a equipe encerrou as matrículas ou tirou do
+// site enquanto a pessoa preenchia): desmarca, avisa e volta para a escolha.
+watch(() => props.cursos.map(c => c.id).join(','), () => {
+  if (!form.cursoId || form.cursoId === OUTRO_CURSO || resultado.value) return
+  if (props.cursos.some(c => c.id === form.cursoId)) return
+  form.cursoId = props.cursos.length === 1 && matricula ? props.cursos[0]!.id : ''
+  if (form.cursoId) return
+  erros.value = { ...erros.value, cursoId: 'Este curso acabou de sair das matrículas. Escolha outro para continuar.' }
+  voltarParaRevisao.value = false
+  irPara(ETAPAS.indexOf('curso'))
+})
+
 /** Linha curta abaixo do nome: "30 horas · início 18/01" (pré-matrícula: o subtítulo). */
 function linhaDoCurso(c: CursoPublico) {
   if (!matricula) return c.subtitulo ?? ''

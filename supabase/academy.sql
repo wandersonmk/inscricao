@@ -4058,3 +4058,39 @@ update public.academy_palestras set oculto = true where not ativo and not oculto
 -- academy_palestra_publica: 'fechada' quando "not v_p.ativo or v_p.oculto";
 --   a próxima palestra oferecida exige "o.ativo and not o.oculto".
 -- academy_palestra_iniciar e academy_palestra_concluir: recusam também quando v_p.oculto.
+
+-- ============================================================================
+-- 35. Site público em tempo real (academy_112 e academy_113)
+-- Toda mudança em academy_cursos ou academy_palestras manda o aviso "mudou"
+-- no canal privado `academy-vitrine` (Realtime broadcast). O site ouve e busca
+-- a lista de novo. O aviso não leva dado do curso nem da palestra.
+-- ============================================================================
+create or replace function public.academy_avisar_vitrine()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  begin
+    perform realtime.send(jsonb_build_object('tabela', tg_table_name), 'mudou', 'academy-vitrine', true);
+  exception when others then
+    null; -- o aviso nunca impede de salvar
+  end;
+  return null;
+end;
+$$;
+revoke all on function public.academy_avisar_vitrine() from public, anon, authenticated;
+
+create trigger academy_cursos_avisa_vitrine
+  after insert or update or delete on public.academy_cursos
+  for each statement execute function public.academy_avisar_vitrine();
+
+create trigger academy_palestras_avisa_vitrine
+  after insert or update or delete on public.academy_palestras
+  for each statement execute function public.academy_avisar_vitrine();
+
+-- Visitante (sem login) só pode ouvir este canal; ninguém envia por ele.
+create policy academy_vitrine_receber on realtime.messages
+  for select to anon, authenticated
+  using (extension = 'broadcast' and (select realtime.topic()) = 'academy-vitrine');

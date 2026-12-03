@@ -1,3 +1,10 @@
+<script setup lang="ts">
+import { useVitrineAoVivo } from '~/composables/useVitrineAoVivo'
+
+// Cursos e palestras mudam na tela na hora em que a equipe altera no painel.
+useVitrineAoVivo()
+</script>
+
 <template>
   <div class="fonte-site relative flex min-h-screen flex-col overflow-x-clip bg-white font-marca text-slate-900">
     <!-- Fundo: degradê de cores que passa devagar no alto da página (manchas

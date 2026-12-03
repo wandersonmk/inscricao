@@ -18,8 +18,14 @@ const links = [
   { para: '/painel/verificar', rotulo: 'Verificar ingresso', icone: 'fa-qrcode' },
   { para: '/painel/formularios', rotulo: 'Formulários', icone: 'fa-clipboard-list' },
   { para: '/painel/leads', rotulo: 'Leads', icone: 'fa-address-book' },
+  { para: '/painel/prospeccao', rotulo: 'Prospecção', icone: 'fa-bullseye' },
   { para: '/painel/assistente', rotulo: 'Assistente', icone: 'fa-comments' }
 ]
+
+// Follow-up da Prospecção: o mesmo número do sininho (amarelos + vermelhos)
+// no selo do menu. Atualiza a cada 5 minutos enquanto o painel está aberto.
+const followUp = useFollowUp()
+followUp.acompanhar()
 /** Fica separado, no fim do menu. */
 const linkConfiguracoes = { para: '/painel/configuracoes', rotulo: 'Configurações', icone: 'fa-gear' }
 
@@ -109,6 +115,14 @@ async function aoSair() {
             aria-hidden="true"
           />
           {{ link.rotulo }}
+          <!-- Prospecção: contatos que pedem atenção (selo vermelho, some no zero). -->
+          <template v-if="link.para === '/painel/prospeccao' && followUp.total.value > 0">
+            <span
+              class="ml-auto inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-medium leading-none text-white tabular-nums"
+              aria-hidden="true"
+            >{{ contadorCurto(followUp.total.value) }}</span>
+            <span class="sr-only">({{ textoContatosParaLigar(followUp.total.value) }})</span>
+          </template>
         </NuxtLink>
 
         <p class="px-3 pb-2 pt-5 text-[11px] uppercase tracking-wider text-muted-foreground/80">Sistema</p>
@@ -185,6 +199,8 @@ async function aoSair() {
           </nav>
 
           <div class="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <!-- Follow-up da Prospecção (contatos para ligar): também no celular. -->
+            <PainelProspeccaoSino />
             <!-- Verificar ingresso (QR Code): sempre à mão, também no celular. A área de toque passa de 44px. -->
             <NuxtLink
               to="/painel/verificar"

@@ -2762,3 +2762,391 @@ as $$
 $$;
 revoke all on function public.academy_cursos_grades() from public;
 grant execute on function public.academy_cursos_grades() to anon, authenticated;
+
+
+-- 29 · Prospecção (migrações academy_70 a academy_76) ----------------------------
+-- Lista de trabalho da equipe para ligar ou chamar no WhatsApp: contatos que
+-- vêm de planilhas (Excel ou CSV), resultado de cada ligação, quem ligou,
+-- interesse, curso, data de retorno (follow-up), observação e a mensagem.
+-- O mesmo WhatsApp nunca entra duas vezes (unique no número normalizado).
+-- Só a equipe lê e escreve (RLS com academy_eh_equipe); nada para anon.
+
+-- academy_70_prospeccao_whatsapp: WhatsApp no formato único da Prospecção: só
+-- números, com DDD, sem o 55 do Brasil e sem zeros na frente. Celular antigo
+-- com 8 números (começa com 6 a 9) ganha o 9 na frente. Devolve null quando não
+-- é um número válido. A mesma regra está em shared/utils/prospeccao.ts.
+create or replace function public.academy_prospeccao_whatsapp(valor text)
+returns text
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  d text := regexp_replace(coalesce(valor, ''), '[^0-9]', '', 'g');
+begin
+  d := regexp_replace(d, '^0+', '');
+  if length(d) in (12, 13) and left(d, 2) = '55' then
+    d := substr(d, 3);
+  end if;
+  if length(d) = 10 and substr(d, 3, 1) in ('6', '7', '8', '9') then
+    d := left(d, 2) || '9' || substr(d, 3);
+  end if;
+  return case when d ~ '^[1-9]{2}(9[0-9]{8}|[2-5][0-9]{7})$' then d end;
+end;
+$$;
+comment on function public.academy_prospeccao_whatsapp(text) is 'Agzap Academy: WhatsApp da Prospecção normalizado (só números, DDD, sem 55; null se inválido).';
+revoke all on function public.academy_prospeccao_whatsapp(text) from public, anon;
+grant execute on function public.academy_prospeccao_whatsapp(text) to authenticated;
+
+-- academy_71_prospeccao_atendentes: quem liga para os leads (nem todo mundo tem
+-- login no painel). A equipe cadastra e desativa na própria página; não se
+-- apaga (o histórico guarda quem fez cada contato). user_id liga a pessoa ao
+-- login dela no painel: vira a escolhida por padrão quando ela entra.
+create table public.academy_prospeccao_atendentes (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null check (length(btrim(nome)) between 2 and 60),
+  ativo boolean not null default true,
+  user_id uuid unique references public.academy_equipe (user_id) on delete set null,
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+comment on table public.academy_prospeccao_atendentes is 'Agzap Academy: quem faz os contatos da Prospecção (ativo/inativo; user_id = login do painel, para vir escolhido por padrão).';
+create unique index academy_prospeccao_atendentes_nome_idx on public.academy_prospeccao_atendentes (lower(btrim(nome)));
+alter table public.academy_prospeccao_atendentes enable row level security;
+revoke all on public.academy_prospeccao_atendentes from anon, authenticated;
+grant select on public.academy_prospeccao_atendentes to authenticated;
+grant insert (nome, ativo, user_id) on public.academy_prospeccao_atendentes to authenticated;
+grant update (nome, ativo, user_id, atualizado_em) on public.academy_prospeccao_atendentes to authenticated;
+create policy "academy: equipe lê atendentes" on public.academy_prospeccao_atendentes
+  for select to authenticated using ((select public.academy_eh_equipe()));
+create policy "academy: equipe cadastra atendentes" on public.academy_prospeccao_atendentes
+  for insert to authenticated with check ((select public.academy_eh_equipe()));
+create policy "academy: equipe edita atendentes" on public.academy_prospeccao_atendentes
+  for update to authenticated using ((select public.academy_eh_equipe())) with check ((select public.academy_eh_equipe()));
+
+-- Quem o dono citou. Gabriel já tem login no painel.
+insert into public.academy_prospeccao_atendentes (nome, user_id)
+values
+  ('Gabriel', (select e.user_id from public.academy_equipe e where e.nome = 'Gabriel' limit 1)),
+  ('Andres', null),
+  ('Edjani', null)
+on conflict do nothing;
+
+-- academy_72_prospeccao_importacoes: cada planilha que a equipe sobe: arquivo,
+-- linhas e o resultado (novos, já existiam, inválidos e repetidos dentro da
+-- própria planilha). Criada e somada pela academy_prospeccao_importar (lotes).
+create table public.academy_prospeccao_importacoes (
+  id uuid primary key default gen_random_uuid(),
+  arquivo text check (arquivo is null or length(arquivo) <= 200),
+  linhas integer not null default 0 check (linhas between 0 and 100000),
+  novos integer not null default 0 check (novos >= 0),
+  ja_existiam integer not null default 0 check (ja_existiam >= 0),
+  invalidos integer not null default 0 check (invalidos >= 0),
+  repetidos integer not null default 0 check (repetidos >= 0),
+  curso_id uuid references public.academy_cursos (id) on delete set null,
+  autor text check (autor is null or length(autor) <= 200),
+  criado_por uuid default auth.uid(),
+  criado_em timestamptz not null default now()
+);
+comment on table public.academy_prospeccao_importacoes is 'Agzap Academy: planilhas importadas na Prospecção (novos, já existiam, inválidos, repetidos na planilha).';
+comment on column public.academy_prospeccao_importacoes.autor is 'Quem importou (nome na equipe ou e-mail do login).';
+create index academy_prospeccao_importacoes_criado_idx on public.academy_prospeccao_importacoes (criado_em desc);
+create index academy_prospeccao_importacoes_curso_idx on public.academy_prospeccao_importacoes (curso_id);
+alter table public.academy_prospeccao_importacoes enable row level security;
+revoke all on public.academy_prospeccao_importacoes from anon, authenticated;
+grant select on public.academy_prospeccao_importacoes to authenticated;
+grant insert (arquivo, linhas, repetidos, curso_id, autor) on public.academy_prospeccao_importacoes to authenticated;
+grant update (novos, ja_existiam, invalidos, repetidos) on public.academy_prospeccao_importacoes to authenticated;
+create policy "academy: equipe lê importações" on public.academy_prospeccao_importacoes
+  for select to authenticated using ((select public.academy_eh_equipe()));
+create policy "academy: equipe importa planilhas" on public.academy_prospeccao_importacoes
+  for insert to authenticated with check ((select public.academy_eh_equipe()));
+create policy "academy: equipe soma a importação" on public.academy_prospeccao_importacoes
+  for update to authenticated using ((select public.academy_eh_equipe())) with check ((select public.academy_eh_equipe()));
+
+-- academy_73_prospeccao_contatos: os contatos. O WhatsApp é único e sempre no
+-- formato de academy_prospeccao_whatsapp: o mesmo número nunca entra duas
+-- vezes, venha de onde vier. Situação no padrão dos leads do painel
+-- (STATUS_LEAD): novo, em_contato, convertido, descartado; sai do último
+-- resultado da ligação. O último resultado, interesse, curso, retorno, quem
+-- ligou, tentativas e a última observação vêm de cada registro do histórico
+-- (gatilho em academy_74). retorno_em = quando ligar de novo ou quando a
+-- pessoa quer entrar na turma; retorno_mes = só mês e ano (guarda o dia 1º).
+create table public.academy_prospeccao_contatos (
+  id uuid primary key default gen_random_uuid(),
+  whatsapp text not null unique
+    check (coalesce(public.academy_prospeccao_whatsapp(whatsapp) = whatsapp, false)),
+  nome text check (nome is null or length(btrim(nome)) between 1 and 120),
+  email text check (email is null or length(email) <= 200),
+  cidade text check (cidade is null or length(cidade) <= 120),
+  observacao_origem text check (observacao_origem is null or length(observacao_origem) <= 1000),
+  curso_id uuid references public.academy_cursos (id) on delete set null,
+  ultimo_resultado text check (ultimo_resultado is null or ultimo_resultado in ('contatado', 'nao_atendeu', 'retornar', 'sem_interesse', 'perdido', 'fechou')),
+  status text not null generated always as (
+    case
+      when ultimo_resultado is null then 'novo'
+      when ultimo_resultado = 'fechou' then 'convertido'
+      when ultimo_resultado in ('sem_interesse', 'perdido') then 'descartado'
+      else 'em_contato'
+    end
+  ) stored,
+  interesse text check (interesse is null or interesse in ('alto', 'medio', 'baixo')),
+  retorno_em date,
+  retorno_mes boolean not null default false,
+  observacao text check (observacao is null or length(observacao) <= 4000),
+  ultima_observacao text check (ultima_observacao is null or length(ultima_observacao) <= 4000),
+  mensagem text check (mensagem is null or length(mensagem) <= 4000),
+  tentativas integer not null default 0 check (tentativas >= 0),
+  ultimo_contato_em timestamptz,
+  atendente_id uuid references public.academy_prospeccao_atendentes (id) on delete set null,
+  importacao_id uuid references public.academy_prospeccao_importacoes (id) on delete set null,
+  busca text generated always as (
+    translate(lower(coalesce(nome, '')), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn') || ' ' || whatsapp
+  ) stored,
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now(),
+  constraint academy_prospeccao_contatos_retorno_mes check (not retorno_mes or extract(day from retorno_em) = 1)
+);
+comment on table public.academy_prospeccao_contatos is 'Agzap Academy: contatos da Prospecção (WhatsApp único, normalizado). Situação no padrão dos leads: novo, em_contato, convertido, descartado.';
+comment on column public.academy_prospeccao_contatos.observacao_origem is 'Observação que veio na planilha importada.';
+comment on column public.academy_prospeccao_contatos.observacao is 'Anotações livres da equipe sobre o contato.';
+comment on column public.academy_prospeccao_contatos.ultima_observacao is 'Observação do último registro do histórico que tinha observação.';
+comment on column public.academy_prospeccao_contatos.mensagem is 'Mensagem de WhatsApp que a equipe escreveu para o contato.';
+comment on column public.academy_prospeccao_contatos.retorno_em is 'Quando ligar de novo ou quando a pessoa quer entrar na turma (follow-up).';
+comment on column public.academy_prospeccao_contatos.retorno_mes is 'Só mês e ano (retorno_em é o dia 1º do mês).';
+comment on column public.academy_prospeccao_contatos.atendente_id is 'Quem fez o último contato.';
+create index academy_prospeccao_contatos_status_idx on public.academy_prospeccao_contatos (status, atualizado_em desc);
+create index academy_prospeccao_contatos_criado_idx on public.academy_prospeccao_contatos (criado_em desc);
+create index academy_prospeccao_contatos_retorno_idx on public.academy_prospeccao_contatos (retorno_em) where retorno_em is not null;
+create index academy_prospeccao_contatos_curso_idx on public.academy_prospeccao_contatos (curso_id);
+create index academy_prospeccao_contatos_atendente_idx on public.academy_prospeccao_contatos (atendente_id);
+create index academy_prospeccao_contatos_importacao_idx on public.academy_prospeccao_contatos (importacao_id);
+
+create or replace function public.academy_prospeccao_contato_antes_de_atualizar()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.atualizado_em := now();
+  return new;
+end;
+$$;
+revoke all on function public.academy_prospeccao_contato_antes_de_atualizar() from public, anon, authenticated;
+create trigger academy_prospeccao_contato_antes_de_atualizar
+  before update on public.academy_prospeccao_contatos
+  for each row execute function public.academy_prospeccao_contato_antes_de_atualizar();
+
+alter table public.academy_prospeccao_contatos enable row level security;
+revoke all on public.academy_prospeccao_contatos from anon, authenticated;
+grant select, delete on public.academy_prospeccao_contatos to authenticated;
+grant insert (whatsapp, nome, email, cidade, observacao_origem, curso_id, observacao, importacao_id) on public.academy_prospeccao_contatos to authenticated;
+grant update (nome, email, cidade, curso_id, observacao, mensagem, ultimo_resultado, interesse, retorno_em, retorno_mes,
+  ultima_observacao, tentativas, ultimo_contato_em, atendente_id) on public.academy_prospeccao_contatos to authenticated;
+create policy "academy: equipe lê contatos da prospecção" on public.academy_prospeccao_contatos
+  for select to authenticated using ((select public.academy_eh_equipe()));
+create policy "academy: equipe cadastra contatos da prospecção" on public.academy_prospeccao_contatos
+  for insert to authenticated with check ((select public.academy_eh_equipe()));
+create policy "academy: equipe atualiza contatos da prospecção" on public.academy_prospeccao_contatos
+  for update to authenticated using ((select public.academy_eh_equipe())) with check ((select public.academy_eh_equipe()));
+create policy "academy: equipe apaga contatos da prospecção" on public.academy_prospeccao_contatos
+  for delete to authenticated using ((select public.academy_eh_equipe()));
+
+-- academy_74_prospeccao_historico: cada ligação ou mensagem com o resultado,
+-- quem fez, interesse, curso, data de retorno e observação. Cada registro leva
+-- a foto completa do contato naquela hora (o painel já manda o interesse, o
+-- curso e o retorno atuais; vazio limpa). O gatilho copia para o contato e soma
+-- a tentativa. "Desfazer" no painel apaga o registro e devolve o contato como
+-- estava.
+create table public.academy_prospeccao_historico (
+  id uuid primary key default gen_random_uuid(),
+  contato_id uuid not null references public.academy_prospeccao_contatos (id) on delete cascade,
+  resultado text not null check (resultado in ('contatado', 'nao_atendeu', 'retornar', 'sem_interesse', 'perdido', 'fechou')),
+  interesse text check (interesse is null or interesse in ('alto', 'medio', 'baixo')),
+  curso_id uuid references public.academy_cursos (id) on delete set null,
+  retorno_em date,
+  retorno_mes boolean not null default false,
+  atendente_id uuid references public.academy_prospeccao_atendentes (id) on delete set null,
+  observacao text check (observacao is null or length(observacao) <= 4000),
+  criado_por uuid default auth.uid(),
+  criado_em timestamptz not null default now(),
+  constraint academy_prospeccao_historico_retorno_mes check (not retorno_mes or extract(day from retorno_em) = 1)
+);
+comment on table public.academy_prospeccao_historico is 'Agzap Academy: cada contato feito na Prospecção (resultado, quem, interesse, curso, retorno, observação).';
+create index academy_prospeccao_historico_contato_idx on public.academy_prospeccao_historico (contato_id, criado_em desc);
+create index academy_prospeccao_historico_atendente_idx on public.academy_prospeccao_historico (atendente_id, criado_em desc);
+create index academy_prospeccao_historico_criado_idx on public.academy_prospeccao_historico (criado_em desc);
+create index academy_prospeccao_historico_curso_idx on public.academy_prospeccao_historico (curso_id);
+
+create or replace function public.academy_prospeccao_historico_depois_de_inserir()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  update public.academy_prospeccao_contatos c
+  set ultimo_resultado = new.resultado,
+      interesse = new.interesse,
+      curso_id = new.curso_id,
+      retorno_em = new.retorno_em,
+      retorno_mes = new.retorno_mes and new.retorno_em is not null,
+      atendente_id = new.atendente_id,
+      ultima_observacao = coalesce(nullif(btrim(new.observacao), ''), c.ultima_observacao),
+      tentativas = c.tentativas + 1,
+      ultimo_contato_em = new.criado_em
+  where c.id = new.contato_id;
+  return null;
+end;
+$$;
+revoke all on function public.academy_prospeccao_historico_depois_de_inserir() from public, anon, authenticated;
+create trigger academy_prospeccao_historico_depois_de_inserir
+  after insert on public.academy_prospeccao_historico
+  for each row execute function public.academy_prospeccao_historico_depois_de_inserir();
+
+alter table public.academy_prospeccao_historico enable row level security;
+revoke all on public.academy_prospeccao_historico from anon, authenticated;
+grant select, delete on public.academy_prospeccao_historico to authenticated;
+grant insert (contato_id, resultado, interesse, curso_id, retorno_em, retorno_mes, atendente_id, observacao) on public.academy_prospeccao_historico to authenticated;
+create policy "academy: equipe lê histórico da prospecção" on public.academy_prospeccao_historico
+  for select to authenticated using ((select public.academy_eh_equipe()));
+create policy "academy: equipe registra contato da prospecção" on public.academy_prospeccao_historico
+  for insert to authenticated with check ((select public.academy_eh_equipe()));
+create policy "academy: equipe desfaz registro da prospecção" on public.academy_prospeccao_historico
+  for delete to authenticated using ((select public.academy_eh_equipe()));
+
+-- academy_75_prospeccao_importar: a equipe importa um lote de contatos da
+-- planilha (até 1.000 por chamada).
+-- dados = { importacao?: uuid (lotes seguintes), arquivo?, linhas?, repetidos?
+--   (repetidos na planilha, contados no navegador), curso_id? (curso da lista),
+--   contatos: [{ whatsapp, nome?, email?, cidade?, observacao?, curso_id? }] }
+-- O número é normalizado aqui (academy_prospeccao_whatsapp): inválido não
+-- entra; número que já existe não entra de novo (unique + on conflict do
+-- nothing). Devolve as contagens do lote e soma na importação.
+-- security invoker: vale o RLS (só a equipe insere).
+create or replace function public.academy_prospeccao_importar(dados jsonb)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_lista jsonb := dados -> 'contatos';
+  v_importacao uuid;
+  v_curso uuid;
+  v_invalidos integer;
+  v_validos integer;
+  v_distintos integer;
+  v_novos integer;
+  v_uuid constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+begin
+  if not coalesce(public.academy_eh_equipe(), false) then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  if jsonb_typeof(v_lista) is distinct from 'array' or jsonb_array_length(v_lista) > 1000 then
+    raise exception 'dados_invalidos' using errcode = '22023';
+  end if;
+
+  if coalesce(dados ->> 'curso_id', '') ~ v_uuid then
+    select c.id into v_curso from public.academy_cursos c where c.id = (dados ->> 'curso_id')::uuid;
+  end if;
+
+  if coalesce(dados ->> 'importacao', '') ~ v_uuid then
+    select i.id into v_importacao from public.academy_prospeccao_importacoes i where i.id = (dados ->> 'importacao')::uuid;
+    if v_importacao is null then
+      raise exception 'importacao_nao_encontrada' using errcode = 'P0002';
+    end if;
+  else
+    insert into public.academy_prospeccao_importacoes (arquivo, linhas, repetidos, curso_id, autor)
+    values (
+      nullif(left(btrim(coalesce(dados ->> 'arquivo', '')), 200), ''),
+      case when coalesce(dados ->> 'linhas', '') ~ '^[0-9]{1,5}$' then (dados ->> 'linhas')::integer else 0 end,
+      case when coalesce(dados ->> 'repetidos', '') ~ '^[0-9]{1,5}$' then (dados ->> 'repetidos')::integer else 0 end,
+      v_curso,
+      left(coalesce(
+        (select e.nome from public.academy_equipe e where e.user_id = (select auth.uid())),
+        (select auth.jwt()) ->> 'email'
+      ), 200)
+    )
+    returning id into v_importacao;
+  end if;
+
+  with entrada as (
+    select
+      public.academy_prospeccao_whatsapp(x ->> 'whatsapp') as whatsapp,
+      nullif(left(btrim(regexp_replace(coalesce(x ->> 'nome', ''), '\s+', ' ', 'g')), 120), '') as nome,
+      case when lower(btrim(coalesce(x ->> 'email', ''))) ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
+        then left(lower(btrim(x ->> 'email')), 200) end as email,
+      nullif(left(btrim(regexp_replace(coalesce(x ->> 'cidade', ''), '\s+', ' ', 'g')), 120), '') as cidade,
+      nullif(left(btrim(coalesce(x ->> 'observacao', '')), 1000), '') as observacao,
+      case when coalesce(x ->> 'curso_id', '') ~ v_uuid then (x ->> 'curso_id')::uuid end as curso_pedido,
+      e.ordem
+    from jsonb_array_elements(v_lista) with ordinality as e(x, ordem)
+  ),
+  validos as (
+    select distinct on (en.whatsapp) en.*
+    from entrada en
+    where en.whatsapp is not null
+    order by en.whatsapp, en.ordem
+  ),
+  inseridos as (
+    insert into public.academy_prospeccao_contatos (whatsapp, nome, email, cidade, observacao_origem, curso_id, importacao_id)
+    select v.whatsapp, v.nome, v.email, v.cidade, v.observacao,
+      coalesce((select c.id from public.academy_cursos c where c.id = v.curso_pedido), v_curso),
+      v_importacao
+    from validos v
+    order by v.ordem
+    on conflict (whatsapp) do nothing
+    returning 1
+  )
+  select
+    (select count(*) from entrada where whatsapp is null),
+    (select count(*) from entrada where whatsapp is not null),
+    (select count(*) from validos),
+    (select count(*) from inseridos)
+  into v_invalidos, v_validos, v_distintos, v_novos;
+
+  update public.academy_prospeccao_importacoes
+  set novos = novos + v_novos,
+      ja_existiam = ja_existiam + (v_distintos - v_novos),
+      invalidos = invalidos + v_invalidos,
+      repetidos = repetidos + (v_validos - v_distintos)
+  where id = v_importacao;
+
+  return jsonb_build_object(
+    'importacao', v_importacao,
+    'novos', v_novos,
+    'ja_existiam', v_distintos - v_novos,
+    'invalidos', v_invalidos,
+    'repetidos', v_validos - v_distintos
+  );
+end;
+$$;
+comment on function public.academy_prospeccao_importar(jsonb) is 'Agzap Academy: importa um lote da planilha da Prospecção sem repetir número (devolve novos, já existiam, inválidos, repetidos).';
+revoke all on function public.academy_prospeccao_importar(jsonb) from public, anon;
+grant execute on function public.academy_prospeccao_importar(jsonb) to authenticated;
+
+-- academy_76_prospeccao_numeros: números do dashboard (security_invoker: vale
+-- o RLS, só a equipe). resumo: contatos por curso, quem fez o último contato,
+-- situação, último resultado e interesse (o painel soma conforme os filtros).
+create view public.academy_prospeccao_resumo with (security_invoker = true) as
+select c.curso_id, c.atendente_id, c.status, c.ultimo_resultado, c.interesse, count(*)::integer as total
+from public.academy_prospeccao_contatos c
+group by c.curso_id, c.atendente_id, c.status, c.ultimo_resultado, c.interesse;
+comment on view public.academy_prospeccao_resumo is 'Agzap Academy: contatos da Prospecção agrupados por curso, atendente, situação, resultado e interesse (dashboard).';
+revoke all on public.academy_prospeccao_resumo from anon, authenticated;
+grant select on public.academy_prospeccao_resumo to authenticated;
+
+-- atendimentos: por quem ligou e curso do contato, quantos registros, quantos
+-- leads diferentes, quantos fechamentos e quantos registros hoje (Brasília).
+create view public.academy_prospeccao_atendimentos with (security_invoker = true) as
+select h.atendente_id, c.curso_id,
+  count(*)::integer as registros,
+  count(distinct h.contato_id)::integer as leads,
+  (count(distinct h.contato_id) filter (where h.resultado = 'fechou'))::integer as fechamentos,
+  (count(*) filter (where h.criado_em >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo')))::integer as hoje
+from public.academy_prospeccao_historico h
+join public.academy_prospeccao_contatos c on c.id = h.contato_id
+group by h.atendente_id, c.curso_id;
+comment on view public.academy_prospeccao_atendimentos is 'Agzap Academy: contatos feitos na Prospecção por atendente e curso (registros, leads, fechamentos, hoje).';
+revoke all on public.academy_prospeccao_atendimentos from anon, authenticated;
+grant select on public.academy_prospeccao_atendimentos to authenticated;

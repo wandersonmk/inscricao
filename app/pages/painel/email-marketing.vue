@@ -5,6 +5,8 @@
 // - Contatos: quantos e-mails a Academy já tem, por origem.
 // A conta da Brevo é lida pelo servidor (GET /api/email/situacao).
 import type { InscricaoIniciada, SituacaoEmail } from '#shared/types/email'
+import { esperaPorExtenso, quandoSaiOPasso } from '~/utils/esperaEmail'
+import PainelEmailTemposFluxo from '~/components/painel/email/TemposFluxo.vue'
 
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
 useHead({ title: 'E-mail marketing' })
@@ -12,17 +14,48 @@ useHead({ title: 'E-mail marketing' })
 const supabase = useSupabase()
 const { cabecalhos } = useApiPainel()
 
-type Aba = 'fluxos' | 'nao-concluidas' | 'contatos'
+type Aba = 'fluxos' | 'campanhas' | 'listas' | 'nao-concluidas' | 'contatos'
 const ABAS: { valor: Aba, titulo: string, icone: string }[] = [
   { valor: 'fluxos', titulo: 'Fluxos', icone: 'fa-diagram-project' },
+  { valor: 'campanhas', titulo: 'Campanhas', icone: 'fa-paper-plane' },
+  { valor: 'listas', titulo: 'Listas', icone: 'fa-rectangle-list' },
   { valor: 'nao-concluidas', titulo: 'Não concluídas', icone: 'fa-user-clock' },
   { valor: 'contatos', titulo: 'Contatos', icone: 'fa-address-book' }
 ]
 const aba = ref<Aba>('fluxos')
+// Campanhas e Listas só são montadas quando a aba é aberta pela primeira vez.
+const abertas = ref(new Set<Aba>(['fluxos']))
+watch(aba, a => { abertas.value = new Set([...abertas.value, a]) })
+const telaCampanhas = ref<{ carregar: () => Promise<void> } | null>(null)
 
-/** Parada há mais de 1 hora = a pessoa desistiu por enquanto (entra na recuperação). */
 const HORA_MS = 60 * 60 * 1000
 const DIA_MS = 24 * HORA_MS
+const MINUTO_MS = 60 * 1000
+
+/** Tempo de cada e-mail dos fluxos, em minutos (a equipe muda no cartão do fluxo). */
+const tempos = ref<Record<'recuperacao' | 'boas_vindas' | 'pagamento_pendente', number[]>>({
+  recuperacao: [60, 1440, 4320],
+  boas_vindas: [0, 2880],
+  pagamento_pendente: [1440, 4320]
+})
+async function carregarTempos() {
+  const { data } = await supabase.from('academy_email_fluxo_passos').select('fluxo, passo, espera_minutos').order('passo')
+  if (!data?.length) return
+  const novo = { ...tempos.value }
+  for (const chave of Object.keys(novo) as (keyof typeof novo)[]) {
+    const lista = data.filter(l => l.fluxo === chave).map(l => Number(l.espera_minutos))
+    if (lista.length) novo[chave] = lista
+  }
+  tempos.value = novo
+}
+function tempoDe(fluxo: keyof typeof tempos.value, passo: number): number {
+  return tempos.value[fluxo][passo - 1] ?? 0
+}
+/** "1 hora, 1 dia e 3 dias" */
+function temposEmLista(fluxo: keyof typeof tempos.value): string {
+  const partes = tempos.value[fluxo].map(esperaPorExtenso)
+  return partes.length > 1 ? `${partes.slice(0, -1).join(', ')} e ${partes[partes.length - 1]}` : (partes[0] ?? '')
+}
 
 // ---- Brevo ------------------------------------------------------------------
 const situacao = ref<SituacaoEmail | null>(null)
@@ -87,8 +120,9 @@ async function contar(tabela: string, filtrar: (q: any) => any): Promise<number 
 }
 
 async function carregarNumeros() {
-  const haUmaHora = new Date(Date.now() - HORA_MS).toISOString()
-  const haUmDia = new Date(Date.now() - DIA_MS).toISOString()
+  await carregarTempos()
+  const haUmaHora = new Date(Date.now() - tempoDe('recuperacao', 1) * MINUTO_MS).toISOString()
+  const haUmDia = new Date(Date.now() - tempoDe('pagamento_pendente', 1) * MINUTO_MS).toISOString()
   const [fila, confirmadas, pendentes, emInscricoes, emIniciadas, emFormularios, emProspeccao] = await Promise.all([
     contar('academy_inscricoes_iniciadas', q => q.is('concluida_em', null).not('email', 'is', null).lt('atualizada_em', haUmaHora)),
     contar('academy_inscricoes', q => q.eq('status', 'pagamento_confirmado').not('email', 'is', null)),
@@ -167,41 +201,41 @@ async function trocarFluxo(fluxo: Fluxo, ligar: boolean) {
 }
 
 const FLUXOS = computed<{
-  chave: Fluxo, titulo: string, icone: string, texto: string, passos: string[]
+  chave: Fluxo, titulo: string, icone: string, texto: string, nomes: string[]
   rotulo: string, total: number | null, detalhe: string, aoLigar: string
 }[]>(() => [
   {
     chave: 'recuperacao',
     titulo: 'Inscrição não concluída',
     icone: 'fa-rotate-left',
-    texto: 'Para quem deixou o e-mail na inscrição e parou no meio. Para sozinho quando a pessoa conclui.',
-    passos: ['1 hora depois · "Faltou pouco"', '1 dia depois · "Posso te ajudar?"', '3 dias depois · "Última mensagem"'],
+    texto: 'Para quem deixou o e-mail na inscrição e parou no meio. Para sozinho quando a pessoa conclui ou paga.',
+    nomes: ['Faltou pouco', 'Posso te ajudar?', 'Última mensagem'],
     rotulo: 'Na fila hoje',
     total: numeros.value.fila,
-    detalhe: 'começaram, deixaram e-mail e pararam há mais de 1 hora',
-    aoLigar: 'Quem começar a inscrição, deixar o e-mail e não terminar recebe até 3 e-mails: 1 hora, 1 dia e 3 dias depois. Quem parou há menos de 2 dias recebe o primeiro em até 10 minutos.'
+    detalhe: `começaram, deixaram e-mail e pararam há mais de ${esperaPorExtenso(tempoDe('recuperacao', 1))}`,
+    aoLigar: `Quem começar a inscrição, deixar o e-mail e não terminar recebe até 3 e-mails: ${temposEmLista('recuperacao')} depois. Para sozinho quando a pessoa conclui a inscrição ou paga. Quem já está parado há pouco tempo recebe o primeiro em até 10 minutos.`
   },
   {
     chave: 'boas_vindas',
     titulo: 'Boas-vindas',
     icone: 'fa-hand-sparkles',
     texto: 'Sai quando o pagamento da matrícula é confirmado, com o dia, o horário e o local da turma.',
-    passos: ['Na hora · "Bem-vindo à Agzap Academy"', '2 dias antes da aula · "Lembrete da sua turma"'],
+    nomes: ['Bem-vindo à Agzap Academy', 'Lembrete da sua turma'],
     rotulo: 'Alunos com e-mail',
     total: numeros.value.confirmadas,
     detalhe: 'matrículas confirmadas que informaram e-mail',
-    aoLigar: 'Quem tiver o pagamento confirmado recebe o e-mail de boas-vindas em até 10 minutos, e um lembrete 2 dias antes da primeira aula. Matrículas confirmadas há mais de 2 dias não recebem o de boas-vindas, só o lembrete.'
+    aoLigar: `Quem tiver o pagamento confirmado recebe o e-mail de boas-vindas (${quandoSaiOPasso('boas_vindas', 1, tempoDe('boas_vindas', 1)).toLowerCase()}) e um lembrete ${esperaPorExtenso(tempoDe('boas_vindas', 2))} antes da primeira aula. Matrículas confirmadas há mais de 2 dias não recebem o de boas-vindas, só o lembrete.`
   },
   {
     chave: 'pagamento_pendente',
     titulo: 'Pagamento pendente',
     icone: 'fa-hourglass-half',
-    texto: 'Para quem chegou ao pagamento e não pagou em 1 dia. Leva o link de pagamento (Pix ou cartão).',
-    passos: ['1 dia depois · "Falta só o pagamento"', '3 dias depois · "Seu link de pagamento"'],
+    texto: 'Para quem chegou ao pagamento e não pagou. Leva o link de pagamento (Pix ou cartão). Para sozinho quando a pessoa paga.',
+    nomes: ['Falta só o pagamento', 'Seu link de pagamento'],
     rotulo: 'Na fila hoje',
     total: numeros.value.pendentes,
-    detalhe: 'aguardando pagamento há mais de 1 dia, com e-mail',
-    aoLigar: 'Quem chegar ao pagamento e não pagar recebe o link de pagamento por e-mail 1 dia e 3 dias depois. Para sozinho quando a pessoa paga. Quem está aguardando há mais de 5 dias não entra.'
+    detalhe: `aguardando pagamento há mais de ${esperaPorExtenso(tempoDe('pagamento_pendente', 1))}, com e-mail`,
+    aoLigar: `Quem chegar ao pagamento e não pagar recebe o link de pagamento por e-mail ${temposEmLista('pagamento_pendente')} depois. Para sozinho na hora em que a pessoa paga. Quem está aguardando há muitos dias não entra.`
   }
 ])
 
@@ -212,6 +246,19 @@ const carregandoPrevia = ref(false)
 const erroPrevia = ref('')
 const enviandoTeste = ref(false)
 const avisoTeste = ref('')
+/** Para onde vai o teste (em branco = e-mail do login). */
+const emailTeste = ref('')
+/** Todos os e-mails dos fluxos, para escolher qual testar. */
+const opcoesEmailTeste = computed(() => FLUXOS.value.flatMap(f => f.nomes.map((nome, i) => ({
+  valor: `${f.chave}:${i + 1}`, rotulo: `${f.titulo} · ${i + 1}. ${nome}`
+}))))
+const emailEscolhido = computed({
+  get: () => previa.value ? `${previa.value.fluxo}:${previa.value.passo}` : '',
+  set: (valor: string) => {
+    const [fluxo, passo] = valor.split(':')
+    if (fluxo && passo) void abrirPrevia(fluxo as Fluxo, Number(passo))
+  }
+})
 const { enviar: enviarApi } = useApiPainel()
 
 async function abrirPrevia(fluxo: Fluxo, passo: number) {
@@ -235,7 +282,7 @@ async function enviarTeste() {
   erroPrevia.value = ''
   avisoTeste.value = ''
   try {
-    const r = await enviarApi<{ enviado: boolean, para: string }>('/api/email/teste', { fluxo: previa.value.fluxo, passo: previa.value.passo })
+    const r = await enviarApi<{ enviado: boolean, para: string }>('/api/email/teste', { fluxo: previa.value.fluxo, passo: previa.value.passo, para: emailTeste.value.trim() })
     avisoTeste.value = `Teste enviado para ${r.para}. Confira a caixa de entrada (e o spam).`
   } catch (erro) {
     erroPrevia.value = mensagemDoErro(erro, 'Não foi possível enviar o teste agora.')
@@ -479,20 +526,22 @@ onMounted(() => { void atualizar() })
             </div>
 
             <ol class="space-y-1.5">
-              <li v-for="(passo, i) in f.passos" :key="passo">
+              <li v-for="(nomePasso, i) in f.nomes" :key="nomePasso">
                 <button
                   type="button"
                   class="flex min-h-[44px] w-full items-center gap-2 rounded-lg bg-violet-500/[0.07] px-3 py-2 text-left text-[13px] text-violet-900 transition-colors hover:bg-violet-500/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 dark:text-violet-100"
                   @click="abrirPrevia(f.chave, i + 1)"
                 >
                   <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-violet-600/15 text-[11px] tabular-nums">{{ i + 1 }}</span>
-                  <span class="min-w-0 flex-1">{{ passo }}</span>
+                  <span class="min-w-0 flex-1">{{ quandoSaiOPasso(f.chave, i + 1, tempoDe(f.chave, i + 1)) }} · "{{ nomePasso }}"</span>
                   <span class="inline-flex shrink-0 items-center gap-1 text-xs text-violet-700 dark:text-violet-200">
                     <i class="fa-regular fa-eye text-[11px]" aria-hidden="true" /> Ver e-mail
                   </span>
                 </button>
               </li>
             </ol>
+
+            <PainelEmailTemposFluxo :fluxo="f.chave" :nomes="f.nomes" @mudou="(m: number[]) => { tempos = { ...tempos, [f.chave]: m } }" />
 
             <div class="mt-auto border-t border-border pt-3">
               <p class="text-xs text-muted-foreground">{{ f.rotulo }}</p>
@@ -512,6 +561,16 @@ onMounted(() => { void atualizar() })
           e param quando a pessoa conclui, paga ou pede para não receber. Toque em um passo para ver o e-mail e mandar um teste.
         </p>
       </section>
+    </div>
+
+    <!-- =========================== Campanhas =========================== -->
+    <div v-if="abertas.has('campanhas')" v-show="aba === 'campanhas'" id="painel-campanhas" role="tabpanel" aria-labelledby="aba-campanhas">
+      <PainelEmailCampanhas ref="telaCampanhas" :pronto="prontoParaEnviar" />
+    </div>
+
+    <!-- ============================ Listas ============================ -->
+    <div v-if="abertas.has('listas')" v-show="aba === 'listas'" id="painel-listas" role="tabpanel" aria-labelledby="aba-listas">
+      <PainelEmailListas @mudou="telaCampanhas?.carregar()" />
     </div>
 
     <!-- ======================== Não concluídas ======================== -->
@@ -617,7 +676,7 @@ onMounted(() => { void atualizar() })
       </dl>
       <p class="rounded-xl border border-border bg-secondary/40 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
         O e-mail na inscrição começou a ser pedido em 03/12/2026, então as inscrições antigas não têm.
-        Importar uma planilha de e-mails e enviar campanha para uma lista entram na próxima etapa, depois que a conta de envio estiver pronta.
+        Para enviar para e-mails que você já tem em planilha, use a aba Listas e depois a aba Campanhas.
       </p>
     </div>
 
@@ -632,7 +691,7 @@ onMounted(() => { void atualizar() })
           <p class="text-sm leading-relaxed">{{ f.aoLigar }}</p>
           <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
             {{ f.rotulo }}: <span class="tabular-nums text-foreground">{{ numero(f.total) }}</span> ({{ f.detalhe }}).
-            Ninguém recebe dois e-mails do mesmo fluxo em menos de 20 horas, e quem pediu para não receber fica de fora.
+            Ninguém recebe dois e-mails do mesmo fluxo em seguida, e quem pediu para não receber fica de fora.
           </p>
         </div>
       </template>
@@ -662,6 +721,14 @@ onMounted(() => { void atualizar() })
           class="h-[30rem] w-full rounded-xl border border-border bg-white"
         />
         <p class="mt-2 text-xs text-muted-foreground">Exemplo com o nome "Maria da Silva" e o curso "IA na Prática". No envio de verdade entram os dados de cada pessoa.</p>
+
+        <div class="mt-4 grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-2">
+          <AppSelect v-model="emailEscolhido" label="E-mail para testar" :opcoes="opcoesEmailTeste" :disabled="enviandoTeste" />
+          <div>
+            <AppInput v-model="emailTeste" label="Enviar o teste para" type="email" inputmode="email" autocomplete="email" placeholder="voce@gmail.com" :maxlength="254" />
+            <p class="mt-1 text-xs text-muted-foreground">Em branco, vai para o e-mail do seu login.</p>
+          </div>
+        </div>
       </template>
       <p v-if="erroPrevia" role="alert" class="mt-3 rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">{{ erroPrevia }}</p>
       <p v-if="avisoTeste" role="status" class="mt-3 rounded-xl bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-800 dark:text-emerald-200">
@@ -670,7 +737,7 @@ onMounted(() => { void atualizar() })
       <template #rodape>
         <AppButton variant="ghost" :disabled="enviandoTeste" @click="previaAberta = false">Fechar</AppButton>
         <AppButton :loading="enviandoTeste" :disabled="!previa || !prontoParaEnviar" @click="enviarTeste">
-          <i class="fa-regular fa-paper-plane text-xs" aria-hidden="true" /> Enviar teste para o meu e-mail
+          <i class="fa-regular fa-paper-plane text-xs" aria-hidden="true" /> Enviar teste
         </AppButton>
       </template>
     </AppModal>

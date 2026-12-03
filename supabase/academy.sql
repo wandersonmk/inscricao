@@ -4191,3 +4191,601 @@ begin
   end if;
 end;
 $do$;
+
+
+-- =====================================================================
+-- 39. Listas importadas e campanhas de e-mail (academy_124 a academy_126)
+-- =====================================================================
+
+-- academy_124_email_imagens_bucket
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('academy-emails', 'academy-emails', true, 2097152, array['image/jpeg', 'image/png', 'image/gif'])
+on conflict (id) do nothing;
+
+create policy "academy: equipe envia imagens de e-mail" on storage.objects
+  for insert to authenticated
+  with check (bucket_id = 'academy-emails' and (select public.academy_eh_equipe()));
+create policy "academy: equipe vê imagens de e-mail" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'academy-emails' and (select public.academy_eh_equipe()));
+create policy "academy: equipe apaga imagens de e-mail" on storage.objects
+  for delete to authenticated
+  using (bucket_id = 'academy-emails' and (select public.academy_eh_equipe()));
+
+-- academy_125_email_listas_campanhas
+-- Listas de e-mails importadas pela equipe.
+create table public.academy_email_listas (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null check (length(btrim(nome)) between 1 and 80),
+  criada_em timestamptz not null default now(),
+  criada_por uuid default auth.uid()
+);
+create table public.academy_email_contatos (
+  id uuid primary key default gen_random_uuid(),
+  lista_id uuid not null references public.academy_email_listas(id) on delete cascade,
+  email text not null check (email = lower(email) and length(email) <= 254 and email ~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]{2,}$'),
+  nome text check (nome is null or length(nome) <= 120),
+  criado_em timestamptz not null default now(),
+  unique (lista_id, email)
+);
+
+-- Campanha: um e-mail escrito pela equipe para uma lista ou um público do sistema.
+create table public.academy_email_campanhas (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null check (length(btrim(nome)) between 1 and 80),
+  assunto text not null default '' check (length(assunto) <= 150),
+  previa text not null default '' check (length(previa) <= 150),
+  titulo text not null default '' check (length(titulo) <= 120),
+  texto text not null default '' check (length(texto) <= 5000),
+  imagem_url text check (imagem_url is null or length(imagem_url) <= 500),
+  botao_rotulo text check (botao_rotulo is null or length(botao_rotulo) <= 40),
+  botao_link text check (botao_link is null or (length(botao_link) <= 500 and botao_link ~ '^https://')),
+  -- Para quem vai: uma lista importada ou um público do sistema.
+  publico text not null default 'lista' check (publico in ('lista', 'inscritos', 'alunos', 'nao_concluidas')),
+  lista_id uuid references public.academy_email_listas(id) on delete set null,
+  status text not null default 'rascunho' check (status in ('rascunho', 'enviando', 'pausada', 'enviada')),
+  total int not null default 0,
+  enviados int not null default 0,
+  falhas int not null default 0,
+  criada_em timestamptz not null default now(),
+  atualizada_em timestamptz not null default now(),
+  iniciada_em timestamptz,
+  concluida_em timestamptz,
+  criada_por uuid default auth.uid()
+);
+create index academy_email_campanhas_lista on public.academy_email_campanhas (lista_id);
+
+create table public.academy_email_campanha_envios (
+  id uuid primary key default gen_random_uuid(),
+  campanha_id uuid not null references public.academy_email_campanhas(id) on delete cascade,
+  email text not null,
+  nome text,
+  status text not null default 'pendente' check (status in ('pendente', 'enviando', 'enviado', 'falhou')),
+  tentativas int not null default 0,
+  brevo_id text,
+  erro text,
+  atualizado_em timestamptz not null default now(),
+  enviado_em timestamptz,
+  unique (campanha_id, email)
+);
+create index academy_email_campanha_envios_fila on public.academy_email_campanha_envios (campanha_id, status);
+create index academy_email_campanha_envios_dia on public.academy_email_campanha_envios (enviado_em) where status = 'enviado';
+
+alter table public.academy_email_listas enable row level security;
+alter table public.academy_email_contatos enable row level security;
+alter table public.academy_email_campanhas enable row level security;
+alter table public.academy_email_campanha_envios enable row level security;
+revoke all on public.academy_email_listas, public.academy_email_contatos, public.academy_email_campanhas, public.academy_email_campanha_envios from anon, authenticated;
+grant select, insert, update, delete on public.academy_email_listas, public.academy_email_contatos to authenticated;
+grant select, insert, delete on public.academy_email_campanhas to authenticated;
+grant update (nome, assunto, previa, titulo, texto, imagem_url, botao_rotulo, botao_link, publico, lista_id, atualizada_em) on public.academy_email_campanhas to authenticated;
+grant select on public.academy_email_campanha_envios to authenticated;
+
+create policy "academy: equipe cuida das listas de e-mail" on public.academy_email_listas
+  for all to authenticated using ((select public.academy_eh_equipe())) with check ((select public.academy_eh_equipe()));
+create policy "academy: equipe cuida dos contatos de e-mail" on public.academy_email_contatos
+  for all to authenticated using ((select public.academy_eh_equipe())) with check ((select public.academy_eh_equipe()));
+create policy "academy: equipe lê campanhas" on public.academy_email_campanhas
+  for select to authenticated using ((select public.academy_eh_equipe()));
+create policy "academy: equipe cria campanhas" on public.academy_email_campanhas
+  for insert to authenticated with check ((select public.academy_eh_equipe()) and status = 'rascunho');
+-- Só o rascunho pode ser editado ou apagado pela tela; o envio muda pelas funções.
+create policy "academy: equipe edita rascunhos de campanha" on public.academy_email_campanhas
+  for update to authenticated using ((select public.academy_eh_equipe()) and status = 'rascunho')
+  with check ((select public.academy_eh_equipe()) and status = 'rascunho');
+create policy "academy: equipe apaga rascunhos de campanha" on public.academy_email_campanhas
+  for delete to authenticated using ((select public.academy_eh_equipe()) and status = 'rascunho');
+create policy "academy: equipe lê envios de campanha" on public.academy_email_campanha_envios
+  for select to authenticated using ((select public.academy_eh_equipe()));
+
+-- academy_126_email_campanha_funcoes
+-- Começa o envio: monta a lista de destinatários (sem repetidos e sem quem
+-- pediu para não receber) e põe a campanha na fila. Só a equipe, pelo painel.
+create or replace function public.academy_email_campanha_iniciar(p_campanha uuid)
+returns int
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_c public.academy_email_campanhas;
+  v_total int;
+begin
+  if not public.academy_eh_equipe() then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  select * into v_c from public.academy_email_campanhas c where c.id = p_campanha for update;
+  if not found or v_c.status <> 'rascunho' then
+    raise exception 'campanha_indisponivel' using errcode = 'P0001';
+  end if;
+  if btrim(v_c.assunto) = '' or btrim(v_c.titulo) = '' or btrim(v_c.texto) = '' then
+    raise exception 'campanha_incompleta' using errcode = 'P0001';
+  end if;
+  if v_c.publico = 'lista' and v_c.lista_id is null then
+    raise exception 'campanha_sem_lista' using errcode = 'P0001';
+  end if;
+
+  insert into public.academy_email_campanha_envios (campanha_id, email, nome)
+  select distinct on (p.email) p_campanha, p.email, p.nome
+  from (
+    select k.email, k.nome, k.criado_em as quando from public.academy_email_contatos k
+      where v_c.publico = 'lista' and k.lista_id = v_c.lista_id
+    union all
+    select lower(i.email), i.nome, i.criada_em from public.academy_inscricoes i
+      where v_c.publico = 'inscritos' and i.email is not null
+    union all
+    select lower(i.email), i.nome, i.criada_em from public.academy_inscricoes i
+      where v_c.publico = 'alunos' and i.email is not null and i.status = 'pagamento_confirmado'
+    union all
+    select r.email, r.nome, r.criada_em from public.academy_inscricoes_iniciadas r
+      where v_c.publico = 'nao_concluidas' and r.email is not null and r.concluida_em is null
+  ) p
+  where not exists (select 1 from public.academy_email_descadastros d where d.email = p.email)
+  order by p.email, p.quando desc
+  on conflict (campanha_id, email) do nothing;
+
+  select count(*) into v_total from public.academy_email_campanha_envios e where e.campanha_id = p_campanha;
+  if v_total = 0 then
+    raise exception 'campanha_sem_destinatarios' using errcode = 'P0001';
+  end if;
+
+  update public.academy_email_campanhas
+     set status = 'enviando', total = v_total, iniciada_em = now(), atualizada_em = now()
+   where id = p_campanha;
+  return v_total;
+end;
+$$;
+
+-- Pausa ou retoma uma campanha que está na fila.
+create or replace function public.academy_email_campanha_pausar(p_campanha uuid, p_pausar boolean)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_status text;
+begin
+  if not public.academy_eh_equipe() then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  update public.academy_email_campanhas
+     set status = case when p_pausar then 'pausada' else 'enviando' end, atualizada_em = now()
+   where id = p_campanha and status = case when p_pausar then 'enviando' else 'pausada' end
+  returning status into v_status;
+  if v_status is null then
+    raise exception 'campanha_indisponivel' using errcode = 'P0001';
+  end if;
+  return v_status;
+end;
+$$;
+
+-- Reserva os próximos e-mails de campanha, respeitando o limite de envios do dia.
+create or replace function public.academy_email_campanha_reservar(dados jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_limite int := least(greatest(coalesce(nullif(dados->>'limite', '')::int, 20), 1), 50);
+  v_por_dia int := greatest(coalesce(nullif(dados->>'limite_diario', '')::int, 250), 0);
+  v_inicio_do_dia timestamptz := date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo';
+  v_hoje int;
+  v_saida jsonb;
+begin
+  if not public.academy_segredo_ok(dados->>'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+
+  -- Quem pediu para sair depois que a campanha começou não recebe.
+  update public.academy_email_campanha_envios e
+     set status = 'falhou', tentativas = 3, erro = 'pediu para não receber', atualizado_em = now()
+    from public.academy_email_campanhas c
+   where c.id = e.campanha_id and c.status in ('enviando', 'pausada') and e.status = 'pendente'
+     and exists (select 1 from public.academy_email_descadastros d where d.email = e.email);
+
+  -- Campanha sem mais nada para enviar fica como enviada.
+  update public.academy_email_campanhas c
+     set status = 'enviada', concluida_em = now(), atualizada_em = now(),
+         enviados = (select count(*) from public.academy_email_campanha_envios e where e.campanha_id = c.id and e.status = 'enviado'),
+         falhas = (select count(*) from public.academy_email_campanha_envios e where e.campanha_id = c.id and e.status = 'falhou')
+   where c.status = 'enviando'
+     and not exists (
+       select 1 from public.academy_email_campanha_envios e
+       where e.campanha_id = c.id
+         and (e.status in ('pendente', 'enviando') or (e.status = 'falhou' and e.tentativas < 3)));
+
+  select (select count(*) from public.academy_email_campanha_envios e where e.status = 'enviado' and e.enviado_em >= v_inicio_do_dia)
+       + (select count(*) from public.academy_email_envios e where e.status = 'enviado' and e.enviado_em >= v_inicio_do_dia)
+    into v_hoje;
+  if v_hoje >= v_por_dia then
+    return '[]'::jsonb;
+  end if;
+
+  with escolhidos as (
+    select e.id
+    from public.academy_email_campanha_envios e
+    join public.academy_email_campanhas c on c.id = e.campanha_id
+    where c.status = 'enviando'
+      and (e.status = 'pendente'
+        or (e.status = 'falhou' and e.tentativas < 3 and e.atualizado_em < now() - interval '30 minutes')
+        or (e.status = 'enviando' and e.tentativas < 3 and e.atualizado_em < now() - interval '15 minutes'))
+    order by c.iniciada_em, e.id
+    limit least(v_limite, v_por_dia - v_hoje)
+    for update of e skip locked
+  ),
+  reservados as (
+    update public.academy_email_campanha_envios e
+       set status = 'enviando', tentativas = e.tentativas + 1, atualizado_em = now(), erro = null
+      from escolhidos x
+     where e.id = x.id
+    returning e.id, e.campanha_id, e.email, e.nome
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'envio_id', r.id, 'campanha_id', c.id, 'email', r.email, 'nome', r.nome,
+    'assunto', c.assunto, 'previa', c.previa, 'titulo', c.titulo, 'texto', c.texto,
+    'imagem_url', c.imagem_url, 'botao_rotulo', c.botao_rotulo, 'botao_link', c.botao_link)), '[]'::jsonb)
+  into v_saida
+  from reservados r join public.academy_email_campanhas c on c.id = r.campanha_id;
+
+  return v_saida;
+end;
+$$;
+
+create or replace function public.academy_email_campanha_marcar(dados jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_ok boolean := coalesce((dados->>'ok')::boolean, false);
+  v_campanha uuid;
+begin
+  if not public.academy_segredo_ok(dados->>'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  update public.academy_email_campanha_envios e
+     set status = case when v_ok then 'enviado' else 'falhou' end,
+         brevo_id = left(nullif(dados->>'brevo_id', ''), 200),
+         erro = case when v_ok then null else left(nullif(dados->>'erro', ''), 300) end,
+         enviado_em = case when v_ok then now() end,
+         atualizado_em = now()
+   where e.id = (dados->>'envio_id')::uuid and e.status = 'enviando'
+  returning e.campanha_id into v_campanha;
+  if v_campanha is null then return; end if;
+
+  update public.academy_email_campanhas c
+     set enviados = (select count(*) from public.academy_email_campanha_envios e where e.campanha_id = c.id and e.status = 'enviado'),
+         falhas = (select count(*) from public.academy_email_campanha_envios e where e.campanha_id = c.id and e.status = 'falhou' and e.tentativas >= 3),
+         atualizada_em = now()
+   where c.id = v_campanha;
+end;
+$$;
+
+revoke all on function public.academy_email_campanha_iniciar(uuid) from public, anon;
+revoke all on function public.academy_email_campanha_pausar(uuid, boolean) from public, anon;
+revoke all on function public.academy_email_campanha_reservar(jsonb) from public;
+revoke all on function public.academy_email_campanha_marcar(jsonb) from public;
+grant execute on function public.academy_email_campanha_iniciar(uuid) to authenticated;
+grant execute on function public.academy_email_campanha_pausar(uuid, boolean) to authenticated;
+grant execute on function public.academy_email_campanha_reservar(jsonb) to anon, authenticated;
+grant execute on function public.academy_email_campanha_marcar(jsonb) to anon, authenticated;
+
+
+-- =====================================================================================
+-- 40. E-mail marketing: tempos dos fluxos configuráveis e saída do fluxo ao pagar
+--     (migrations academy_127 a academy_130)
+-- =====================================================================================
+
+-- academy_127: tempo de espera de cada passo, por fluxo.
+create table if not exists public.academy_email_fluxo_passos (
+  fluxo text not null references public.academy_email_fluxos(fluxo),
+  passo int not null check (passo between 1 and 5),
+  -- Minutos de espera. recuperacao: depois que a pessoa parou; pagamento_pendente: depois de
+  -- chegar ao pagamento; boas_vindas 1: depois do pagamento confirmado; boas_vindas 2:
+  -- antecedência em relação ao primeiro dia de aula (múltiplo de 1 dia).
+  espera_minutos int not null check (espera_minutos between 0 and 86400),
+  atualizado_em timestamptz not null default now(),
+  primary key (fluxo, passo)
+);
+alter table public.academy_email_fluxo_passos enable row level security;
+create policy academy_email_fluxo_passos_ler on public.academy_email_fluxo_passos
+  for select to authenticated using (public.academy_eh_equipe());
+revoke all on public.academy_email_fluxo_passos from anon;
+revoke insert, update, delete, truncate on public.academy_email_fluxo_passos from authenticated;
+insert into public.academy_email_fluxo_passos (fluxo, passo, espera_minutos) values
+  ('recuperacao', 1, 60), ('recuperacao', 2, 1440), ('recuperacao', 3, 4320),
+  ('pagamento_pendente', 1, 1440), ('pagamento_pendente', 2, 4320),
+  ('boas_vindas', 1, 0), ('boas_vindas', 2, 2880)
+on conflict do nothing;
+
+-- academy_128: a equipe altera os tempos de um fluxo de uma vez (um valor por passo, em minutos).
+create or replace function public.academy_email_fluxo_tempos(p_fluxo text, p_minutos int[])
+returns void
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  v_n int;
+  i int;
+begin
+  if not public.academy_eh_equipe() then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  select count(*) into v_n from public.academy_email_fluxo_passos p where p.fluxo = p_fluxo;
+  if v_n = 0 then
+    raise exception 'fluxo_invalido';
+  end if;
+  if p_minutos is null or coalesce(array_length(p_minutos, 1), 0) <> v_n or array_position(p_minutos, null) is not null then
+    raise exception 'tempo_invalido';
+  end if;
+
+  if p_fluxo = 'boas_vindas' then
+    -- 1: espera depois do pagamento (pode ser na hora); 2: dias inteiros antes da primeira aula.
+    if p_minutos[1] < 0 or p_minutos[1] > 86400
+       or p_minutos[2] < 1440 or p_minutos[2] > 43200 or p_minutos[2] % 1440 <> 0 then
+      raise exception 'tempo_invalido';
+    end if;
+  else
+    -- O agendador roda a cada 10 minutos; no máximo 60 dias.
+    for i in 1..v_n loop
+      if p_minutos[i] < 10 or p_minutos[i] > 86400 then
+        raise exception 'tempo_invalido';
+      end if;
+      if i > 1 and p_minutos[i] < p_minutos[i - 1] + 30 then
+        raise exception 'tempo_fora_de_ordem';
+      end if;
+    end loop;
+  end if;
+
+  for i in 1..v_n loop
+    update public.academy_email_fluxo_passos p
+       set espera_minutos = p_minutos[i], atualizado_em = now()
+     where p.fluxo = p_fluxo and p.passo = i and p.espera_minutos is distinct from p_minutos[i];
+  end loop;
+end;
+$$;
+revoke all on function public.academy_email_fluxo_tempos(text, int[]) from public, anon;
+grant execute on function public.academy_email_fluxo_tempos(text, int[]) to authenticated;
+
+-- academy_129: recuperação lê os tempos do painel e para quando a pessoa paga.
+create or replace function public.academy_email_recuperacao_reservar(dados jsonb)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to ''
+as $function$
+declare
+  v_limite int := least(greatest(coalesce(nullif(dados->>'limite', '')::int, 20), 1), 50);
+  v_m int[];
+  v_e1 interval;
+  v_e2 interval;
+  v_e3 interval;
+  v_folga interval;
+  v_saida jsonb;
+begin
+  if not public.academy_segredo_ok(dados->>'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.academy_email_fluxos f where f.fluxo = 'recuperacao' and f.ligado) then
+    return '[]'::jsonb;
+  end if;
+
+  -- Tempos de espera escolhidos pela equipe no painel (academy_email_fluxo_passos).
+  select array_agg(p.espera_minutos order by p.passo) into v_m
+    from public.academy_email_fluxo_passos p where p.fluxo = 'recuperacao';
+  v_e1 := make_interval(mins => coalesce(v_m[1], 60));
+  v_e2 := make_interval(mins => coalesce(v_m[2], 1440));
+  v_e3 := make_interval(mins => coalesce(v_m[3], 4320));
+  -- Folga mínima entre dois e-mails do fluxo para a mesma pessoa.
+  v_folga := least(interval '20 hours', least(v_e2 - v_e1, v_e3 - v_e2) / 2);
+
+  with abertas as (
+    -- Uma linha por e-mail: a tentativa mais recente da pessoa.
+    select distinct on (r.email) r.*
+    from public.academy_inscricoes_iniciadas r
+    where r.concluida_em is null and r.email is not null
+    order by r.email, r.atualizada_em desc
+  ),
+  candidatas as (
+    select a.id, a.email,
+      case
+        when p1.status is distinct from 'enviado'
+          and a.atualizada_em <= now() - v_e1 and a.atualizada_em > now() - v_e1 - interval '2 days' then 1
+        when p1.status = 'enviado' and p2.status is distinct from 'enviado'
+          and a.atualizada_em <= now() - v_e2 and a.atualizada_em > now() - v_e2 - interval '7 days'
+          and p1.enviado_em <= now() - (v_e2 - v_e1) / 2 then 2
+        when p2.status = 'enviado' and p3.status is distinct from 'enviado'
+          and a.atualizada_em <= now() - v_e3 and a.atualizada_em > now() - v_e3 - interval '7 days'
+          and p2.enviado_em <= now() - (v_e3 - v_e2) / 2 then 3
+      end as passo
+    from abertas a
+    left join public.academy_email_envios p1 on p1.rascunho_id = a.id and p1.fluxo = 'recuperacao' and p1.passo = 1
+    left join public.academy_email_envios p2 on p2.rascunho_id = a.id and p2.fluxo = 'recuperacao' and p2.passo = 2
+    left join public.academy_email_envios p3 on p3.rascunho_id = a.id and p3.fluxo = 'recuperacao' and p3.passo = 3
+    where not exists (select 1 from public.academy_email_descadastros d where d.email = a.email)
+      -- Já se inscreveu por outro caminho (outro aparelho, outra tentativa).
+      and not exists (
+        select 1 from public.academy_inscricoes i
+        where (i.whatsapp = a.whatsapp or lower(i.email) = a.email)
+          and i.criada_em >= a.criada_em - interval '1 hour')
+      -- Já pagou: sai do fluxo. Vale para matrícula paga do mesmo curso (ou rascunho sem
+      -- curso escolhido) e para qualquer pagamento confirmado depois que o rascunho começou.
+      and not exists (
+        select 1 from public.academy_inscricoes i
+        where (i.whatsapp = a.whatsapp or lower(i.email) = a.email)
+          and i.status = 'pagamento_confirmado'
+          and (a.curso_id is null or i.curso_id = a.curso_id
+            or coalesce(i.pagamento_confirmado_em, i.atualizada_em) >= a.criada_em))
+      -- Nunca dois e-mails do fluxo para a mesma pessoa em menos que a folga.
+      and not exists (
+        select 1 from public.academy_email_envios e
+        where e.email = a.email and e.fluxo = 'recuperacao'
+          and ((e.status = 'enviado' and e.enviado_em > now() - v_folga)
+            or (e.status = 'enviando' and e.atualizado_em > now() - interval '15 minutes')))
+  ),
+  reservadas as (
+    insert into public.academy_email_envios as e (fluxo, passo, rascunho_id, email)
+    select 'recuperacao', c.passo, c.id, c.email from candidatas c where c.passo is not null
+    order by c.passo, c.id
+    limit v_limite
+    on conflict (rascunho_id, fluxo, passo) do update
+      set status = 'enviando', tentativas = e.tentativas + 1, atualizado_em = now(), erro = null
+      where e.tentativas < 3
+        and (e.status = 'falhou' or (e.status = 'enviando' and e.atualizado_em < now() - interval '15 minutes'))
+    returning e.id, e.rascunho_id, e.passo
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'envio_id', x.id, 'passo', x.passo, 'nome', r.nome, 'email', r.email,
+    'tipo', r.tipo, 'curso_id', r.curso_id, 'curso_nome', r.curso_nome)), '[]'::jsonb)
+  into v_saida
+  from reservadas x join public.academy_inscricoes_iniciadas r on r.id = x.rascunho_id;
+
+  return v_saida;
+end;
+$function$;
+
+-- academy_130: boas-vindas e pagamento pendente leem os tempos do painel; pagamento
+-- pendente para no instante em que o pagamento é confirmado (nesta ou em outra inscrição
+-- da mesma pessoa no mesmo curso).
+create or replace function public.academy_email_inscricoes_reservar(dados jsonb)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to ''
+as $function$
+declare
+  v_limite int := least(greatest(coalesce(nullif(dados->>'limite', '')::int, 20), 1), 50);
+  v_hoje date := (now() at time zone 'America/Sao_Paulo')::date;
+  v_bv boolean;
+  v_pp boolean;
+  v_m int[];
+  v_b1 interval;
+  v_bdias int;
+  v_q1 interval;
+  v_q2 interval;
+  v_folga_pp interval;
+  v_saida jsonb;
+begin
+  if not public.academy_segredo_ok(dados->>'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  select coalesce(bool_or(f.ligado) filter (where f.fluxo = 'boas_vindas'), false),
+         coalesce(bool_or(f.ligado) filter (where f.fluxo = 'pagamento_pendente'), false)
+    into v_bv, v_pp
+    from public.academy_email_fluxos f;
+  if not v_bv and not v_pp then
+    return '[]'::jsonb;
+  end if;
+
+  -- Tempos escolhidos pela equipe no painel (academy_email_fluxo_passos).
+  select array_agg(p.espera_minutos order by p.passo) into v_m
+    from public.academy_email_fluxo_passos p where p.fluxo = 'boas_vindas';
+  v_b1 := make_interval(mins => coalesce(v_m[1], 0));
+  v_bdias := greatest(coalesce(v_m[2], 2880) / 1440, 1);
+  select array_agg(p.espera_minutos order by p.passo) into v_m
+    from public.academy_email_fluxo_passos p where p.fluxo = 'pagamento_pendente';
+  v_q1 := make_interval(mins => coalesce(v_m[1], 1440));
+  v_q2 := make_interval(mins => coalesce(v_m[2], 4320));
+  v_folga_pp := least(interval '20 hours', (v_q2 - v_q1) / 2);
+
+  with base as (
+    select i.id, lower(i.email) as email, i.whatsapp, i.curso_id, i.status, i.criada_em,
+           coalesce(i.pagamento_confirmado_em, i.atualizada_em) as confirmada_em,
+           c.inicio, coalesce(not c.oculto and c.matricula_aberta, false) as curso_aberto
+    from public.academy_inscricoes i
+    left join public.academy_cursos c on c.id = i.curso_id
+    where i.email is not null and i.tipo = 'matricula'
+      and not exists (select 1 from public.academy_email_descadastros d where d.email = lower(i.email))
+  ),
+  candidatas as (
+    select b.id, b.email, 'boas_vindas'::text as fluxo,
+      case
+        when e1.status is distinct from 'enviado'
+          and b.confirmada_em <= now() - v_b1 and b.confirmada_em > now() - v_b1 - interval '48 hours' then 1
+        when e2.status is distinct from 'enviado' and b.inicio is not null
+          and b.inicio >= v_hoje and b.inicio <= v_hoje + v_bdias
+          and (e1.enviado_em is null or e1.enviado_em <= now() - interval '20 hours') then 2
+      end as passo
+    from base b
+    left join public.academy_email_envios e1 on e1.inscricao_id = b.id and e1.fluxo = 'boas_vindas' and e1.passo = 1
+    left join public.academy_email_envios e2 on e2.inscricao_id = b.id and e2.fluxo = 'boas_vindas' and e2.passo = 2
+    where v_bv and b.status = 'pagamento_confirmado'
+    union all
+    select b.id, b.email, 'pagamento_pendente'::text,
+      case
+        when e1.status is distinct from 'enviado'
+          and b.criada_em <= now() - v_q1 and b.criada_em > now() - v_q1 - interval '4 days' then 1
+        when e1.status = 'enviado' and e2.status is distinct from 'enviado'
+          and b.criada_em <= now() - v_q2 and b.criada_em > now() - v_q2 - interval '7 days'
+          and e1.enviado_em <= now() - (v_q2 - v_q1) / 2 then 2
+      end
+    from base b
+    left join public.academy_email_envios e1 on e1.inscricao_id = b.id and e1.fluxo = 'pagamento_pendente' and e1.passo = 1
+    left join public.academy_email_envios e2 on e2.inscricao_id = b.id and e2.fluxo = 'pagamento_pendente' and e2.passo = 2
+    -- Só enquanto está aguardando: no instante em que o pagamento é confirmado, sai do fluxo.
+    where v_pp and b.status = 'aguardando_pagamento' and b.curso_aberto
+      -- A mesma pessoa já pagou este curso por outra inscrição (fez duas): também sai.
+      and not exists (
+        select 1 from public.academy_inscricoes o
+        where o.id <> b.id and o.status = 'pagamento_confirmado'
+          and o.curso_id is not distinct from b.curso_id
+          and (o.whatsapp = b.whatsapp or lower(o.email) = b.email))
+  ),
+  livres as (
+    select c.* from candidatas c
+    where c.passo is not null
+      -- Nunca dois e-mails do mesmo fluxo para a mesma pessoa em menos que a folga.
+      and not exists (
+        select 1 from public.academy_email_envios e
+        where e.email = c.email and e.fluxo = c.fluxo
+          and ((e.status = 'enviado' and e.enviado_em > now()
+                  - case when c.fluxo = 'pagamento_pendente' then v_folga_pp else interval '20 hours' end)
+            or (e.status = 'enviando' and e.atualizado_em > now() - interval '15 minutes')))
+    order by c.fluxo, c.passo, c.id
+    limit v_limite
+  ),
+  reservadas as (
+    insert into public.academy_email_envios as e (fluxo, passo, inscricao_id, email)
+    select l.fluxo, l.passo, l.id, l.email from livres l
+    on conflict (inscricao_id, fluxo, passo) do update
+      set status = 'enviando', tentativas = e.tentativas + 1, atualizado_em = now(), erro = null
+      where e.tentativas < 3
+        and (e.status = 'falhou' or (e.status = 'enviando' and e.atualizado_em < now() - interval '15 minutes'))
+    returning e.id, e.inscricao_id, e.fluxo, e.passo
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'envio_id', x.id, 'fluxo', x.fluxo, 'passo', x.passo, 'inscricao_id', i.id,
+    'nome', i.nome, 'email', lower(i.email), 'curso_nome', i.curso_nome, 'valor', i.valor,
+    'inicio', c.inicio, 'horario', c.horario, 'agenda', c.agenda)), '[]'::jsonb)
+  into v_saida
+  from reservadas x
+  join public.academy_inscricoes i on i.id = x.inscricao_id
+  left join public.academy_cursos c on c.id = i.curso_id;
+
+  return v_saida;
+end;
+$function$;

@@ -1,4 +1,4 @@
-import { emailBoasVindas, emailPagamentoPendente, emailRecuperacao, type EmailPronto } from '../../utils/emails'
+import { emailBoasVindas, emailCampanha, emailPagamentoPendente, emailRecuperacao, type EmailPronto } from '../../utils/emails'
 import { enviarEmailBrevo } from '../../utils/brevo'
 import { linkSairEmails } from '../../utils/emailSair'
 
@@ -31,10 +31,28 @@ interface ReservaInscricao {
   agenda: string | null
 }
 
-interface Tarefa { envioId: string, email: string, nome: string, etiqueta: string, linkSair: string, pronto: EmailPronto }
+interface ReservaCampanha {
+  envio_id: string
+  campanha_id: string
+  email: string
+  nome: string | null
+  assunto: string
+  previa: string
+  titulo: string
+  texto: string
+  imagem_url: string | null
+  botao_rotulo: string | null
+  botao_link: string | null
+}
+
+interface Tarefa {
+  envioId: string, email: string, nome: string, etiqueta: string, linkSair: string, pronto: EmailPronto
+  /** Função do banco que registra o resultado deste envio. */
+  marcar: 'academy_email_marcar_envio' | 'academy_email_campanha_marcar'
+}
 
 export default defineEventHandler(async () => {
-  const { academySegredo, brevoApiKey, siteUrl } = useRuntimeConfig()
+  const { academySegredo, brevoApiKey, siteUrl, emailLimiteDiario } = useRuntimeConfig()
   if (!academySegredo || !brevoApiKey) return { enviados: 0, falhas: 0 }
   const site = String(siteUrl).replace(/\/+$/, '')
 
@@ -61,6 +79,7 @@ export default defineEventHandler(async () => {
       nome: r.nome,
       etiqueta: `recuperacao-${r.passo}`,
       linkSair,
+      marcar: 'academy_email_marcar_envio',
       pronto: emailRecuperacao(r.passo, { nome: r.nome, curso: r.curso_nome, link, linkSair, site })
     })
   }
@@ -83,7 +102,36 @@ export default defineEventHandler(async () => {
       nome: r.nome,
       etiqueta: `${r.fluxo}-${r.passo}`,
       linkSair,
+      marcar: 'academy_email_marcar_envio',
       pronto: r.fluxo === 'boas_vindas' ? emailBoasVindas(r.passo, dados) : emailPagamentoPendente(r.passo, dados)
+    })
+  }
+
+  // Campanhas: depois dos fluxos, e só até o limite de envios do dia.
+  const campanhas = await chamarFuncaoSupabase<ReservaCampanha[]>('academy_email_campanha_reservar', {
+    dados: { segredo: academySegredo, limite: 30, limite_diario: Number(emailLimiteDiario) || 250 }
+  }).then(lista => lista ?? []).catch((erro) => {
+    console.error('[api/email/disparar] não leu a fila das campanhas:', erroDoSupabase(erro)?.message ?? (erro as Error)?.message)
+    return [] as ReservaCampanha[]
+  })
+  for (const r of campanhas) {
+    const linkSair = linkSairEmails(site, r.email)
+    tarefas.push({
+      envioId: r.envio_id,
+      email: r.email,
+      nome: r.nome ?? '',
+      etiqueta: `campanha-${r.campanha_id}`,
+      linkSair,
+      marcar: 'academy_email_campanha_marcar',
+      pronto: emailCampanha({
+        assunto: r.assunto,
+        previa: r.previa,
+        titulo: r.titulo,
+        texto: r.texto,
+        imagemUrl: r.imagem_url,
+        botaoRotulo: r.botao_rotulo,
+        botaoLink: r.botao_link
+      }, { nome: r.nome, linkSair, site })
     })
   }
 
@@ -94,7 +142,7 @@ export default defineEventHandler(async () => {
     let falha = ''
     try {
       const envio = await enviarEmailBrevo({
-        para: { email: t.email, nome: t.nome },
+        para: t.nome ? { email: t.email, nome: t.nome } : { email: t.email },
         assunto: t.pronto.assunto,
         html: t.pronto.html,
         texto: t.pronto.texto,
@@ -107,7 +155,7 @@ export default defineEventHandler(async () => {
       falha = (erro as { statusMessage?: string })?.statusMessage ?? 'falha no envio'
       falhas++
     }
-    await chamarFuncaoSupabase('academy_email_marcar_envio', {
+    await chamarFuncaoSupabase(t.marcar, {
       dados: { segredo: academySegredo, envio_id: t.envioId, ok: !falha, brevo_id: brevoId ?? '', erro: falha }
     }).catch(erro => console.error('[api/email/disparar] não marcou o envio:', erroDoSupabase(erro)?.message ?? (erro as Error)?.message))
   }

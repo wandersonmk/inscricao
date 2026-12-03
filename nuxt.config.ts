@@ -46,6 +46,9 @@ export default defineNuxtConfig({
     emailResposta: 'contato@agzap.com.br',
     // Endereço do site nos links dos e-mails enviados sozinhos (fluxos).
     siteUrl: 'https://inscricao.agzapacademy.com.br',
+    // Máximo de e-mails por dia somando fluxos e campanhas (NUXT_EMAIL_LIMITE_DIARIO).
+    // O plano gratuito da Brevo envia 300 por dia; fica uma folga para os fluxos.
+    emailLimiteDiario: 250,
     public: {
       // Supabase do Agzap (tabelas academy_*). A chave publicável é pública
       // por natureza (vai para o navegador); o acesso é travado por RLS.

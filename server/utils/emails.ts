@@ -116,14 +116,14 @@ export function emailRecuperacao(passo: number, d: DadosRecuperacao): EmailPront
         site: d.site,
         linkSair: d.linkSair,
         corpo: [
-          paragrafo(`${ola} Ontem você começou a sua inscrição${doCurso} e ela ficou pela metade.`),
+          paragrafo(`${ola} Você começou a sua inscrição${doCurso} e ela ficou pela metade.`),
           paragrafo('Às vezes aparece uma dúvida no caminho: sobre o conteúdo, os horários, o valor ou a forma de pagamento. Se foi isso, <strong style="font-weight:600;color:#0f172a;">é só responder este e-mail</strong> que uma pessoa da nossa equipe te ajuda.'),
           paragrafo('Se estava tudo certo e só faltou tempo, dá para terminar agora:'),
           botao('Terminar minha inscrição', d.link),
           paragrafo('As aulas são presenciais, em Salto/SP, e o pagamento pode ser por Pix ou cartão de crédito.')
         ].join('\n')
       }),
-      texto: `${olaTexto} Ontem você começou a sua inscrição${doCursoTexto} e ela ficou pela metade.\n\nSe ficou alguma dúvida sobre o conteúdo, os horários, o valor ou o pagamento, é só responder este e-mail que a nossa equipe te ajuda.\n\nPara terminar agora: ${d.link}${rodapeTexto}`
+      texto: `${olaTexto} Você começou a sua inscrição${doCursoTexto} e ela ficou pela metade.\n\nSe ficou alguma dúvida sobre o conteúdo, os horários, o valor ou o pagamento, é só responder este e-mail que a nossa equipe te ajuda.\n\nPara terminar agora: ${d.link}${rodapeTexto}`
     }
   }
 
@@ -138,13 +138,13 @@ export function emailRecuperacao(passo: number, d: DadosRecuperacao): EmailPront
         site: d.site,
         linkSair: d.linkSair,
         corpo: [
-          paragrafo(`${ola} Há alguns dias você começou uma inscrição${doCurso} e não chegou a enviar.`),
+          paragrafo(`${ola} Você começou uma inscrição${doCurso} e não chegou a enviar.`),
           paragrafo('Esta é a última mensagem que mandamos sobre isso, para não encher a sua caixa de entrada. Se você ainda quer participar, o caminho é este:'),
           botao('Fazer minha inscrição', d.link),
           paragrafo('Se mudou de ideia, tudo bem: não precisa fazer nada. E se quiser falar com a gente antes de decidir, é só responder este e-mail.')
         ].join('\n')
       }),
-      texto: `${olaTexto} Há alguns dias você começou uma inscrição${doCursoTexto} e não chegou a enviar.\n\nEsta é a última mensagem que mandamos sobre isso. Se você ainda quer participar: ${d.link}\n\nSe mudou de ideia, não precisa fazer nada. Para falar com a gente, é só responder este e-mail.${rodapeTexto}`
+      texto: `${olaTexto} Você começou uma inscrição${doCursoTexto} e não chegou a enviar.\n\nEsta é a última mensagem que mandamos sobre isso. Se você ainda quer participar: ${d.link}\n\nSe mudou de ideia, não precisa fazer nada. Para falar com a gente, é só responder este e-mail.${rodapeTexto}`
     }
   }
 
@@ -285,7 +285,7 @@ export function emailBoasVindas(passo: number, d: DadosInscricaoEmail): EmailPro
   }
 }
 
-/** Pagamento pendente: 1 = um dia sem pagar; 2 = três dias sem pagar (última mensagem). */
+/** Pagamento pendente: 1 = primeiro lembrete; 2 = última mensagem. Os tempos vêm do painel. */
 export function emailPagamentoPendente(passo: number, d: DadosInscricaoEmail): EmailPronto {
   const nome = primeiroNome(d.nome)
   const curso = d.curso?.trim() || ''
@@ -356,4 +356,75 @@ export function emailDeExemplo(fluxo: FluxoEmail, passo: number, site: string, l
     site
   }
   return fluxo === 'boas_vindas' ? emailBoasVindas(passo, dados) : emailPagamentoPendente(passo, dados)
+}
+
+// ---- Campanhas (e-mail escrito pela equipe) -----------------------------------
+
+export interface ConteudoCampanha {
+  assunto: string
+  previa: string
+  titulo: string
+  /** Texto simples: linha em branco separa os parágrafos; {nome} vira o primeiro nome. */
+  texto: string
+  imagemUrl: string | null
+  botaoRotulo: string | null
+  botaoLink: string | null
+}
+
+/** Troca {nome} pelo primeiro nome; sem nome, tira a marca e a vírgula que sobra. */
+function comNome(texto: string, nome: string): string {
+  if (nome) return texto.replace(/\{nome\}/gi, nome)
+  return texto.replace(/,?\s*\{nome\}/gi, '')
+}
+
+function linkSeguro(link: string | null): string {
+  const l = link?.trim() ?? ''
+  return /^https:\/\/[^\s"'<>]+$/i.test(l) ? l : ''
+}
+
+export function emailCampanha(c: ConteudoCampanha, pessoa: { nome: string | null, linkSair: string, site: string }): EmailPronto {
+  const nome = primeiroNome(pessoa.nome ?? '')
+  const titulo = comNome(c.titulo.trim(), nome)
+  const texto = comNome(c.texto.replace(/\r\n?/g, '\n').trim(), nome)
+  const paragrafos = texto.split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
+  const imagem = linkSeguro(c.imagemUrl)
+  const link = linkSeguro(c.botaoLink)
+  const rotulo = c.botaoRotulo?.trim() ?? ''
+  const previa = comNome(c.previa.trim(), nome)
+
+  const corpo = [
+    imagem
+      ? `<img src="${limpo(imagem)}" width="496" alt="" style="display:block;border:0;width:100%;max-width:496px;height:auto;border-radius:10px;margin:0 0 20px;">`
+      : '',
+    ...paragrafos.map(p => paragrafo(limpo(p).replace(/\n/g, '<br>'))),
+    link && rotulo ? botao(rotulo, link) : ''
+  ].filter(Boolean).join('\n')
+
+  return {
+    assunto: comNome(c.assunto.trim(), nome),
+    previa,
+    html: moldura({
+      previa,
+      titulo,
+      corpo,
+      site: pessoa.site,
+      linkSair: pessoa.linkSair,
+      motivo: 'Você recebeu este e-mail porque faz parte dos contatos da Agzap Academy.'
+    }),
+    texto: `${titulo}\n\n${paragrafos.join('\n\n')}${link && rotulo ? `\n\n${rotulo}: ${link}` : ''}\n\nAgzap Academy · ${LOCAL}\nNão quer mais receber? ${pessoa.linkSair}`
+  }
+}
+
+/** Lê os campos de uma campanha vindos do painel (prévia e teste), já aparados e limitados. */
+export function conteudoDaCampanha(corpo: Record<string, unknown> | null | undefined): ConteudoCampanha {
+  const texto = (v: unknown, limite: number) => String(v ?? '').slice(0, limite)
+  return {
+    assunto: texto(corpo?.assunto, 150),
+    previa: texto(corpo?.previa, 150),
+    titulo: texto(corpo?.titulo, 120),
+    texto: texto(corpo?.texto, 5000),
+    imagemUrl: texto(corpo?.imagemUrl, 500) || null,
+    botaoRotulo: texto(corpo?.botaoRotulo, 40) || null,
+    botaoLink: texto(corpo?.botaoLink, 500) || null
+  }
 }

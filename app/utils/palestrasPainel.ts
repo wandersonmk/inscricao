@@ -18,7 +18,7 @@ export const SITUACAO_PALESTRA_PAINEL: Record<SituacaoPalestra, { rotulo: string
   aberta: { rotulo: 'Inscrições abertas', classe: 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-300', ponto: 'bg-green-500' },
   lotada: { rotulo: 'Lotada', classe: 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300', ponto: 'bg-rose-500' },
   encerrada: { rotulo: 'Já aconteceu', classe: 'border-border text-muted-foreground', ponto: 'bg-muted-foreground/50' },
-  fechada: { rotulo: 'Inscrições fechadas', classe: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300', ponto: 'bg-amber-500' }
+  fechada: { rotulo: 'Inscrições encerradas', classe: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300', ponto: 'bg-amber-500' }
 }
 
 /** Concluiu, ainda preenchendo (parou há pouco) ou desistiu. */

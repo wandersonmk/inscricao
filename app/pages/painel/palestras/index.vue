@@ -1,8 +1,9 @@
 <script setup lang="ts">
-// Palestras do painel: números do topo, lista (próximas, já aconteceram ou
-// todas) com data, situação, link para copiar e quantos concluíram, quantos
-// começaram e desistiram e quantos foram. Criar (em branco ou com IA),
-// editar, ligar/desligar as inscrições e excluir.
+// Palestras do painel: números do topo (concluídas e desistências abrem a
+// lista de quem), busca pelo nome, lista (próximas, já aconteceram ou todas)
+// em cartões compactos com data, situação, link para copiar e números.
+// Criar (em branco ou com IA), ver (olho), editar, encerrar/reabrir as
+// inscrições e excluir.
 // ?nova=1 (botão "Nova palestra" de Cursos) abre o cadastro em branco; a
 // palestra montada pela IA (gaveta "Criar com IA") abre o cadastro preenchido.
 definePageMeta({ layout: 'painel', middleware: 'equipe' })
@@ -25,17 +26,29 @@ function avisar(texto: string) {
 }
 onBeforeUnmount(() => clearTimeout(esperaAviso))
 
-async function carregar() {
-  carregando.value = true
+/** Atualizando pelo botão: a lista fica na tela, só o ícone gira. */
+const atualizando = ref(false)
+const atualizadoEm = ref<Date | null>(null)
+
+async function carregar(silencioso = false) {
+  if (silencioso) atualizando.value = true
+  else carregando.value = true
   erro.value = ''
   const { data, error } = await supabase.from('academy_palestras_painel').select('*').order('data_hora', { ascending: true })
   carregando.value = false
+  atualizando.value = false
   if (error) {
     erro.value = 'Não foi possível carregar as palestras. Tente de novo.'
     return
   }
   palestras.value = (data ?? []) as PalestraPainel[]
+  agora.value = Date.now()
+  atualizadoEm.value = new Date()
 }
+
+const textoAtualizado = computed(() => (atualizadoEm.value
+  ? `Atualizado às ${atualizadoEm.value.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+  : 'Atualizar'))
 
 // ---- Filtro ----------------------------------------------------------------------------
 type Filtro = 'proximas' | 'passadas' | 'todas'
@@ -46,15 +59,27 @@ const FILTROS: { valor: Filtro, rotulo: string }[] = [
 ]
 const filtro = ref<Filtro>('proximas')
 const agora = ref(Date.now())
+/** Busca pelo nome da palestra (também acha pelo palestrante e pelo local). */
+const busca = ref('')
+const termo = computed(() => chaveDeBusca(busca.value))
+const casaBusca = (p: PalestraPainel) => !termo.value || chaveDeBusca(`${p.titulo} ${p.palestrante ?? ''} ${p.local ?? ''}`).includes(termo.value)
 
 const jaAconteceu = (p: PalestraPainel) => fimDaPalestra(p).getTime() <= agora.value
-const proximas = computed(() => palestras.value.filter(p => !jaAconteceu(p)))
-const passadas = computed(() => palestras.value.filter(jaAconteceu).reverse())
+const proximas = computed(() => palestras.value.filter(p => !jaAconteceu(p) && casaBusca(p)))
+const passadas = computed(() => palestras.value.filter(p => jaAconteceu(p) && casaBusca(p)).reverse())
 const visiveis = computed(() => (filtro.value === 'proximas' ? proximas.value : filtro.value === 'passadas' ? passadas.value : [...proximas.value, ...passadas.value]))
-const contagem = (f: Filtro) => (f === 'proximas' ? proximas.value.length : f === 'passadas' ? passadas.value.length : palestras.value.length)
+const contagem = (f: Filtro) => (f === 'proximas' ? proximas.value.length : f === 'passadas' ? passadas.value.length : proximas.value.length + passadas.value.length)
+
+// ---- Números (clique: quem se inscreveu ou desistiu) -----------------------------------------
+const inscritosAberto = ref(false)
+const inscritosEstado = ref<'concluida' | 'desistiu'>('concluida')
+function verInscritos(estado: 'concluida' | 'desistiu') {
+  inscritosEstado.value = estado
+  inscritosAberto.value = true
+}
 
 const numeros = computed(() => ({
-  proximas: proximas.value.length,
+  proximas: palestras.value.filter(p => !jaAconteceu(p)).length,
   concluidas: palestras.value.reduce((s, p) => s + p.concluidas, 0),
   desistiram: palestras.value.reduce((s, p) => s + p.desistiram, 0),
   presentes: palestras.value.reduce((s, p) => s + p.presentes, 0)
@@ -103,7 +128,9 @@ watch(rascunhoIA, (r) => {
 
 const iaAberto = ref(false)
 
-// ---- Ligar / desligar ---------------------------------------------------------------------
+// ---- Encerrar / reabrir as inscrições ---------------------------------------------------------
+// Encerrada: o link mostra "Inscrições encerradas" e oferece a próxima
+// palestra com inscrições abertas (se houver).
 const mudando = ref(new Set<string>())
 async function mudarAtivo(p: PalestraPainel, ativo: boolean) {
   const antes = p.ativo
@@ -116,7 +143,11 @@ async function mudarAtivo(p: PalestraPainel, ativo: boolean) {
   if (error) {
     p.ativo = antes
     avisar('Não foi possível mudar agora. Tente de novo.')
+    return
   }
+  avisar(ativo
+    ? `Inscrições reabertas em “${p.titulo}”.`
+    : `Inscrições encerradas em “${p.titulo}”. Quem abrir o link vê o aviso e a próxima palestra, se houver.`)
 }
 
 // ---- Excluir ------------------------------------------------------------------------------
@@ -178,6 +209,16 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+          :disabled="carregando || atualizando"
+          :aria-label="`Atualizar as palestras. ${textoAtualizado}`"
+          :title="textoAtualizado"
+          @click="carregar(true)"
+        >
+          <i class="fa-solid fa-rotate-right text-sm" :class="{ 'motion-safe:animate-spin': atualizando }" aria-hidden="true" />
+        </button>
         <button type="button" :class="BOTAO_IA" @click="iaAberto = true">
           <i class="fa-regular fa-comment-dots text-[13px] text-violet-600 dark:text-violet-300" aria-hidden="true" /> Criar com IA
         </button>
@@ -190,21 +231,42 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
     <!-- Números -->
     <div class="grid grid-cols-2 gap-3 xl:grid-cols-4">
       <PainelKpi rotulo="Próximas palestras" icone="fa-calendar-days" tom="violeta" :valor="String(numeros.proximas)" detalhe="ainda vão acontecer" :carregando="carregando" />
-      <PainelKpi rotulo="Inscrições concluídas" icone="fa-ticket" tom="esmeralda" :valor="String(numeros.concluidas)" detalhe="com ingresso" :carregando="carregando" />
-      <PainelKpi rotulo="Começaram e desistiram" icone="fa-person-walking-arrow-right" tom="ambar" :valor="String(numeros.desistiram)" detalhe="nome e WhatsApp, sem concluir" :carregando="carregando" />
+      <PainelKpi
+        rotulo="Inscrições concluídas"
+        icone="fa-ticket"
+        tom="esmeralda"
+        :valor="String(numeros.concluidas)"
+        detalhe="com ingresso · ver quem"
+        :carregando="carregando"
+        botao
+        dica="Ver quem se inscreveu e em qual palestra"
+        @abrir="verInscritos('concluida')"
+      />
+      <PainelKpi
+        rotulo="Começaram e desistiram"
+        icone="fa-person-walking-arrow-right"
+        tom="ambar"
+        :valor="String(numeros.desistiram)"
+        detalhe="nome e WhatsApp, sem concluir · ver quem"
+        :carregando="carregando"
+        botao
+        dica="Ver quem começou a inscrição e não terminou"
+        @abrir="verInscritos('desistiu')"
+      />
       <PainelKpi rotulo="Presenças" icone="fa-user-check" tom="azul" :valor="String(numeros.presentes)" detalhe="check-in na entrada" :carregando="carregando" />
     </div>
 
     <p v-if="erro" role="alert" class="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-red-600 dark:text-red-300">
       {{ erro }}
-      <button type="button" class="ml-2 underline" @click="carregar">Tentar de novo</button>
+      <button type="button" class="ml-2 underline" @click="carregar()">Tentar de novo</button>
     </p>
     <p v-if="aviso" role="status" class="rounded-xl bg-emerald-500/10 px-4 py-2.5 text-sm text-emerald-800 dark:text-emerald-200">
       <i class="fa-solid fa-check mr-1 text-xs" aria-hidden="true" /> {{ aviso }}
     </p>
 
-    <!-- Filtro -->
-    <div v-if="!carregando && palestras.length" role="tablist" aria-label="Quais palestras mostrar" class="inline-flex rounded-xl border border-border bg-card/80 p-1">
+    <!-- Filtro e busca -->
+    <div v-if="!carregando && palestras.length" class="flex flex-wrap items-center justify-between gap-3">
+    <div role="tablist" aria-label="Quais palestras mostrar" class="inline-flex rounded-xl border border-border bg-card/80 p-1">
       <button
         v-for="f in FILTROS"
         :key="f.valor"
@@ -218,6 +280,18 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
         {{ f.rotulo }}
         <span class="rounded-full bg-muted px-1.5 text-[11px] tabular-nums">{{ contagem(f.valor) }}</span>
       </button>
+    </div>
+    <div class="relative w-full sm:w-80">
+      <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground" aria-hidden="true" />
+      <label for="busca-palestra" class="sr-only">Buscar palestra pelo nome</label>
+      <input
+        id="busca-palestra"
+        v-model="busca"
+        type="search"
+        placeholder="Buscar palestra pelo nome"
+        class="h-10 w-full rounded-lg border border-border bg-card pl-8 pr-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+      >
+    </div>
     </div>
 
     <!-- Carregando -->
@@ -243,20 +317,36 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
     </div>
 
     <div v-else-if="!visiveis.length && !erro" class="rounded-2xl border border-dashed border-border px-6 py-12 text-center text-sm text-muted-foreground">
-      {{ filtro === 'proximas' ? 'Nenhuma palestra marcada para os próximos dias.' : 'Nenhuma palestra aconteceu ainda.' }}
+      <template v-if="termo">
+        Nenhuma palestra com “{{ busca }}”{{ filtro === 'todas' ? '' : ' nesta aba' }}.
+        <button type="button" class="ml-1 text-violet-700 underline underline-offset-2 dark:text-violet-300" @click="busca = ''">Limpar busca</button>
+      </template>
+      <template v-else>
+        {{ filtro === 'proximas' ? 'Nenhuma palestra marcada para os próximos dias.' : 'Nenhuma palestra aconteceu ainda.' }}
+      </template>
     </div>
 
-    <!-- Lista -->
-    <div v-else class="grid items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3">
+    <!-- Lista (cartões compactos: cabem várias palestras na tela) -->
+    <div v-else class="grid items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
       <article v-for="p in visiveis" :key="p.id" class="cartao-palestra flex flex-col" :class="{ apagada: jaAconteceu(p) || !p.ativo }">
         <span class="faixa" aria-hidden="true" :style="{ backgroundImage: `linear-gradient(90deg, ${p.aparencia.cor || '#7c3aed'}, ${p.aparencia.cor2 || p.aparencia.cor || '#d946ef'})` }" />
-        <div class="relative flex-1 p-4 pt-5">
+        <div class="relative flex-1 px-4 pb-3 pt-3.5">
           <div class="flex items-start justify-between gap-2">
-            <NuxtLink :to="`/painel/palestras/${p.id}`" class="min-w-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
-              <h2 class="line-clamp-2 text-[15px] font-medium leading-snug hover:text-violet-700 dark:hover:text-violet-300">{{ p.titulo }}</h2>
-              <p v-if="p.palestrante" class="mt-0.5 truncate text-xs text-muted-foreground">com {{ p.palestrante }}</p>
-            </NuxtLink>
+            <div class="min-w-0">
+              <NuxtLink :to="`/painel/palestras/${p.id}`" class="block rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+                <h2 class="truncate text-[15px] font-medium leading-snug hover:text-violet-700 dark:hover:text-violet-300" :title="p.titulo">{{ p.titulo }}</h2>
+              </NuxtLink>
+              <p class="mt-0.5 truncate text-xs text-muted-foreground">
+                <i class="fa-regular fa-calendar mr-1 text-[10px] text-violet-600 dark:text-violet-300" aria-hidden="true" />{{ diaDaPalestra(p.data_hora, true) }} · {{ horarioDaPalestra(p) }}
+              </p>
+              <p v-if="p.local || p.endereco || p.palestrante" class="mt-0.5 truncate text-xs text-muted-foreground" :title="[p.local || p.endereco, p.palestrante && `com ${p.palestrante}`].filter(Boolean).join(' · ')">
+                <i class="fa-solid fa-location-dot mr-1 text-[10px]" aria-hidden="true" />{{ [p.local || p.endereco, p.palestrante && `com ${p.palestrante}`].filter(Boolean).join(' · ') }}
+              </p>
+            </div>
             <div class="-mr-1.5 -mt-1 flex shrink-0">
+              <NuxtLink :to="`/painel/palestras/${p.id}`" :class="BOTAO_ICONE" aria-label="Ver a palestra e os inscritos" title="Ver tudo (inscritos, entrada, respostas)">
+                <i class="fa-solid fa-eye text-xs" aria-hidden="true" />
+              </NuxtLink>
               <button type="button" :class="BOTAO_ICONE" aria-label="Editar palestra" title="Editar" @click="editar(p)">
                 <i class="fa-solid fa-pen text-xs" aria-hidden="true" />
               </button>
@@ -266,69 +356,49 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
             </div>
           </div>
 
-          <ul class="mt-3 space-y-1.5 text-[13px]">
-            <li class="flex items-start gap-2">
-              <i class="fa-regular fa-calendar mt-0.5 w-4 text-center text-xs text-violet-600 dark:text-violet-300" aria-hidden="true" />
-              <span>{{ diaDaPalestra(p.data_hora, true) }} · {{ horarioDaPalestra(p) }}</span>
-            </li>
-            <li v-if="p.local || p.endereco" class="flex items-start gap-2 text-muted-foreground">
-              <i class="fa-solid fa-location-dot mt-0.5 w-4 text-center text-xs" aria-hidden="true" />
-              <span class="min-w-0 truncate" :title="[p.local, p.endereco].filter(Boolean).join(' · ')">{{ p.local || p.endereco }}</span>
-            </li>
-          </ul>
-
-          <div class="mt-3 flex flex-wrap gap-1.5 text-[11px]">
-            <span class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5" :class="situacao(p).classe">
+          <!-- Situação e números numa linha -->
+          <div class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+            <span class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]" :class="situacao(p).classe">
               <span class="h-1.5 w-1.5 rounded-full" :class="situacao(p).ponto" aria-hidden="true" />
               {{ situacao(p).rotulo }}
             </span>
-            <span class="rounded-full border border-border px-2 py-0.5 text-muted-foreground">
-              {{ p.campos.length + 2 }} campos
+            <span class="text-emerald-700 dark:text-emerald-300"><span class="font-medium tabular-nums">{{ p.concluidas }}</span> concluíram</span>
+            <span class="text-amber-700 dark:text-amber-300"><span class="font-medium tabular-nums">{{ p.desistiram }}</span> desistiram</span>
+            <span class="text-sky-700 dark:text-sky-300"><span class="font-medium tabular-nums">{{ p.presentes }}</span> presentes</span>
+            <span v-if="p.iniciadas > p.desistiram" class="text-muted-foreground">
+              <i class="fa-solid fa-pen mr-0.5 text-[9px]" aria-hidden="true" />{{ p.iniciadas - p.desistiram }} preenchendo
             </span>
           </div>
-
-          <!-- Contagens -->
-          <NuxtLink :to="`/painel/palestras/${p.id}`" class="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-muted/50 p-2.5 text-center transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
-            <span>
-              <span class="block text-lg font-medium leading-tight tabular-nums text-emerald-700 dark:text-emerald-300">{{ p.concluidas }}</span>
-              <span class="block text-[11px] text-muted-foreground">concluíram</span>
-            </span>
-            <span>
-              <span class="block text-lg font-medium leading-tight tabular-nums text-amber-700 dark:text-amber-300">{{ p.desistiram }}</span>
-              <span class="block text-[11px] text-muted-foreground">desistiram</span>
-            </span>
-            <span>
-              <span class="block text-lg font-medium leading-tight tabular-nums text-sky-700 dark:text-sky-300">{{ p.presentes }}</span>
-              <span class="block text-[11px] text-muted-foreground">presentes</span>
-            </span>
-          </NuxtLink>
-          <div v-if="ocupacao(p) !== null" class="mt-2.5">
-            <div class="flex justify-between text-[11px] text-muted-foreground">
-              <span>Vagas</span>
-              <span class="tabular-nums">{{ p.concluidas }} de {{ p.vagas }}</span>
-            </div>
-            <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" :aria-valuenow="ocupacao(p)!" aria-valuemin="0" aria-valuemax="100" :aria-label="`Vagas ocupadas: ${ocupacao(p)}%`">
+          <div v-if="ocupacao(p) !== null" class="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
+            <div class="h-1 flex-1 overflow-hidden rounded-full bg-muted" role="progressbar" :aria-valuenow="ocupacao(p)!" aria-valuemin="0" aria-valuemax="100" :aria-label="`Vagas ocupadas: ${ocupacao(p)}%`">
               <div class="h-full rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-500" :style="{ width: `${ocupacao(p)}%` }" />
             </div>
+            <span class="tabular-nums">{{ p.concluidas }}/{{ p.vagas }} vagas</span>
           </div>
-          <p v-if="p.iniciadas > p.desistiram" class="mt-2 text-[11px] text-sky-700 dark:text-sky-300">
-            <i class="fa-solid fa-pen mr-1 text-[9px]" aria-hidden="true" />{{ p.iniciadas - p.desistiram }} preenchendo agora
-          </p>
         </div>
 
-        <!-- Rodapé: link e inscrições abertas -->
-        <div class="relative flex items-center justify-between gap-2 border-t border-border/80 bg-muted/30 px-4 py-2">
+        <!-- Rodapé: link e encerrar/reabrir as inscrições -->
+        <div class="relative flex items-center justify-between gap-2 border-t border-border/80 bg-muted/30 px-4 py-1.5">
           <PainelFormulariosLinkCurto :codigo="p.codigo" :ativo="p.ativo" rota="p" class="min-w-0" />
-          <PainelInterruptor
-            :model-value="p.ativo"
-            :rotulo="p.ativo ? 'Inscrições abertas' : 'Inscrições fechadas'"
-            sem-rotulo
+          <button
+            v-if="!jaAconteceu(p)"
+            type="button"
+            class="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60"
+            :class="p.ativo
+              ? 'text-amber-700 hover:bg-amber-500/10 dark:text-amber-300'
+              : 'text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-300'"
             :disabled="mudando.has(p.id)"
-            @update:model-value="mudarAtivo(p, $event)"
-          />
+            :title="p.ativo ? 'Quem abrir o link vê “Inscrições encerradas” e a próxima palestra' : 'Volta a aceitar inscrições pelo link'"
+            @click="mudarAtivo(p, !p.ativo)"
+          >
+            <i class="fa-solid text-[11px]" :class="p.ativo ? 'fa-lock' : 'fa-lock-open'" aria-hidden="true" />
+            {{ p.ativo ? 'Encerrar inscrições' : 'Reabrir inscrições' }}
+          </button>
         </div>
       </article>
     </div>
+
+    <PainelPalestrasInscritos v-model="inscritosAberto" :estado="inscritosEstado" />
 
     <PainelPalestrasEditor v-model="editorAberto" :palestra="editando" :rascunho="rascunho" @salvo="aoSalvar" />
     <!-- Na gaveta dá para trocar para Curso: o curso criado abre na página Cursos. -->
@@ -342,7 +412,7 @@ const BOTAO_IA = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg 
           <li v-if="removendo.concluidas + removendo.iniciadas">
             As {{ removendo.concluidas + removendo.iniciadas }} inscrições (e os ingressos) também são apagadas.
           </li>
-          <li>Para só parar as inscrições, desligue a chave no cartão.</li>
+          <li>Para só parar as inscrições, use “Encerrar inscrições” no cartão.</li>
         </ul>
         <p class="text-muted-foreground">Não dá para desfazer.</p>
         <p v-if="erroExclusao" role="alert" class="text-red-600 dark:text-red-300">{{ erroExclusao }}</p>

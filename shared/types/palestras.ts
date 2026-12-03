@@ -61,7 +61,12 @@ export interface PalestraPublica {
   aparencia: AparenciaFormulario
   vagas_restantes: number | null
   situacao: SituacaoPalestra
+  /** Inscrições fora do ar: a próxima palestra com inscrições abertas (se houver). */
+  proxima?: ProximaPalestra | null
 }
+
+/** A próxima palestra com inscrições abertas, oferecida quando esta encerrou. */
+export type ProximaPalestra = Pick<PalestraPublica, 'codigo' | 'titulo' | 'palestrante' | 'data_hora' | 'duracao_min' | 'local'>
 
 /** Linha de public.academy_palestra_inscricoes (painel; sem a chave). */
 export interface InscricaoPalestra {

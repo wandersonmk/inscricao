@@ -2539,3 +2539,61 @@ left join lateral (
 comment on view public.academy_palestras_painel is 'Agzap Academy: palestras com o total de inscrições concluídas, iniciadas, desistências e presenças (painel).';
 revoke all on public.academy_palestras_painel from anon, authenticated;
 grant select on public.academy_palestras_painel to authenticated;
+
+-- Palestra pública com a próxima palestra (academy_57): quando as inscrições
+-- não estão abertas (encerradas pela equipe, lotada ou já aconteceu), devolve
+-- também a próxima palestra com inscrições abertas, para a página oferecer a
+-- inscrição nela. Mesma assinatura (create or replace mantém as permissões).
+create or replace function public.academy_palestra_publica(dados jsonb)
+returns jsonb
+language plpgsql
+stable security definer
+set search_path to ''
+as $function$
+declare
+  v_p public.academy_palestras;
+  v_concluidas integer;
+  v_situacao text;
+  v_proxima jsonb;
+begin
+  if not public.academy_segredo_ok(dados ->> 'segredo') then
+    raise exception 'sem_acesso' using errcode = '42501';
+  end if;
+  select * into v_p from public.academy_palestras p where p.codigo = lower(btrim(coalesce(dados ->> 'codigo', '')));
+  if not found then
+    return null;
+  end if;
+  select count(*) into v_concluidas from public.academy_palestra_inscricoes i
+  where i.palestra_id = v_p.id and i.status = 'concluida';
+  v_situacao := case
+    when not v_p.ativo then 'fechada'
+    when now() >= v_p.data_hora + make_interval(mins => coalesce(v_p.duracao_min, 120)) then 'encerrada'
+    when v_p.vagas is not null and v_concluidas >= v_p.vagas then 'lotada'
+    else 'aberta'
+  end;
+  if v_situacao <> 'aberta' then
+    select jsonb_build_object(
+      'codigo', o.codigo, 'titulo', o.titulo, 'palestrante', o.palestrante,
+      'data_hora', o.data_hora, 'duracao_min', o.duracao_min, 'local', o.local)
+    into v_proxima
+    from public.academy_palestras o
+    where o.id <> v_p.id
+      and o.ativo
+      and now() < o.data_hora + make_interval(mins => coalesce(o.duracao_min, 120))
+      and (o.vagas is null or o.vagas > (
+        select count(*) from public.academy_palestra_inscricoes i2
+        where i2.palestra_id = o.id and i2.status = 'concluida'))
+    order by o.data_hora
+    limit 1;
+  end if;
+  return jsonb_build_object(
+    'id', v_p.id, 'codigo', v_p.codigo, 'titulo', v_p.titulo, 'descricao', v_p.descricao,
+    'palestrante', v_p.palestrante, 'data_hora', v_p.data_hora, 'duracao_min', v_p.duracao_min,
+    'local', v_p.local, 'endereco', v_p.endereco, 'link_mapa', v_p.link_mapa,
+    'campos', case when v_situacao = 'aberta' then v_p.campos else '[]'::jsonb end,
+    'aparencia', v_p.aparencia,
+    'vagas_restantes', case when v_p.vagas is null then null else greatest(v_p.vagas - v_concluidas, 0) end,
+    'situacao', v_situacao,
+    'proxima', v_proxima);
+end;
+$function$;

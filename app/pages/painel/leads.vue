@@ -412,7 +412,7 @@ async function baixarCsv() {
 
     <!-- Palestras -->
     <div v-if="abertas.has('palestras')" v-show="aba === 'palestras'" id="painel-palestras" role="tabpanel" aria-labelledby="aba-palestras">
-      <PainelLeadsPalestras />
+      <PainelLeadsPalestras :estado-inicial="typeof rota.query.situacao === 'string' ? rota.query.situacao : undefined" />
     </div>
 
     <!-- Assistente do site -->

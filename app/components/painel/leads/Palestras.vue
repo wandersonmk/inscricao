@@ -21,7 +21,9 @@ const OPCOES_ESTADO = [
 
 const busca = ref('')
 const palestraId = ref('')
-const estadoFiltro = ref('')
+/** Situação já escolhida ao abrir (?situacao=concluida, vindo dos números de Palestras). */
+const props = defineProps<{ estadoInicial?: string }>()
+const estadoFiltro = ref(OPCOES_ESTADO.some(o => o.valor === props.estadoInicial) ? props.estadoInicial! : '')
 
 const palestras = ref<Pick<Palestra, 'id' | 'titulo' | 'data_hora'>[]>([])
 const opcoesPalestra = computed(() => palestras.value.map(p => ({ valor: p.id, rotulo: `${p.titulo} · ${diaCurtoDaPalestra(p.data_hora)}` })))

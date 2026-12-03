@@ -358,23 +358,28 @@ onMounted(() => {
   contato.whatsapp = formatarTelefone(salvo.whatsapp)
 })
 
-const SITUACAO_FECHADA: Record<Exclude<SituacaoPalestra, 'aberta'>, { icone: string, titulo: string, texto: string, classe: string }> = {
+// Sem inscrição aberta: o motivo e, se houver, a próxima palestra para se
+// inscrever (o "semProxima" só aparece quando não tem outra marcada).
+const SITUACAO_FECHADA: Record<Exclude<SituacaoPalestra, 'aberta'>, { icone: string, titulo: string, texto: string, semProxima: string, classe: string }> = {
   lotada: {
     icone: 'fa-user-group',
     titulo: 'Vagas esgotadas',
-    texto: 'As vagas desta palestra acabaram. Fale com a equipe para saber se abrem novas vagas ou das próximas datas.',
+    texto: 'As vagas desta palestra acabaram.',
+    semProxima: 'Fale com a equipe para saber se abrem novas vagas ou das próximas datas.',
     classe: 'bg-rose-50 text-rose-700'
   },
   encerrada: {
     icone: 'fa-flag-checkered',
     titulo: 'Esta palestra já aconteceu',
-    texto: 'Obrigado pelo interesse! Fique de olho nas próximas palestras da Agzap Academy.',
+    texto: 'Obrigado pelo interesse!',
+    semProxima: 'Fique de olho nas próximas palestras da Agzap Academy.',
     classe: 'bg-slate-100 text-slate-600'
   },
   fechada: {
     icone: 'fa-lock',
-    titulo: 'Inscrições fechadas',
-    texto: 'As inscrições para esta palestra não estão abertas agora. Fale com a equipe se tiver dúvidas.',
+    titulo: 'Inscrições encerradas',
+    texto: 'As inscrições para esta palestra foram encerradas.',
+    semProxima: 'Fale com a equipe se tiver dúvidas.',
     classe: 'bg-amber-50 text-amber-700'
   }
 }
@@ -382,6 +387,7 @@ const fechada = computed(() => {
   const situacao = palestra.value?.situacao
   return situacao && situacao !== 'aberta' ? SITUACAO_FECHADA[situacao] : null
 })
+const proxima = computed(() => palestra.value?.proxima ?? null)
 
 const classeBotao = 'inline-flex h-14 items-center justify-center gap-2.5 rounded-2xl px-6 text-[18px] font-normal transition-[filter,transform,background-color,border-color] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[color:var(--cor-suave)] motion-safe:active:scale-[0.98] disabled:cursor-wait disabled:opacity-80'
 const classePrincipal = `${classeBotao} bg-[color:var(--cor-forte)] bg-[image:var(--degrade)] text-white hover:brightness-110`
@@ -477,9 +483,40 @@ const classeLink = 'rounded text-[15px] text-[color:var(--cor-forte)] underline-
         </span>
         <div class="min-w-0">
           <h2 class="text-[18px] font-normal text-slate-950">{{ fechada.titulo }}</h2>
-          <p class="mt-1 text-[16px] leading-relaxed text-slate-600">{{ fechada.texto }}</p>
+          <p class="mt-1 text-[16px] leading-relaxed text-slate-600">
+            {{ fechada.texto }} {{ proxima ? 'Mas já tem outra palestra marcada, com inscrições abertas:' : fechada.semProxima }}
+          </p>
         </div>
       </div>
+
+      <!-- A próxima palestra, para não perder a pessoa -->
+      <section v-if="proxima" class="proxima mt-4 rounded-2xl p-4 sm:p-5" aria-labelledby="titulo-proxima">
+        <p class="inline-flex items-center gap-1.5 rounded-full bg-white/80 px-2.5 py-1 text-[13px] text-[color:var(--cor-forte)] ring-1 ring-inset ring-[color:var(--cor-suave)]">
+          <i class="fa-solid fa-calendar-plus text-[12px]" aria-hidden="true" />
+          Próxima palestra
+        </p>
+        <h2 id="titulo-proxima" class="mt-3 text-[20px] font-semibold leading-snug tracking-tight text-slate-950">{{ proxima.titulo }}</h2>
+        <ul class="mt-3 space-y-1.5 text-[15px] text-slate-700">
+          <li class="flex items-start gap-2.5">
+            <i class="fa-regular fa-calendar mt-1 w-4 text-center text-[14px] text-[color:var(--cor-forte)]" aria-hidden="true" />
+            <span>{{ diaDaPalestra(proxima.data_hora) }} · {{ horarioDaPalestra(proxima) }}</span>
+          </li>
+          <li v-if="proxima.local" class="flex items-start gap-2.5">
+            <i class="fa-solid fa-location-dot mt-1 w-4 text-center text-[14px] text-[color:var(--cor-forte)]" aria-hidden="true" />
+            <span>{{ proxima.local }}</span>
+          </li>
+          <li v-if="proxima.palestrante" class="flex items-start gap-2.5">
+            <i class="fa-solid fa-microphone-lines mt-1 w-4 text-center text-[14px] text-[color:var(--cor-forte)]" aria-hidden="true" />
+            <span>Com {{ proxima.palestrante }}</span>
+          </li>
+        </ul>
+        <!-- Link comum (carrega a outra palestra do zero, com a cor dela). -->
+        <a :href="`/p/${proxima.codigo}`" class="mt-5 w-full" :class="classePrincipal">
+          Quero me inscrever
+          <i class="fa-solid fa-arrow-right text-base" aria-hidden="true" />
+        </a>
+      </section>
+
       <div class="mt-7 flex flex-col items-center gap-3">
         <a v-if="linkEquipe" :href="linkEquipe" target="_blank" rel="noopener" class="w-full max-w-xs" :class="classeSecundario">
           <i class="fa-brands fa-whatsapp text-[18px] text-[#128c7e]" aria-hidden="true" />
@@ -587,3 +624,13 @@ const classeLink = 'rounded text-[15px] text-[color:var(--cor-forte)] underline-
     </template>
   </FormularioPalco>
 </template>
+
+<style scoped>
+/* Cartão da próxima palestra: fundo na cor da palestra atual, bem leve. */
+.proxima {
+  background:
+    radial-gradient(120% 100% at 0% 0%, var(--cor-fundo), transparent 70%),
+    linear-gradient(135deg, rgb(255 255 255 / 0.9), rgb(255 255 255 / 0.6));
+  box-shadow: inset 0 0 0 1px var(--cor-suave), 0 14px 32px -20px rgb(15 23 42 / 0.35);
+}
+</style>

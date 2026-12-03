@@ -2,7 +2,8 @@
 /**
  * Cartão de número do dashboard, no estilo limpo: fundo do cartão, cor só no
  * ícone e num toque leve de fundo (uma cor por cartão), rótulo, número grande,
- * variação contra o período anterior e uma linha de apoio. Com `to` vira link.
+ * variação contra o período anterior e uma linha de apoio. Com `to` vira link;
+ * com `botao` vira botão (evento "abrir", ex.: abrir uma lista num modal).
  * Com erro mostra "—" e "Tentar de novo", nunca 0.
  */
 export type TomKpi = 'violeta' | 'azul' | 'rosa' | 'indigo' | 'ambar' | 'esmeralda'
@@ -21,6 +22,8 @@ const props = withDefaults(defineProps<{
   carregando?: boolean
   erro?: boolean
   to?: string | null
+  /** Clicável sem sair da página: emite "abrir". */
+  botao?: boolean
   dica?: string | null
   tom?: TomKpi
 }>(), {
@@ -32,7 +35,7 @@ const props = withDefaults(defineProps<{
   dica: null,
   tom: 'violeta'
 })
-const emit = defineEmits<{ (e: 'tentar-de-novo'): void }>()
+const emit = defineEmits<{ (e: 'tentar-de-novo'): void, (e: 'abrir'): void }>()
 
 // Cor só no ícone, num degradê bem leve no canto e na borda ao passar o mouse.
 const TONS: Record<TomKpi, { icone: string, tinta: string, borda: string }> = {
@@ -46,7 +49,10 @@ const TONS: Record<TomKpi, { icone: string, tinta: string, borda: string }> = {
 
 const NuxtLink = resolveComponent('NuxtLink')
 const ehLink = computed(() => !!props.to && !props.erro)
-const raiz = computed(() => (ehLink.value ? NuxtLink : 'div'))
+const ehBotao = computed(() => !ehLink.value && props.botao && !props.erro && !props.carregando)
+/** Com cara de clicável (borda, sombra e seta no hover). */
+const clicavel = computed(() => ehLink.value || ehBotao.value)
+const raiz = computed(() => (ehLink.value ? NuxtLink : ehBotao.value ? 'button' : 'div'))
 
 const variacao = computed(() => {
   const a = props.atual
@@ -72,17 +78,19 @@ const classeVariacao = computed(() => {
   <component
     :is="raiz"
     :to="ehLink ? to : undefined"
-    class="group relative isolate flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card bg-gradient-to-br to-transparent to-60% p-4 shadow-[0_1px_2px_rgb(15_23_42/0.04)] transition-[border-color,box-shadow,transform] duration-200"
-    :class="[TONS[tom].tinta, ehLink ? [TONS[tom].borda, 'hover:shadow-[0_8px_24px_-12px_rgb(15_23_42/0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 motion-safe:hover:-translate-y-0.5'] : '']"
+    :type="ehBotao ? 'button' : undefined"
+    class="group relative isolate flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card bg-gradient-to-br to-transparent to-60% p-4 text-left shadow-[0_1px_2px_rgb(15_23_42/0.04)] transition-[border-color,box-shadow,transform] duration-200"
+    :class="[TONS[tom].tinta, clicavel ? [TONS[tom].borda, 'hover:shadow-[0_8px_24px_-12px_rgb(15_23_42/0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 motion-safe:hover:-translate-y-0.5'] : '']"
     :title="dica || undefined"
+    @click="ehBotao && emit('abrir')"
   >
-    <div class="flex min-w-0 items-center gap-2.5">
+    <div class="flex w-full min-w-0 items-center gap-2.5">
       <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" :class="TONS[tom].icone">
         <i :class="icone" class="fa-solid text-[13px]" aria-hidden="true" />
       </span>
       <p class="line-clamp-2 text-[13px] leading-tight text-muted-foreground">{{ rotulo }}</p>
       <i
-        v-if="ehLink"
+        v-if="clicavel"
         class="fa-solid fa-arrow-right ml-auto -translate-x-1 text-[11px] text-muted-foreground opacity-0 transition duration-200 group-hover:translate-x-0 group-hover:opacity-100"
         aria-hidden="true"
       />
